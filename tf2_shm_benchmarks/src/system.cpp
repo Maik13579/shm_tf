@@ -27,6 +27,20 @@ using namespace std::chrono_literals;
 using bench::Clock;
 using tf2_shm::Timestamp;
 
+// Pass the node itself to the grouped-interface constructor on newer TF2 versions.
+template<typename Listener = tf2_ros::TransformListener>
+auto listener_node(const rclcpp::Node::SharedPtr & node, int)
+-> typename Listener::RequiredInterfaces
+{
+  return typename Listener::RequiredInterfaces{*node};
+}
+
+template<typename Listener = tf2_ros::TransformListener>
+const rclcpp::Node::SharedPtr & listener_node(const rclcpp::Node::SharedPtr & node, long)
+{
+  return node;
+}
+
 struct Spin
 {
   rclcpp::executors::SingleThreadedExecutor executor;
@@ -121,7 +135,7 @@ void run_client(const rclcpp::Node::SharedPtr & node, const std::string & mode,
   Lookup lookup;
   if (mode == "standard") {
     standard = std::make_unique<tf2_ros::Buffer>(node->get_clock(), history);
-    listener = std::make_unique<tf2_ros::TransformListener>(*standard, node, true);
+    listener = std::make_unique<tf2_ros::TransformListener>(*standard, listener_node(node, 0), true);
     lookup = [&](const std::string & to, Timestamp target_time, Timestamp source_time) {
         return observation(workload == "advanced" && source_time ?
           standard->lookupTransform(to, point(target_time), source, point(source_time), origin) :
@@ -278,7 +292,7 @@ int main(int argc, char ** argv)
     } else if (mode == "server") {
       tf2_ros::Buffer buffer(node->get_clock(), std::chrono::nanoseconds(
           static_cast<Timestamp>(capacity - 1) * 1000000000 / rate));
-      tf2_ros::TransformListener listener(buffer, node, true);
+      tf2_ros::TransformListener listener(buffer, listener_node(node, 0), true);
       tf2_ros::BufferServer server(buffer, node, "/tf_shm_bench_lookup");
       rclcpp::spin(node);
     } else {

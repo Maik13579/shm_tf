@@ -3,7 +3,7 @@
 // Maintainer: Maik Knof
 
 /// \file
-/// \brief Exercise native-backed TF2 futures and the actual Jazzy MessageFilter.
+/// \brief Exercise native-backed TF2 futures and MessageFilter integration.
 
 #include <gtest/gtest.h>
 #include <geometry_msgs/msg/point_stamped.hpp>
@@ -18,6 +18,20 @@ using tf2_shm::Timestamp;
 
 namespace
 {
+// Newer MessageFilter constructors take grouped interfaces from the node object.
+template<typename Filter>
+auto message_filter_node(const rclcpp::Node::SharedPtr & node, int)
+-> typename Filter::RequiredInterfaces
+{
+  return typename Filter::RequiredInterfaces{*node};
+}
+
+template<typename Filter>
+const rclcpp::Node::SharedPtr & message_filter_node(const rclcpp::Node::SharedPtr & node, long)
+{
+  return node;
+}
+
 struct Namespace
 {
   tf2_shm::WriterOptions writer;
@@ -147,7 +161,8 @@ TEST(AsyncBuffer, MessageFilterWithDeferredTransformOnSingleFutexFallback)
     override_buffer.lookupTransform("map", "sensor", stamp(1000000000), tf2::Duration::zero())
     .transform.translation.x, 9);
   using Point = geometry_msgs::msg::PointStamped;
-  tf2_ros::MessageFilter<Point, tf2_shm_ros::Buffer> filter(buffer, "map", 4, node, 2s);
+  using Filter = tf2_ros::MessageFilter<Point, tf2_shm_ros::Buffer>;
+  Filter filter(buffer, "map", 4, message_filter_node<Filter>(node, 0), 2s);
   unsigned delivered = 0;
   filter.registerCallback([&](const std::shared_ptr<const Point> & point) {
       EXPECT_EQ(point->header.stamp.sec, 2);

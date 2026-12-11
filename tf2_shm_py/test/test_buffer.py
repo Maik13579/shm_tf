@@ -9,6 +9,7 @@ from contextlib import ExitStack
 import os
 import signal
 from pathlib import Path
+from select import select
 import subprocess
 import sys
 import threading
@@ -226,6 +227,103 @@ with Buffer(shm_namespace=sys.argv[1]) as buffer:
     finally:
         if writer is not None:
             writer.communicate('stop\n', timeout=2)
+
+
+def test_native_buffer_reconnects_after_graceful_writer_exit():
+    namespace = f'python_restart_{os.getpid()}_{time.monotonic_ns()}'
+    domain_id = int(os.environ.get('ROS_DOMAIN_ID', '0'))
+    shm = Path('/dev/shm')
+    base = f'tf2_shm_{domain_id}_{namespace}'
+    discovery = shm / f'{base}_discovery'
+    first_instance = first_inode = old_source = None
+    with Buffer(domain_id=domain_id, shm_namespace=namespace) as buffer:
+        for generation in range(2):
+            with subprocess.Popen(
+                [os.environ['TF2_SHM_TEST_WRITER'], namespace],
+                stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
+            ) as writer:
+                try:
+                    assert select([writer.stdout], [], [], 3)[0]
+                    assert writer.stdout.readline().strip() == 'ready'
+                    instance = buffer.buffer_info().instance_id
+                    registry = shm / f'{base}_{instance:016x}_registry'
+                    assert registry.exists()
+                    assert buffer.lookup_matrix('fixed', 'robot/source', 0)[0, 3] == 34
+                    if generation == 0:
+                        first_instance = instance
+                        first_inode = discovery.stat().st_ino
+                        old_source = buffer.get_frame_id('robot/source')
+                        buffer.prepare('fixed', old_source)
+                    else:
+                        assert instance != first_instance
+                        assert discovery.stat().st_ino == first_inode
+                        with pytest.raises(TransformError) as stale:
+                            buffer.lookup_matrix('fixed', old_source, 0)
+                        assert stale.value.status == Status.STALE_HANDLE
+                finally:
+                    try:
+                        writer.communicate('stop\n', timeout=3)
+                    except subprocess.TimeoutExpired:
+                        writer.kill()
+                        raise
+                assert writer.returncode == 0
+            assert not list(shm.glob(f'{base}_{instance:016x}_*'))
+            with pytest.raises(TransformError) as offline:
+                buffer.lookup_matrix('fixed', 'robot/source', 0)
+            assert offline.value.status == Status.LISTENER_UNAVAILABLE
+
+
+def test_concurrent_ros_close_removes_service_once_and_finishes_a_wait():
+    import rclpy
+    from rclpy.context import Context
+    from rclpy.signals import SignalHandlerOptions
+    from tf2_ros import LookupException
+
+    from tf2_shm.ros import Buffer as RosBuffer
+
+    removing_service = threading.Event()
+    release_service = threading.Event()
+    finished_wait = threading.Event()
+
+    class BlockingNode:
+        def __init__(self, node):
+            self.node = node
+            self.removed = []
+
+        def __getattr__(self, name):
+            return getattr(self.node, name)
+
+        def destroy_service(self, service):
+            self.removed.append(service)
+            removing_service.set()
+            assert release_service.wait(3)
+            return self.node.destroy_service(service)
+
+    namespace = f'python_close_{os.getpid()}_{time.monotonic_ns()}'
+    with ExitStack() as stack:
+        context = Context()
+        rclpy.init(context=context, signal_handler_options=SignalHandlerOptions.NO)
+        stack.callback(context.try_shutdown)
+        node = rclpy.create_node('tf2_shm_close_test', context=context)
+        stack.callback(node.destroy_node)
+        blocking_node = BlockingNode(node)
+        buffer = stack.enter_context(RosBuffer(node=blocking_node, shm_namespace=namespace))
+        future = buffer.wait_for_transform_async('fixed', 'source', 1, timeout=5.0)
+        future.add_done_callback(lambda _: finished_wait.set())
+        assert not future.done()
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            first = pool.submit(buffer.close)
+            try:
+                assert removing_service.wait(2)
+                pool.submit(buffer.close).result(timeout=1)
+                assert finished_wait.wait(1)
+                with pytest.raises(LookupException, match='stopped'):
+                    future.result()
+            finally:
+                release_service.set()
+            first.result(timeout=2)
+        assert blocking_node.removed == [buffer.srv]
+        assert buffer.srv not in node.services
 
 
 @pytest.mark.parametrize('listener_running', [False, True])

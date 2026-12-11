@@ -35,8 +35,32 @@ using tf2_shm::Result;
 using tf2_shm::Status;
 
 std::atomic<Handle> next_handle{1};
-thread_local const void * active_worker = nullptr;
 constexpr std::size_t max_pending = 128;
+
+// A callback may destroy its own buffer, including from nested delivery.
+class AsyncScope
+{
+public:
+  explicit AsyncScope(const void * owner) : owner_(owner), previous_(current_)
+  {current_ = this;}
+
+  ~AsyncScope() {current_ = previous_;}
+
+  static bool contains(const void * owner)
+  {
+    for (auto scope = current_; scope; scope = scope->previous_) {
+      if (scope->owner_ == owner) {return true;}
+    }
+    return false;
+  }
+
+private:
+  static thread_local const AsyncScope * current_;
+  const void * owner_;
+  const AsyncScope * previous_;
+};
+
+thread_local const AsyncScope * AsyncScope::current_ = nullptr;
 
 // Rolling bundles the same two node interfaces into a single constructor argument.
 template<typename TimerType = tf2_ros::CreateTimerROS>
@@ -122,6 +146,7 @@ struct Buffer::AsyncState : std::enable_shared_from_this<AsyncState>
   std::unordered_map<Handle, std::shared_ptr<Request>> pending;
   Timer::SharedPtr executor_timer;
   std::size_t workers{};
+  std::size_t callbacks{};
   bool closing{};
 
   void deliver(Handle handle)
@@ -133,8 +158,10 @@ struct Buffer::AsyncState : std::enable_shared_from_this<AsyncState>
       if (found == pending.end()) {return;}
       request = std::move(found->second);
       pending.erase(found);
+      if (!request->callback) {return;}
+      ++callbacks;
     }
-    if (!request->callback) {return;}
+    const AsyncScope scope(this);
     try {
       request->callback(request->future);
     } catch (const std::exception & error) {
@@ -142,6 +169,11 @@ struct Buffer::AsyncState : std::enable_shared_from_this<AsyncState>
     } catch (...) {
       RCLCPP_ERROR(rclcpp::get_logger("tf2_shm_ros"), "TF callback threw an unknown exception");
     }
+    {
+      std::lock_guard lock(mutex);
+      --callbacks;
+    }
+    done.notify_all();
   }
 
   void schedule(Handle handle)
@@ -199,7 +231,7 @@ struct Buffer::AsyncState : std::enable_shared_from_this<AsyncState>
     if (request->timer_handle) {remove_timer(request->timer, *request->timer_handle);}
   }
 
-  void stop()
+  void stop(tf2_shm::Buffer & native)
   {
     std::unordered_map<Handle, std::shared_ptr<Request>> cancelled;
     {
@@ -210,11 +242,17 @@ struct Buffer::AsyncState : std::enable_shared_from_this<AsyncState>
     for (const auto & [handle, request] : cancelled) {
       (void)handle;
       request->cancel();
+    }
+    // Close native waits after settling pending futures. Closing also lets a
+    // callback already in progress finish a blocking lookup before we drain it.
+    native.close();
+    for (const auto & [handle, request] : cancelled) {
+      (void)handle;
       if (request->timer_handle) {remove_timer(request->timer, *request->timer_handle);}
     }
-    if (active_worker != this) {
+    if (!AsyncScope::contains(this)) {
       std::unique_lock lock(mutex);
-      done.wait(lock, [&] {return workers == 0;});
+      done.wait(lock, [&] {return workers == 0 && callbacks == 0;});
     }
   }
 };
@@ -274,10 +312,9 @@ Buffer::Buffer(rclcpp::Clock::SharedPtr clock, tf2::Duration, rclcpp::Node::Shar
 
 Buffer::~Buffer()
 {
+  async_->stop(*native_);
   if (const auto context = context_.lock()) {context->remove_on_shutdown_callback(shutdown_handle_);}
-  native_->close();
   frames_service_.reset();
-  async_->stop();
 }
 
 void Buffer::setCreateTimerInterface(Timer::SharedPtr timer)
@@ -331,7 +368,7 @@ Future Buffer::waitForTransform(const std::string & target, const std::string & 
   }
   try {
     std::thread([state, request, handle, native = native_, target, source, stamp, deadline] {
-        active_worker = state.get();
+        const AsyncScope scope(state.get());
         try {
           const auto remaining = std::chrono::duration_cast<tf2::Duration>(
             deadline - std::chrono::steady_clock::now());

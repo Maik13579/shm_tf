@@ -128,9 +128,10 @@ class Buffer(NativeBuffer, BufferInterface):
 
     def close(self):
         self._stop_waits()
-        if self._node is not None:
-            self._node.destroy_service(self.srv)
-            self._node = None
+        with self._pending_lock:
+            node, self._node = self._node, None
+        if node is not None:
+            node.destroy_service(self.srv)
 
     def clear(self):
         """Clear local cached mappings. The next lookup reads the listener again."""
@@ -241,7 +242,8 @@ class Buffer(NativeBuffer, BufferInterface):
             loop = asyncio.get_running_loop()
         except RuntimeError:
             loop = None
-        executor = self._node.executor if self._node is not None else None
+        node = self._node
+        executor = node.executor if node is not None else None
         future = loop.create_future() if loop is not None else _RosFuture(executor)
         try:
             result = initial()

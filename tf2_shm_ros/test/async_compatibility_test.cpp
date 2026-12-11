@@ -6,6 +6,7 @@
 /// \brief Exercise native-backed TF2 futures and MessageFilter integration.
 
 #include <gtest/gtest.h>
+#include <future>
 #include <geometry_msgs/msg/point_stamped.hpp>
 #include <tf2/exceptions.hpp>
 #include <tf2_ros/message_filter.hpp>
@@ -57,6 +58,40 @@ void insert(tf2_shm::GraphWriter & writer, Timestamp time, double x)
   pose.translation.x() = x;
   ASSERT_EQ(writer.insert("map", "sensor", time, pose).status, tf2_shm::InsertStatus::accepted);
 }
+
+// Hold the executor handoff so teardown can be tested at each callback stage.
+struct DeferredTimer : tf2_ros::CreateTimerInterface
+{
+  static constexpr tf2_ros::TimerHandle id = 1;
+  std::promise<tf2_ros::TimerCallbackType> scheduled;
+  std::atomic<bool> removed{false};
+
+  tf2_ros::TimerHandle createTimer(
+    rclcpp::Clock::SharedPtr, const tf2::Duration &, tf2_ros::TimerCallbackType callback) override
+  {
+    scheduled.set_value(std::move(callback));
+    return id;
+  }
+
+  void cancel(const tf2_ros::TimerHandle &) override {}
+  void reset(const tf2_ros::TimerHandle &) override {}
+  void remove(const tf2_ros::TimerHandle &) override {removed.store(true);}
+};
+
+struct AsyncTeardown : testing::Test
+{
+  Namespace ns;
+  tf2_shm::GraphWriter writer{ns.writer};
+  std::shared_ptr<DeferredTimer> timer = std::make_shared<DeferredTimer>();
+  std::future<tf2_ros::TimerCallbackType> scheduled = timer->scheduled.get_future();
+  std::unique_ptr<tf2_shm_ros::Buffer> buffer = std::make_unique<tf2_shm_ros::Buffer>(ns.client);
+
+  void SetUp() override
+  {
+    buffer->setCreateTimerInterface(timer);
+    insert(writer, 10, 1);
+  }
+};
 }  // namespace
 
 TEST(AsyncBuffer, ReadyTimeoutCancellationAndClearing)
@@ -130,6 +165,61 @@ TEST(AsyncBuffer, CancelsWhileWaitingForFirstListener)
   buffer.reset();
   ASSERT_EQ(future.wait_for(1s), std::future_status::ready);
   EXPECT_THROW(future.get(), tf2::LookupException);
+}
+
+TEST_F(AsyncTeardown, DropsQueuedCallbackOnDestruction)
+{
+  std::atomic<bool> delivered{false};
+  const auto pending = buffer->waitForTransform("map", "sensor", stamp(20), 5s,
+      [&](const auto &) {delivered.store(true);});
+  insert(writer, 20, 2);
+  ASSERT_EQ(scheduled.wait_for(2s), std::future_status::ready);
+  auto dispatch = scheduled.get();
+  buffer.reset();
+  EXPECT_TRUE(timer->removed.load());
+  dispatch(DeferredTimer::id);
+  EXPECT_FALSE(delivered.load());
+  EXPECT_DOUBLE_EQ(pending.get().transform.translation.x, 2);
+}
+
+TEST_F(AsyncTeardown, WaitsForRunningExecutorCallbackOnDestruction)
+{
+  std::promise<void> entered, release, destroying;
+  auto entered_callback = entered.get_future();
+  auto release_callback = release.get_future();
+  auto destruction_started = destroying.get_future();
+  buffer->waitForTransform("map", "sensor", stamp(20), 5s, [&](const auto &) {
+      entered.set_value();
+      release_callback.wait();
+    });
+  insert(writer, 20, 2);
+  ASSERT_EQ(scheduled.wait_for(2s), std::future_status::ready);
+  auto executor = std::async(std::launch::async, [dispatch = scheduled.get()] {
+      dispatch(DeferredTimer::id);
+    });
+  const auto entered_status = entered_callback.wait_for(2s);
+  if (entered_status != std::future_status::ready) {release.set_value();}
+  ASSERT_EQ(entered_status, std::future_status::ready);
+  auto destructor = std::async(std::launch::async, [&, owner = std::move(buffer)]() mutable {
+      destroying.set_value();
+      owner.reset();
+    });
+  EXPECT_EQ(destruction_started.wait_for(2s), std::future_status::ready);
+  EXPECT_EQ(destructor.wait_for(50ms), std::future_status::timeout);
+  release.set_value();
+  EXPECT_EQ(executor.wait_for(2s), std::future_status::ready);
+  EXPECT_EQ(destructor.wait_for(2s), std::future_status::ready);
+}
+
+TEST_F(AsyncTeardown, CanDestroyBufferFromItsOwnCallback)
+{
+  const auto pending = buffer->waitForTransform("map", "sensor", stamp(20), 5s,
+      [&](const auto &) {buffer.reset();});
+  insert(writer, 20, 2);
+  ASSERT_EQ(scheduled.wait_for(2s), std::future_status::ready);
+  scheduled.get()(DeferredTimer::id);
+  EXPECT_EQ(buffer, nullptr);
+  EXPECT_DOUBLE_EQ(pending.get().transform.translation.x, 2);
 }
 
 TEST(AsyncBuffer, MessageFilterWithDeferredTransformOnSingleFutexFallback)

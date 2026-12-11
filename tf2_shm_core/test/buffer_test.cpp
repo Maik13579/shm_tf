@@ -187,6 +187,44 @@ TEST(Buffer, SingleFutexFallbackWakesAndCancels)
   EXPECT_EQ(buffer.lookupTransform("map", "sensor", 30, 5ms).status, Status::timeout);
 }
 
+class CloseWaitingBuffer : public testing::TestWithParam<bool> {};
+
+TEST_P(CloseWaitingBuffer, WakesAllWaitersAndLeavesOtherClientsUsable)
+{
+  Config config, absent;
+  config.reader.use_futex_waitv = absent.reader.use_futex_waitv = GetParam();
+  GraphWriter writer(config.writer);
+  ASSERT_EQ(writer.insert("map", "sensor", 10, x(1)).status, InsertStatus::accepted);
+  Buffer buffer(config.reader), other_client(config.reader), undiscovered(absent.reader);
+
+  auto future_sample = std::async(std::launch::async, [&] {
+      return buffer.lookupTransform("map", "sensor", 20, 3s);
+    });
+  auto unknown_frame = std::async(std::launch::async, [&] {
+      return buffer.lookupTransform("map", "unknown", 0, 3s);
+    });
+  auto advanced = std::async(std::launch::async, [&] {
+      return buffer.lookupTransform("sensor", 20, "sensor", 10, "map", 3s);
+    });
+  auto discovery = std::async(std::launch::async, [&] {
+      return undiscovered.lookupTransform("map", "sensor", 20, 3s);
+    });
+  for (auto * request : {&future_sample, &unknown_frame, &advanced, &discovery}) {
+    EXPECT_EQ(request->wait_for(20ms), std::future_status::timeout);
+  }
+  buffer.close();
+  buffer.close();
+  undiscovered.close();
+  for (auto * request : {&future_sample, &unknown_frame, &advanced, &discovery}) {
+    EXPECT_EQ(request->wait_for(1s), std::future_status::ready);
+    EXPECT_EQ(request->get().status, Status::stopped);
+  }
+  EXPECT_EQ(buffer.lookupTransform("map", "sensor", 10).status, Status::stopped);
+  EXPECT_TRUE(other_client.lookupTransform("map", "sensor", 10));
+}
+
+INSTANTIATE_TEST_SUITE_P(WaitModes, CloseWaitingBuffer, testing::Bool());
+
 TEST(Buffer, VelocityAtAnOffsetInRotatedReferenceAxes)
 {
   Config config;

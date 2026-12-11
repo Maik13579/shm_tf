@@ -12,7 +12,9 @@
 #include <mutex>
 #include <optional>
 #include <thread>
+#include <type_traits>
 #include <unordered_map>
+#include <utility>
 
 #include <rclcpp/contexts/default_context.hpp>
 #include <tf2/exceptions.hpp>
@@ -35,6 +37,37 @@ using tf2_shm::Status;
 std::atomic<Handle> next_handle{1};
 thread_local const void * active_worker = nullptr;
 constexpr std::size_t max_pending = 128;
+
+// Rolling bundles the same two node interfaces into a single constructor argument.
+template<typename TimerType = tf2_ros::CreateTimerROS>
+Timer::SharedPtr make_ros_timer(rclcpp::Node & node)
+{
+  auto base = node.get_node_base_interface();
+  auto timers = node.get_node_timers_interface();
+  if constexpr (std::is_constructible_v<TimerType, decltype(base), decltype(timers)>) {
+    return std::make_shared<TimerType>(std::move(base), std::move(timers));
+  } else {
+    return std::make_shared<TimerType>(
+      typename TimerType::RequiredInterfaces{std::move(base), std::move(timers)});
+  }
+}
+
+// Prefer the rclcpp QoS overload when available. Humble takes the RMW profile.
+template<typename Node, typename ServiceCallback>
+auto create_frame_service(Node & node, ServiceCallback && callback, const rclcpp::QoS & qos, int)
+-> decltype(node.template create_service<tf2_msgs::srv::FrameGraph>(
+    "tf2_frames", std::forward<ServiceCallback>(callback), qos))
+{
+  return node.template create_service<tf2_msgs::srv::FrameGraph>(
+    "tf2_frames", std::forward<ServiceCallback>(callback), qos);
+}
+
+template<typename Node, typename ServiceCallback>
+auto create_frame_service(Node & node, ServiceCallback && callback, const rclcpp::QoS & qos, long)
+{
+  return node.template create_service<tf2_msgs::srv::FrameGraph>(
+    "tf2_frames", std::forward<ServiceCallback>(callback), qos.get_rmw_qos_profile());
+}
 
 bool can_wait(Status status)
 {
@@ -213,8 +246,7 @@ void Buffer::bind_shutdown(rclcpp::Context::SharedPtr context)
 Buffer::Buffer(rclcpp::Node & node, BufferOptions options)
 : Buffer(std::move(options), node.get_node_base_interface()->get_context())
 {
-  setCreateTimerInterface(std::make_shared<tf2_ros::CreateTimerROS>(
-      node.get_node_base_interface(), node.get_node_timers_interface()));
+  setCreateTimerInterface(make_ros_timer(node));
   bind_shutdown(node.get_node_base_interface()->get_context());
 }
 
@@ -229,15 +261,14 @@ Buffer::Buffer(rclcpp::Clock::SharedPtr clock, tf2::Duration, rclcpp::Node::Shar
     if (context->is_valid()) {bind_shutdown(std::move(context));}
     return;
   }
-  setCreateTimerInterface(std::make_shared<tf2_ros::CreateTimerROS>(
-      node->get_node_base_interface(), node->get_node_timers_interface()));
+  setCreateTimerInterface(make_ros_timer(*node));
   std::weak_ptr<const tf2_shm::Buffer> reader = native_;
-  frames_service_ = node->create_service<tf2_msgs::srv::FrameGraph>("tf2_frames",
+  frames_service_ = create_frame_service(*node,
       [reader](const tf2_msgs::srv::FrameGraph::Request::SharedPtr,
         tf2_msgs::srv::FrameGraph::Response::SharedPtr response) {
         const auto buffer = reader.lock();
         response->frame_yaml = buffer ? detail::frame_yaml(*buffer, tf2::TimePointZero) : "{}";
-      }, qos);
+      }, qos, 0);
   bind_shutdown(node->get_node_base_interface()->get_context());
 }
 

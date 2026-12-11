@@ -8,6 +8,7 @@
 #include "buffer_internal.hpp"
 
 #include <limits>
+#include <type_traits>
 #include <tf2/exceptions.hpp>
 
 namespace tf2_shm_ros
@@ -16,6 +17,26 @@ namespace detail
 {
 using tf2_shm::Result;
 using tf2_shm::Status;
+
+// Humble exposes a single extrapolation error. Newer TF2 versions split it by cause.
+template<typename Error, typename = void>
+struct ExtrapolationErrors
+{
+  static constexpr auto past = Error::TF2_EXTRAPOLATION_ERROR;
+  static constexpr auto future = Error::TF2_EXTRAPOLATION_ERROR;
+  static constexpr auto empty = Error::TF2_EXTRAPOLATION_ERROR;
+};
+
+template<typename Error>
+struct ExtrapolationErrors<Error, std::void_t<
+    decltype(Error::TF2_BACKWARD_EXTRAPOLATION_ERROR),
+    decltype(Error::TF2_FORWARD_EXTRAPOLATION_ERROR),
+    decltype(Error::TF2_NO_DATA_FOR_EXTRAPOLATION_ERROR)>>
+{
+  static constexpr auto past = Error::TF2_BACKWARD_EXTRAPOLATION_ERROR;
+  static constexpr auto future = Error::TF2_FORWARD_EXTRAPOLATION_ERROR;
+  static constexpr auto empty = Error::TF2_NO_DATA_FOR_EXTRAPOLATION_ERROR;
+};
 
 geometry_msgs::msg::TransformStamped to_transform(
   const Result & result, const std::string & target, const std::string & source)
@@ -279,9 +300,9 @@ tf2::TF2Error Buffer::_getLatestCommonTime(tf2::CompactFrameID target,
       return Error::TF2_NO_ERROR;
     case Status::disconnected:
     case Status::cycle: return Error::TF2_CONNECTIVITY_ERROR;
-    case Status::past: return Error::TF2_BACKWARD_EXTRAPOLATION_ERROR;
-    case Status::future: return Error::TF2_FORWARD_EXTRAPOLATION_ERROR;
-    case Status::empty: return Error::TF2_NO_DATA_FOR_EXTRAPOLATION_ERROR;
+    case Status::past: return detail::ExtrapolationErrors<Error>::past;
+    case Status::future: return detail::ExtrapolationErrors<Error>::future;
+    case Status::empty: return detail::ExtrapolationErrors<Error>::empty;
     default: return Error::TF2_LOOKUP_ERROR;
   }
 }

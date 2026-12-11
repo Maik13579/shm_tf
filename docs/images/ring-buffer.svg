@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="920" height="376" viewBox="0 0 920 376" role="img" aria-labelledby="title description">
+  <!-- Copyright 2026 Maik Knof
+       SPDX-License-Identifier: Apache-2.0
+       Maintainer: Maik Knof
+       Illustrates physical ring slots and chronological search order. -->
+  <title id="title">A four-sample transform ring after wrapping</title>
+  <desc id="description">Slots zero through three hold sequences 12, 13, 10, and 11. Timestamp and version records appear above their pose and parent records. The logical search order is 10, 11, 12, 13.</desc>
+  <defs>
+    <marker id="next" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto">
+      <path d="M 0 0 L 8 4 L 0 8 z" fill="#469179"/>
+    </marker>
+    <style>
+      .label { fill: #172f46; font: 600 18px system-ui, sans-serif; }
+      .detail { fill: #38536a; font: 15px system-ui, sans-serif; }
+      .cell { fill: #fff; stroke: #bdc9d6; stroke-width: 1.5; }
+      .past { fill: #edf2fb; stroke: #c2d0e7; stroke-width: 1.5; }
+      .new { fill: #e4f4eb; stroke: #a7cfba; stroke-width: 1.5; }
+      .center { text-anchor: middle; }
+      .path { fill: none; stroke: #469179; stroke-width: 2; marker-end: url(#next); }
+    </style>
+  </defs>
+  <rect x="1" y="1" width="918" height="374" rx="18" fill="#f3f6fa" stroke="#d7e0e9"/>
+  <text class="label" x="40" y="47">Physical slots</text>
+  <text class="detail center" x="320" y="47">Slot 0</text>
+  <text class="detail center" x="467" y="47">Slot 1</text>
+  <text class="detail center" x="614" y="47">Slot 2</text>
+  <text class="detail center" x="761" y="47">Slot 3</text>
+  <text class="label" x="40" y="91">Search metadata</text>
+  <text class="detail" x="40" y="114">Sequence and time</text>
+  <text class="label" x="40" y="163">Transform payload</text>
+  <text class="detail" x="40" y="186">Position, rotation, parent</text>
+  <g>
+    <rect class="cell" x="257" y="65" width="126" height="60" rx="7"/>
+    <rect class="new" x="404" y="65" width="126" height="60" rx="7"/>
+    <rect class="past" x="551" y="65" width="126" height="60" rx="7"/>
+    <rect class="cell" x="698" y="65" width="126" height="60" rx="7"/>
+    <text class="label center" x="320" y="101">12</text>
+    <text class="label center" x="467" y="101">13</text>
+    <text class="label center" x="614" y="101">10</text>
+    <text class="label center" x="761" y="101">11</text>
+    <rect class="cell" x="257" y="137" width="126" height="60" rx="7"/>
+    <rect class="new" x="404" y="137" width="126" height="60" rx="7"/>
+    <rect class="past" x="551" y="137" width="126" height="60" rx="7"/>
+    <rect class="cell" x="698" y="137" width="126" height="60" rx="7"/>
+    <text class="detail center" x="320" y="172">Sample 12</text>
+    <text class="detail center" x="467" y="172">Sample 13</text>
+    <text class="detail center" x="614" y="172">Sample 10</text>
+    <text class="detail center" x="761" y="172">Sample 11</text>
+  </g>
+  <path d="M 40 222 H 880" stroke="#d0dae5"/>
+  <text class="label" x="40" y="262">Search order</text>
+  <text class="detail" x="40" y="286">Oldest to newest</text>
+  <rect class="past" x="267" y="243" width="106" height="58" rx="7"/>
+  <rect class="cell" x="414" y="243" width="106" height="58" rx="7"/>
+  <rect class="cell" x="561" y="243" width="106" height="58" rx="7"/>
+  <rect class="new" x="708" y="243" width="106" height="58" rx="7"/>
+  <path class="path" d="M 375 272 H 408"/>
+  <path class="path" d="M 522 272 H 555"/>
+  <path class="path" d="M 669 272 H 702"/>
+  <text class="label center" x="320" y="279">10</text>
+  <text class="label center" x="467" y="279">11</text>
+  <text class="label center" x="614" y="279">12</text>
+  <text class="label center" x="761" y="279">13</text>
+  <text class="detail" x="267" y="337">Sequence 14 will reuse slot 2, which currently holds the oldest sample.</text>
+</svg>

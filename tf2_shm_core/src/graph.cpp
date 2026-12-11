@@ -1,0 +1,310 @@
+// Copyright 2026 Maik Knof
+// SPDX-License-Identifier: Apache-2.0
+// Maintainer: Maik Knof
+
+/// \file
+/// \brief Assign frame IDs and publish topology changes with transform insertions.
+
+#include "tf2_shm_core/graph.hpp"
+
+#include "registry_internal.hpp"
+
+#include <limits>
+#include <stdexcept>
+#include <unistd.h>
+
+namespace tf2_shm
+{
+namespace
+{
+bool valid_frame(const std::string & frame)
+{
+  return !frame.empty() && frame.size() < frame_name_bytes && frame.front() != '/' &&
+         frame.find('\0') == std::string::npos;
+}
+
+std::size_t system_page_size()
+{
+  const auto size = sysconf(_SC_PAGESIZE);
+  if (size <= 0) {throw std::runtime_error("could not determine shared memory page size");}
+  return static_cast<std::size_t>(size);
+}
+
+std::size_t reserved_size(std::size_t size, std::size_t page_size)
+{
+  return (size + page_size - 1) / page_size * page_size;
+}
+
+WriterOptions checked(WriterOptions options)
+{
+  if (!valid_capacity(options.default_capacity)) {
+    throw std::invalid_argument("buffer.default_capacity must be a nonzero power of two");
+  }
+  for (const auto & [frame, capacity] : options.capacities) {
+    if (!valid_frame(frame) || !valid_capacity(capacity)) {
+      throw std::invalid_argument("invalid capacity override for frame " + frame);
+    }
+  }
+  if (options.preallocate_configured && options.capacities.size() > options.max_frames) {
+    throw std::invalid_argument("configured rings exceed registry.max_frames");
+  }
+  return options;
+}
+}  // namespace
+
+struct GraphWriter::Frame
+{
+  FrameInfo info;
+  std::unique_ptr<RingWriter> ring;
+  std::uint64_t out_of_order{};
+};
+
+GraphWriter::GraphWriter(WriterOptions options)
+: options_(checked(std::move(options))), registry_(std::make_unique<detail::RegistryOwner>(options_)),
+  page_size_(system_page_size())
+{
+  frames_.reserve(std::size_t(options_.max_frames) + 1U);
+  ids_.reserve(options_.max_frames);
+  frames_.emplace_back();
+  stats_.allocated = sizeof(DiscoveryHeader) + registry_size(options_.max_frames);
+  stats_.reserved_bytes = reserved_size(sizeof(DiscoveryHeader), page_size_) +
+    reserved_size(registry_size(options_.max_frames), page_size_);
+  if (options_.preallocate_configured && !options_.capacities.empty()) {
+    for (const auto & [name, capacity] : options_.capacities) {
+      const auto id = intern(name);
+      frames_[id].ring = std::make_unique<RingWriter>(
+        frame_object(registry_->instance_name(), id), id, capacity, false);
+      stats_.allocated += ring_size(capacity);
+      stats_.reserved_bytes += reserved_size(ring_size(capacity), page_size_);
+      ++stats_.reserved_rings;
+    }
+    // Expose the frame names, but keep the rings private until the first accepted TF.
+    registry_->begin();
+    for (std::size_t i = 1; i < frames_.size(); ++i) {registry_->publish(frames_[i].info);}
+    registry_->commit(static_cast<std::uint32_t>(frames_.size() - 1));
+  }
+  registry_->start();
+}
+
+GraphWriter::~GraphWriter()
+{
+  stop();
+}
+
+FrameId GraphWriter::intern(const std::string & name)
+{
+  const auto found = ids_.find(name);
+  if (found != ids_.end()) {return found->second;}
+  if (frames_.size() == invalid_frame ||
+    frames_.size() > std::numeric_limits<FrameId>::max())
+  {
+    throw std::overflow_error("frame registry exhausted");
+  }
+  const auto id = static_cast<FrameId>(frames_.size());
+  Frame frame;
+  frame.info.id = id;
+  frame.info.name = name;
+  frames_.push_back(std::move(frame));
+  try {
+    ids_.emplace(name, id);
+  } catch (...) {
+    frames_.pop_back();
+    throw;
+  }
+  return id;
+}
+
+Insertion GraphWriter::insert(const std::string & parent, const std::string & child,
+  Timestamp timestamp, const Pose & pose, bool is_static)
+{
+  ++stats_.received;
+  auto reject = [&](InsertStatus status = InsertStatus::invalid, Timestamp previous = 0) {
+      ++stats_.rejected;
+      if (status == InsertStatus::invalid) {++stats_.invalid;}
+      return Insertion{status, false, previous};
+    };
+  if (!registry_->active() || !valid_frame(parent) || !valid_frame(child) || parent == child)
+  {
+    return reject();
+  }
+
+  const auto known_child = ids_.find(child);
+  const auto known_parent = ids_.find(parent);
+  const auto new_count = static_cast<unsigned>(known_child == ids_.end()) +
+    static_cast<unsigned>(known_parent == ids_.end());
+  const auto previous_size = frames_.size();
+  if (previous_size + new_count - 1U > options_.max_frames) {
+    ++stats_.registry_full;
+    return reject(InsertStatus::registry_full);
+  }
+  auto * existing = known_child != ids_.end() && frames_[known_child->second].info.has_buffer ?
+    frames_[known_child->second].ring.get() : nullptr;
+  if (existing && static_cast<bool>(existing->view().header->is_static) != is_static) {
+    return reject();
+  }
+  // Existing children can reject old data without registering a new parent name.
+  if (existing && !is_static) {
+    const auto & view = existing->view();
+    if (view.header->latest.load(std::memory_order_relaxed) >=
+      view.header->first.load(std::memory_order_relaxed) &&
+      timestamp < existing->latest_sample().timestamp)
+    {
+      ++stats_.out_of_order;
+      ++frames_[known_child->second].out_of_order;
+      return reject(InsertStatus::older, existing->latest_sample().timestamp);
+    }
+  }
+
+  Pose normalized = pose;
+  if (!normalized.normalize()) {return reject();}
+  if (existing && !is_static &&
+    (known_parent == ids_.end() || known_parent->second != existing->latest_sample().parent) &&
+    existing->view().header->latest.load(std::memory_order_relaxed) >=
+    existing->view().header->first.load(std::memory_order_relaxed) &&
+    timestamp == existing->latest_sample().timestamp)
+  {
+    ++stats_.duplicates;
+    return reject(InsertStatus::conflict, timestamp);
+  }
+
+  if (existing && existing->sequence_ == max_sequence) {return reject(InsertStatus::exhausted);}
+  auto rollback = [&] {
+      while (frames_.size() > previous_size) {
+        ids_.erase(frames_.back().info.name);
+        frames_.pop_back();
+      }
+      ++stats_.rejected;
+    };
+  FrameId parent_id, id;
+  try {
+    parent_id = intern(parent);
+    id = intern(child);
+  } catch (...) {
+    rollback();
+    throw;
+  }
+  auto & frame = frames_[id];
+  const bool created = !frame.info.has_buffer;
+  if (created) {
+    const auto override = options_.capacities.find(child);
+    const auto capacity = is_static ? 1U :
+      (override == options_.capacities.end() ? options_.default_capacity : override->second);
+    try {
+      auto name = frame_object(registry_->instance_name(), id);
+      if (frame.ring) {
+        --stats_.reserved_rings;
+        if (is_static) {
+          // A configured ring has no readers yet. Static TF gets its own one-sample ring.
+          const auto size = ring_size(frame.ring->view().header->capacity);
+          stats_.allocated -= size;
+          stats_.reserved_bytes -= reserved_size(size, page_size_);
+          frame.ring.reset();
+        }
+      }
+      if (!frame.ring) {
+        frame.ring = std::make_unique<RingWriter>(name, id, capacity, is_static);
+        stats_.allocated += ring_size(capacity);
+        stats_.reserved_bytes += reserved_size(ring_size(capacity), page_size_);
+      }
+      frame.info.shm_name = std::move(name);
+    } catch (...) {
+      rollback();
+      throw;
+    }
+    frame.info.capacity = capacity;
+    frame.info.shm_size = ring_size(capacity);
+    frame.info.is_static = is_static;
+    frame.info.has_buffer = true;
+    ++(is_static ? stats_.static_frames : stats_.dynamic_frames);
+  }
+
+  const auto previous = frame.ring->latest_sample().timestamp;
+  // Open the registry transaction before the ring can expose a changed parent.
+  const bool changed = created || frame.info.parent != parent_id;
+  if (changed) {registry_->begin();}
+  bool overwritten = false;
+  const auto status = frame.ring->insert_normalized({timestamp, parent_id, normalized}, &overwritten);
+  if (status == InsertStatus::duplicate || status == InsertStatus::conflict) {++stats_.duplicates;}
+  if (status != InsertStatus::accepted) {
+    if (changed) {commit_graph_change();}
+    if (status == InsertStatus::duplicate) {return {status, false, previous};}
+    return reject(status, previous);
+  }
+
+  ++stats_.accepted;
+  if (overwritten) {++stats_.overwrites;}
+  frame.info.parent = parent_id;
+  if (changed) {
+    for (std::size_t i = previous_size; i < frames_.size(); ++i) {
+      if (i != id) {registry_->publish(frames_[i].info);}
+    }
+    registry_->publish(frame.info);
+    commit_graph_change();
+  }
+  return {status, changed, previous};
+}
+
+void GraphWriter::commit_graph_change() noexcept
+{
+  registry_->commit(static_cast<std::uint32_t>(frames_.size() - 1));
+  // Older kernels only wait on one ring. Wake those clients on topology changes.
+  for (auto & frame : frames_) {
+    if (frame.info.has_buffer) {frame.ring->signal();}
+  }
+}
+
+void GraphWriter::reset()
+{
+  if (!registry_->active()) {return;}
+  registry_->begin();
+  registry_->advance_epoch();
+  for (auto & frame : frames_) {
+    if (frame.info.has_buffer) {frame.ring->reset();}
+  }
+  ++stats_.resets;
+  commit_graph_change();
+}
+
+void GraphWriter::heartbeat() noexcept
+{
+  registry_->heartbeat();
+}
+
+void GraphWriter::stop() noexcept
+{
+  if (!registry_->active()) {return;}
+  registry_->stop();
+  for (auto & frame : frames_) {
+    if (frame.info.has_buffer) {frame.ring->signal();}
+  }
+}
+
+Graph GraphWriter::graph() const
+{
+  Graph output;
+  output.instance_id = registry_->instance_name().substr(1);
+  output.revision = registry_->header().revision.load(std::memory_order_relaxed);
+  output.frames.reserve(frames_.size() - 1);
+  for (std::size_t i = 1; i < frames_.size(); ++i) {output.frames.push_back(frames_[i].info);}
+  return output;
+}
+
+FrameStats GraphWriter::frame_stats(FrameId id) const
+{
+  const auto & frame = frames_.at(id);
+  FrameStats stats;
+  stats.out_of_order = frame.out_of_order;
+  if (!frame.info.has_buffer) {return stats;}
+  const auto & view = frame.ring->view();
+  const auto last = view.header->latest.load(std::memory_order_relaxed);
+  const auto first = view.oldest(last);
+  if (last >= first) {
+    stats.retained = last - first + 1;
+    view.timestamp(first, stats.oldest);
+    view.timestamp(last, stats.newest);
+  }
+  stats.wake_calls = frame.ring->wake_calls();
+  stats.woken = frame.ring->woken();
+  return stats;
+}
+}  // namespace tf2_shm

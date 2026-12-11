@@ -1,0 +1,356 @@
+// Copyright 2026 Maik Knof
+// SPDX-License-Identifier: Apache-2.0
+// Maintainer: Maik Knof
+
+/// \file
+/// \brief Complete TF2 futures from event-driven native waits.
+
+#include "buffer_internal.hpp"
+
+#include <condition_variable>
+#include <limits>
+#include <mutex>
+#include <optional>
+#include <thread>
+#include <unordered_map>
+
+#include <rclcpp/contexts/default_context.hpp>
+#include <tf2/exceptions.hpp>
+#include <tf2_msgs/srv/frame_graph.hpp>
+#include <tf2_ros/create_timer_ros.hpp>
+
+namespace tf2_shm_ros
+{
+namespace
+{
+using namespace std::chrono_literals;
+using Handle = tf2::TransformableRequestHandle;
+using Future = tf2_ros::TransformStampedFuture;
+using Callback = tf2_ros::TransformReadyCallback;
+using Message = geometry_msgs::msg::TransformStamped;
+using Timer = tf2_ros::CreateTimerInterface;
+using tf2_shm::Result;
+using tf2_shm::Status;
+
+std::atomic<Handle> next_handle{1};
+thread_local const void * active_worker = nullptr;
+constexpr std::size_t max_pending = 128;
+
+bool can_wait(Status status)
+{
+  return status == Status::empty || status == Status::future || status == Status::unknown_frame ||
+         status == Status::disconnected || status == Status::busy ||
+         status == Status::listener_unavailable;
+}
+
+void remove_timer(const Timer::SharedPtr & timer, tf2_ros::TimerHandle handle) noexcept
+{
+  try {
+    timer->remove(handle);
+  } catch (const std::exception &) {
+    // Cancellation and an already enqueued timer may remove the same handle.
+  }
+}
+
+struct Request
+{
+  std::promise<Message> promise;
+  Future future{promise.get_future().share()};
+  Callback callback;
+  tf2_shm::Cancellation cancellation;
+  std::atomic<bool> resolved{false};
+  Timer::SharedPtr timer;
+  std::optional<tf2_ros::TimerHandle> timer_handle;
+
+  void resolve(const Result & result, const std::string & target, const std::string & source)
+  {
+    if (resolved.exchange(true)) {return;}
+    try {
+      promise.set_value(detail::to_transform(result, target, source));
+    } catch (...) {
+      promise.set_exception(std::current_exception());
+    }
+  }
+
+  void cancel()
+  {
+    cancellation.cancel();
+    if (!resolved.exchange(true)) {
+      promise.set_exception(std::make_exception_ptr(tf2::LookupException("TF wait cancelled")));
+    }
+  }
+};
+}  // namespace
+
+struct Buffer::AsyncState : std::enable_shared_from_this<AsyncState>
+{
+  std::mutex mutex;
+  std::condition_variable done;
+  std::unordered_map<Handle, std::shared_ptr<Request>> pending;
+  Timer::SharedPtr executor_timer;
+  std::size_t workers{};
+  bool closing{};
+
+  void deliver(Handle handle)
+  {
+    std::shared_ptr<Request> request;
+    {
+      std::lock_guard lock(mutex);
+      const auto found = pending.find(handle);
+      if (found == pending.end()) {return;}
+      request = std::move(found->second);
+      pending.erase(found);
+    }
+    if (!request->callback) {return;}
+    try {
+      request->callback(request->future);
+    } catch (const std::exception & error) {
+      RCLCPP_ERROR(rclcpp::get_logger("tf2_shm_ros"), "TF callback failed: %s", error.what());
+    } catch (...) {
+      RCLCPP_ERROR(rclcpp::get_logger("tf2_shm_ros"), "TF callback threw an unknown exception");
+    }
+  }
+
+  void schedule(Handle handle)
+  {
+    Timer::SharedPtr timer;
+    {
+      std::lock_guard lock(mutex);
+      auto found = pending.find(handle);
+      if (found == pending.end()) {return;}
+      timer = executor_timer;
+    }
+    if (!timer) {
+      deliver(handle);
+      return;
+    }
+    const auto weak_state = weak_from_this();
+    const std::weak_ptr<Timer> weak_timer = timer;
+    tf2_ros::TimerHandle timer_handle;
+    try {
+      // The timer is a one-shot executor handoff. Transform availability is
+      // detected in the native futex wait, before creating this timer.
+      timer_handle = timer->createTimer(std::make_shared<rclcpp::Clock>(RCL_STEADY_TIME), 1ns,
+          [weak_state, weak_timer, handle](tf2_ros::TimerHandle id) {
+            if (const auto owner = weak_timer.lock()) {remove_timer(owner, id);}
+            if (const auto state = weak_state.lock()) {state->deliver(handle);}
+          });
+    } catch (const std::exception & error) {
+      RCLCPP_DEBUG(rclcpp::get_logger("tf2_shm_ros"), "TF callback executor stopped: %s", error.what());
+      cancel(handle);
+      return;
+    }
+    {
+      std::lock_guard lock(mutex);
+      const auto found = pending.find(handle);
+      if (found != pending.end()) {
+        found->second->timer = timer;
+        found->second->timer_handle = timer_handle;
+        return;
+      }
+    }
+    remove_timer(timer, timer_handle);
+  }
+
+  void cancel(Handle handle)
+  {
+    std::shared_ptr<Request> request;
+    {
+      std::lock_guard lock(mutex);
+      const auto found = pending.find(handle);
+      if (found == pending.end()) {return;}
+      request = std::move(found->second);
+      pending.erase(found);
+    }
+    request->cancel();
+    if (request->timer_handle) {remove_timer(request->timer, *request->timer_handle);}
+  }
+
+  void stop()
+  {
+    std::unordered_map<Handle, std::shared_ptr<Request>> cancelled;
+    {
+      std::lock_guard lock(mutex);
+      closing = true;
+      cancelled.swap(pending);
+    }
+    for (const auto & [handle, request] : cancelled) {
+      (void)handle;
+      request->cancel();
+      if (request->timer_handle) {remove_timer(request->timer, *request->timer_handle);}
+    }
+    if (active_worker != this) {
+      std::unique_lock lock(mutex);
+      done.wait(lock, [&] {return workers == 0;});
+    }
+  }
+};
+
+Buffer::Buffer(BufferOptions options)
+: Buffer(std::move(options), rclcpp::contexts::get_global_default_context())
+{
+  auto context = rclcpp::contexts::get_global_default_context();
+  if (context->is_valid()) {bind_shutdown(std::move(context));}
+}
+
+Buffer::Buffer(BufferOptions options, rclcpp::Context::SharedPtr context)
+: native_(std::make_shared<tf2_shm::Buffer>([&] {
+    if (!options.domain_id && context->is_valid()) {options.domain_id = context->get_domain_id();}
+    return std::move(options);
+  }())), async_(std::make_shared<AsyncState>())
+{}
+
+void Buffer::bind_shutdown(rclcpp::Context::SharedPtr context)
+{
+  const std::weak_ptr<tf2_shm::Buffer> reader = native_;
+  shutdown_handle_ = context->add_on_shutdown_callback([reader] {
+      if (const auto buffer = reader.lock()) {buffer->close();}
+    });
+  context_ = context;
+  if (!context->is_valid()) {native_->close();}
+}
+
+Buffer::Buffer(rclcpp::Node & node, BufferOptions options)
+: Buffer(std::move(options), node.get_node_base_interface()->get_context())
+{
+  setCreateTimerInterface(std::make_shared<tf2_ros::CreateTimerROS>(
+      node.get_node_base_interface(), node.get_node_timers_interface()));
+  bind_shutdown(node.get_node_base_interface()->get_context());
+}
+
+Buffer::Buffer(rclcpp::Clock::SharedPtr clock, tf2::Duration, rclcpp::Node::SharedPtr node,
+  const rclcpp::QoS & qos)
+: Buffer(BufferOptions{}, node ? node->get_node_base_interface()->get_context() :
+    rclcpp::contexts::get_global_default_context())
+{
+  if (!clock) {throw std::invalid_argument("TF2 buffer requires a valid clock");}
+  if (!node) {
+    auto context = rclcpp::contexts::get_global_default_context();
+    if (context->is_valid()) {bind_shutdown(std::move(context));}
+    return;
+  }
+  setCreateTimerInterface(std::make_shared<tf2_ros::CreateTimerROS>(
+      node->get_node_base_interface(), node->get_node_timers_interface()));
+  std::weak_ptr<const tf2_shm::Buffer> reader = native_;
+  frames_service_ = node->create_service<tf2_msgs::srv::FrameGraph>("tf2_frames",
+      [reader](const tf2_msgs::srv::FrameGraph::Request::SharedPtr,
+        tf2_msgs::srv::FrameGraph::Response::SharedPtr response) {
+        const auto buffer = reader.lock();
+        response->frame_yaml = buffer ? detail::frame_yaml(*buffer, tf2::TimePointZero) : "{}";
+      }, qos);
+  bind_shutdown(node->get_node_base_interface()->get_context());
+}
+
+Buffer::~Buffer()
+{
+  if (const auto context = context_.lock()) {context->remove_on_shutdown_callback(shutdown_handle_);}
+  native_->close();
+  frames_service_.reset();
+  async_->stop();
+}
+
+void Buffer::setCreateTimerInterface(Timer::SharedPtr timer)
+{
+  std::lock_guard lock(async_->mutex);
+  async_->executor_timer = std::move(timer);
+}
+
+Future Buffer::waitForTransform(const std::string & target, const std::string & source,
+  const rclcpp::Time & time, const rclcpp::Duration & timeout, Callback callback)
+{
+  return waitForTransform(target, source, tf2_ros::fromRclcpp(time),
+    tf2_ros::fromRclcpp(timeout), std::move(callback));
+}
+
+Future Buffer::waitForTransform(const std::string & target, const std::string & source,
+  const tf2::TimePoint & time, const tf2::Duration & timeout, Callback callback)
+{
+  const auto started = std::chrono::steady_clock::now();
+  const auto stamp = time.time_since_epoch().count();
+  auto result = detail::valid_name(target) && detail::valid_name(source) ?
+    native_->lookupTransform(target, source, stamp) : Result{Status::invalid_argument};
+  if (!can_wait(result.status) || timeout <= tf2::Duration::zero()) {
+    std::promise<Message> immediate;
+    Future future(immediate.get_future().share());
+    if (can_wait(result.status)) {result.status = Status::timeout;}
+    try {
+      immediate.set_value(detail::to_transform(result, target, source));
+    } catch (...) {
+      future.setHandle(std::numeric_limits<Handle>::max());
+      immediate.set_exception(std::current_exception());
+    }
+    if (callback) {callback(future);}
+    return future;
+  }
+
+  const auto request = std::make_shared<Request>();
+  request->callback = std::move(callback);
+  const auto handle = next_handle.fetch_add(1, std::memory_order_relaxed);
+  request->future.setHandle(handle);
+  const auto state = async_;
+  const auto deadline = timeout >= tf2_shm::Deadline::max() - started ?
+    tf2_shm::Deadline::max() : started + timeout;
+  {
+    std::lock_guard lock(state->mutex);
+    if (state->closing || state->workers >= max_pending || state->pending.size() >= max_pending) {
+      throw tf2::LookupException("tf2_shm cannot accept another pending transform request");
+    }
+    state->pending.emplace(handle, request);
+    ++state->workers;
+  }
+  try {
+    std::thread([state, request, handle, native = native_, target, source, stamp, deadline] {
+        active_worker = state.get();
+        try {
+          const auto remaining = std::chrono::duration_cast<tf2::Duration>(
+            deadline - std::chrono::steady_clock::now());
+          Result result;
+          if (remaining > tf2::Duration::zero()) {
+            result = native->lookupTransform(target, source, stamp, remaining, &request->cancellation);
+          } else {
+            result = native->lookupTransform(target, source, stamp);
+            if (can_wait(result.status)) {result.status = Status::timeout;}
+          }
+          request->resolve(result, target, source);
+        } catch (...) {
+          if (!request->resolved.exchange(true)) {request->promise.set_exception(std::current_exception());}
+        }
+        state->schedule(handle);
+        {
+          std::lock_guard lock(state->mutex);
+          --state->workers;
+        }
+        state->done.notify_all();
+      }).detach();
+  } catch (...) {
+    {
+      std::lock_guard lock(state->mutex);
+      --state->workers;
+    }
+    state->done.notify_all();
+    state->cancel(handle);
+    throw;
+  }
+  return request->future;
+}
+
+void Buffer::cancel(const Future & future) {async_->cancel(future.getHandle());}
+Handle Buffer::addTransformableRequest(const TransformableCallback & callback,
+  const std::string & target, const std::string & source, tf2::TimePoint time)
+{
+  return waitForTransform(target, source, time, tf2::Duration::max(),
+      [callback, target, source, time](const Future & future) {
+        const auto id = future.getHandle();
+        if (!callback || id == 0 || id == std::numeric_limits<Handle>::max()) {return;}
+        auto result = tf2::TransformAvailable;
+        try {
+          future.get();
+        } catch (const tf2::TransformException &) {
+          result = tf2::TransformFailure;
+        }
+        callback(id, target, source, time, result);
+      }).getHandle();
+}
+
+void Buffer::cancelTransformableRequest(Handle handle) {async_->cancel(handle);}
+}  // namespace tf2_shm_ros

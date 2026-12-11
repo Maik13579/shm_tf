@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="920" height="455" viewBox="0 0 920 455" role="img" aria-labelledby="title description">
+  <!-- Copyright 2026 Maik Knof
+       SPDX-License-Identifier: Apache-2.0
+       Maintainer: Maik Knof
+       Shows how the listener publishes and clients find transform histories. -->
+  <title id="title">How transforms reach clients</title>
+  <desc id="description">ROS publishers send TF messages to one listener. The listener writes shared memory. C++ and Python readers start at discovery, consult the frame registry, and read the rings they need.</desc>
+  <defs>
+    <marker id="arrow" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto-start-reverse">
+      <path d="M 0 0 L 8 4 L 0 8 z" fill="#469179"/>
+    </marker>
+    <style>
+      .box { fill: #fff; stroke: #bdc9d6; stroke-width: 1.5; }
+      .memory { fill: #eaf5f1; stroke: #b7d7ca; stroke-width: 1.5; }
+      .title { fill: #172f46; font: 600 19px system-ui, sans-serif; text-anchor: middle; }
+      .detail { fill: #38536a; font: 15px system-ui, sans-serif; text-anchor: middle; }
+      .caption { fill: #24654f; font: 700 14px system-ui, sans-serif; letter-spacing: 1px; }
+      .arrow { fill: none; stroke: #469179; stroke-width: 2; marker-end: url(#arrow); }
+      .dash { stroke-dasharray: 6 4; }
+    </style>
+  </defs>
+  <rect x="1" y="1" width="918" height="453" rx="18" fill="#f3f6fa" stroke="#d7e0e9"/>
+  <rect class="box" x="166" y="25" width="220" height="68" rx="10"/>
+  <text class="title" x="276" y="52">ROS publishers</text>
+  <text class="detail" x="276" y="75">/tf and /tf_static</text>
+  <path class="arrow" d="M 386 59 H 529"/>
+  <text class="detail" x="458" y="47">TF messages</text>
+  <rect class="box" x="534" y="25" width="220" height="68" rx="10"/>
+  <text class="title" x="644" y="52">tf2_shm listener</text>
+  <text class="detail" x="644" y="75">One writer</text>
+  <path class="arrow" d="M 644 93 V 143"/>
+  <text class="detail" x="733" y="120">Writes updates</text>
+
+  <rect class="memory" x="38" y="147" width="844" height="153" rx="14"/>
+  <text class="caption" x="58" y="174">SHARED MEMORY ON ONE HOST</text>
+  <rect class="box" x="59" y="191" width="216" height="84" rx="8"/>
+  <text class="title" x="167" y="223">Discovery</text>
+  <text class="detail" x="167" y="248">Current listener instance</text>
+  <path class="arrow" d="M 275 233 H 345"/>
+  <rect class="box" x="350" y="191" width="220" height="84" rx="8"/>
+  <text class="title" x="460" y="223">Frame registry</text>
+  <text class="detail" x="460" y="248">Names, IDs, and parents</text>
+  <path class="arrow" d="M 570 233 H 640"/>
+  <rect class="box" x="645" y="191" width="216" height="84" rx="8"/>
+  <text class="title" x="753" y="223">Frame histories</text>
+  <text class="detail" x="753" y="248">One ring per child frame</text>
+
+  <path class="arrow dash" d="M 345 365 V 335 H 432 V 303"/>
+  <path class="arrow dash" d="M 575 365 V 335 H 488 V 303"/>
+  <text class="detail" x="460" y="353">Read-only mappings</text>
+  <rect class="box" x="233" y="369" width="224" height="57" rx="10"/>
+  <rect class="box" x="463" y="369" width="224" height="57" rx="10"/>
+  <text class="title" x="345" y="404">C++ process</text>
+  <text class="title" x="575" y="404">Python process</text>
+</svg>

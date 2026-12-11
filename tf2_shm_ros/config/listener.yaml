@@ -1,0 +1,28 @@
+# Copyright 2026 Maik Knof
+# SPDX-License-Identifier: Apache-2.0
+# Maintainer: Maik Knof
+# Provide example listener topics, namespace, and ring capacities.
+
+tf2_shm_listener:
+  ros__parameters:
+    use_sim_time: false
+    common:
+      tf_topic: /tf
+      tf_static_topic: /tf_static
+      shm_prefix: tf2_shm
+      shm_namespace: default
+    registry:
+      max_frames: 4096
+    buffer:
+      default_capacity: 1024
+      sim_time_future_tolerance: 1.0
+      preallocate_configured: false
+      capacities:
+        odom: 256
+        base_link: 2048
+        imu_link: 4096
+        robot/laser: 512
+    diagnostics:
+      enabled: true
+      publish_rate: 1.0
+      warning_throttle_ms: 5000

@@ -1,0 +1,190 @@
+// Copyright 2026 Maik Knof
+// SPDX-License-Identifier: Apache-2.0
+// Maintainer: Maik Knof
+
+/// \file
+/// \brief Declare reader options, frame handles, and transform lookup APIs.
+
+#pragma once
+
+#include "tf2_shm_core/cancellation.hpp"
+#include "tf2_shm_core/graph.hpp"
+#include "tf2_shm_core/velocity.hpp"
+
+#include <string_view>
+
+namespace tf2_shm
+{
+/// Reader limits and mapping policy for one shared-memory namespace.
+struct BufferOptions : NamespaceOptions
+{
+  bool eager_mapping{false};
+  bool prefault{false};
+  unsigned max_retries{8};
+  unsigned max_depth{1024};
+  unsigned recent_samples{4};
+  bool use_futex_waitv{true};
+};
+
+using ClientOptions = BufferOptions;
+
+/// Compact frame ID bound to the listener instance that assigned it.
+struct FrameHandle
+{
+  FrameId id{};
+  std::uint64_t generation{};
+  explicit operator bool() const noexcept {return id != invalid_frame;}
+};
+
+struct Lookup
+{
+  FrameHandle target, source;
+  Timestamp target_time{}, source_time{};
+  FrameHandle fixed;
+};
+
+struct MatrixResult
+{
+  Status status;
+  Timestamp timestamp;
+  Eigen::Matrix4d matrix;
+  explicit operator bool() const noexcept {return status == Status::ok;}
+};
+
+struct BatchResult
+{
+  Status status{Status::ok};
+  std::size_t completed{};
+  explicit operator bool() const noexcept {return status == Status::ok;}
+};
+
+/// Read-only shared memory client. Discovery and graph refresh run on demand.
+/// A Buffer can be shared across threads. Destroy it after joining its callers.
+class Buffer
+{
+public:
+  explicit Buffer(ClientOptions options = {});
+  ~Buffer();
+  Buffer(const Buffer &) = delete;
+  Buffer & operator=(const Buffer &) = delete;
+
+  /// Stop new lookups and notify local waiters. Join callers before destruction.
+  void close() noexcept;
+
+  /// Resolve a current frame name. An empty handle indicates lookup failure.
+  FrameHandle getFrameId(std::string_view name) const;
+
+  /// Map this frame's ring if it has one. Root frames need no mapping.
+  Status preload(FrameHandle frame) const;
+
+  /// Cache the current path and map its rings. Lookups still check historical parents.
+  Status prepare(FrameHandle target, FrameHandle source) const;
+
+  /// Forget client-side mappings. The next lookup reads the listener again.
+  void clearCache();
+
+  struct BufferInfo
+  {
+    std::uint64_t instance{}, revision{};
+    std::uint32_t max_frames{}, known_frames{}, static_frames{}, dynamic_frames{};
+    std::size_t registry_bytes{};
+    std::uint64_t published_ring_bytes{}, reserved_shm_bytes{};
+  };
+  /// Summarize the registry and measure backing pages without mapping rings.
+  Status bufferInfo(BufferInfo & output) const;
+
+  /// Copy registered frames in ID order. A lazy reader does not open any rings.
+  Status frameTopology(std::vector<FrameInfo> & output) const;
+
+  /// Current frame metadata and retained history bounds.
+  struct FrameHistory
+  {
+    FrameInfo frame;
+    FrameStats history;
+  };
+  /// Read history for one frame. If requested, resolve its parent in the same snapshot.
+  Status frameHistory(std::string_view name, FrameHistory & output,
+    std::string * parent_name = nullptr) const;
+  /// Inspect history for all registered frames.
+  std::vector<FrameHistory> frameHistory() const;
+
+  /// Return the stored parent at a given time, or an empty handle.
+  FrameHandle getParent(FrameHandle child, Timestamp stamp = 0) const;
+
+  using Timeout = std::chrono::nanoseconds;
+  /// Optional caller callback before sleeping and after EINTR. It may throw.
+  using CheckInterrupt = void (*)();
+
+  /// Return target-from-source at the requested time. Zero selects latest common time.
+  /// A positive timeout shares one monotonic deadline across retries and waits.
+  Result lookupTransform(std::string_view target, std::string_view source, Timestamp stamp,
+    Timeout timeout = {}) const;
+  /// Interruptible overload used by the optional asynchronous compatibility layers.
+  Result lookupTransform(std::string_view target, std::string_view source, Timestamp stamp,
+    Timeout timeout, const Cancellation * cancellation, CheckInterrupt check = nullptr) const;
+  /// Use already resolved frame handles. Handles expire when the listener is replaced.
+  Result lookupTransform(FrameHandle target, FrameHandle source, Timestamp stamp,
+    Timeout timeout = {}, CheckInterrupt check = nullptr) const;
+  /// Compose source-to-fixed at source_time with fixed-to-target at target_time.
+  /// Each zero time selects the latest for its leg. The result carries the target leg's time.
+  Result lookupTransform(std::string_view target, Timestamp target_time,
+    std::string_view source, Timestamp source_time, std::string_view fixed,
+    Timeout timeout = {}) const;
+  Result lookupTransform(std::string_view target, Timestamp target_time,
+    std::string_view source, Timestamp source_time, std::string_view fixed,
+    Timeout timeout, const Cancellation * cancellation, CheckInterrupt check = nullptr) const;
+  /// Frame-handle overload for a two-time lookup through a fixed frame.
+  Result lookupTransform(FrameHandle target, Timestamp target_time,
+    FrameHandle source, Timestamp source_time, FrameHandle fixed, Timeout timeout = {},
+    CheckInterrupt check = nullptr) const;
+
+  /// Report whether the corresponding lookup succeeds.
+  template<typename ... Args>
+  bool canTransform(Args && ... args) const
+  {
+    return static_cast<bool>(lookupTransform(std::forward<Args>(args)...));
+  }
+
+  /// Return status and pose metadata. Write the matrix only on success.
+  template<typename ... Args>
+  Result lookupMatrix(Eigen::Matrix4d & matrix, Args && ... args) const
+  {
+    auto result = lookupTransform(std::forward<Args>(args)...);
+    if (result) {matrix = result.pose.matrix();}
+    return result;
+  }
+
+  /// Return timestamp, status, and a homogeneous matrix. Check status before using the matrix.
+  template<typename ... Args>
+  MatrixResult lookupMatrix(Args && ... args) const
+  {
+    auto result = lookupTransform(std::forward<Args>(args)...);
+    Eigen::Matrix4d matrix = Eigen::Matrix4d::Identity();
+    if (result) {matrix = result.pose.matrix();}
+    return {result.status, result.timestamp, matrix};
+  }
+
+  /// Copy the frame names along both legs of a historical transform path.
+  Status frameChain(std::string_view target, Timestamp target_time, std::string_view source,
+    Timestamp source_time, std::string_view fixed, std::vector<std::string> & output) const;
+
+  /// Estimate the tracking frame's velocity about a point in the reference frame.
+  VelocityResult lookupVelocity(std::string_view tracking, std::string_view observation,
+    std::string_view reference, const Eigen::Vector3d & point, std::string_view point_frame,
+    Timestamp time, Timeout interval) const;
+
+  /// Write one row-major matrix or one XYZ triple per input timestamp.
+  /// Pass points for XYZ output and leave it null for matrix output.
+  /// completed counts the written prefix if a timestamp fails.
+  BatchResult batch(FrameHandle target, FrameHandle source, const Timestamp * times,
+    std::size_t count, double * output, const double * points = nullptr) const;
+  /// Batch time-travel queries through fixed. The target leg is evaluated once.
+  BatchResult batch(FrameHandle target, Timestamp target_time, FrameHandle source,
+    FrameHandle fixed, const Timestamp * source_times, std::size_t count, double * output,
+    const double * points = nullptr) const;
+
+private:
+  struct Impl;
+  std::unique_ptr<Impl> impl_;
+};
+}  // namespace tf2_shm

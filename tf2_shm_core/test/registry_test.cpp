@@ -1,0 +1,255 @@
+// Copyright 2026 Maik Knof
+// SPDX-License-Identifier: Apache-2.0
+// Maintainer: Maik Knof
+
+/// \file
+/// \brief Exercise namespace ownership, registry publication, and crash recovery.
+
+#include <gtest/gtest.h>
+#include <sys/mman.h>
+#include <sys/stat.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
+#include <future>
+#include <thread>
+
+#include "tf2_shm_core/buffer.hpp"
+
+using namespace tf2_shm;
+using namespace std::chrono_literals;
+
+namespace
+{
+struct Namespace
+{
+  WriterOptions writer;
+  BufferOptions reader;
+
+  Namespace()
+  {
+    writer.shm_namespace = "registry_" + std::to_string(getpid()) + "_" +
+      std::to_string(monotonic_now_ns());
+    writer.max_frames = 16;
+    reader.shm_namespace = writer.shm_namespace;
+  }
+};
+
+Pose x(double translation)
+{
+  return {Eigen::Quaterniond::Identity(), Eigen::Vector3d(translation, 0, 0)};
+}
+}  // namespace
+
+TEST(Registry, OwnershipCapacityAndReadOnlyMappings)
+{
+  Namespace ns;
+  ns.writer.max_frames = 3;
+  GraphWriter writer(ns.writer);
+  EXPECT_THROW(GraphWriter(ns.writer), std::system_error);
+  EXPECT_EQ(writer.insert("map", std::string(256, 'x'), 10, x(1)).status, InsertStatus::invalid);
+  EXPECT_EQ(writer.insert("", "a", 10, x(1)).status, InsertStatus::invalid);
+  EXPECT_EQ(writer.insert("map", "robot/sensor", 10, x(1)).status, InsertStatus::accepted);
+  const auto revision = writer.graph().revision;
+  EXPECT_EQ(writer.insert("map", "robot/sensor", 11, x(2)).status, InsertStatus::accepted);
+  EXPECT_EQ(writer.graph().revision, revision);
+  EXPECT_EQ(writer.insert("second_root", "other", 11, x(2)).status, InsertStatus::registry_full);
+  EXPECT_EQ(writer.stats().registry_full, 1U);
+  EXPECT_EQ(writer.graph().frames.size(), 2U);
+  ASSERT_EQ(writer.insert("robot/sensor", "leaf", 11, x(3)).status, InsertStatus::accepted);
+  Buffer buffer(ns.reader);
+  ASSERT_EQ(buffer.lookupTransform("map", "leaf", 11).status, Status::ok);
+  EXPECT_DOUBLE_EQ(buffer.lookupTransform("map", "leaf", 11).pose.translation.x(), 5);
+  auto discovery = SharedMemory::open(namespace_base(ns.writer) + "_discovery", sizeof(DiscoveryHeader));
+  EXPECT_EQ(mprotect(const_cast<void *>(discovery.data()), sizeof(DiscoveryHeader),
+    PROT_READ | PROT_WRITE), -1);
+  auto registry = SharedMemory::open("/" + writer.graph().instance_id + "_registry", registry_size(3));
+  EXPECT_EQ(mprotect(const_cast<void *>(registry.data()), registry_size(3), PROT_READ | PROT_WRITE), -1);
+
+  Namespace other;
+  GraphWriter independent(other.writer);
+  independent.insert("map", "leaf", 11, x(42));
+  Buffer independent_reader(other.reader);
+  EXPECT_DOUBLE_EQ(independent_reader.lookupTransform("map", "leaf", 11).pose.translation.x(), 42);
+  EXPECT_EQ(independent_reader.lookupTransform(buffer.getFrameId("map"),
+    buffer.getFrameId("leaf"), 11).status, Status::stale_handle);
+}
+
+TEST(Registry, FallbackWaitsOnTopologyAndRing)
+{
+  Namespace ns;
+  ns.reader.use_futex_waitv = false;
+  GraphWriter writer(ns.writer);
+  writer.insert("a", "child_a", 10, x(2), true);
+  writer.insert("b", "child_b", 10, x(3), true);
+  Buffer reader(ns.reader);
+  EXPECT_EQ(reader.lookupTransform("child_a", "child_b", 10).status, Status::disconnected);
+  auto pending = std::async(std::launch::async, [&] {
+      return reader.lookupTransform("child_a", "child_b", 10, 1s);
+    });
+  std::this_thread::sleep_for(10ms);
+  ASSERT_EQ(writer.insert("a", "b", 9, x(9)).status, InsertStatus::accepted);
+  writer.insert("a", "b", 11, x(11));
+  const auto connected = pending.get();
+  ASSERT_TRUE(connected) << describe(connected.status);
+  EXPECT_DOUBLE_EQ(connected.pose.translation.x(), 11);
+  const auto start = std::chrono::steady_clock::now();
+  EXPECT_EQ(reader.lookupTransform("child_a", "child_b", 30, 20ms).status, Status::timeout);
+  EXPECT_GE(std::chrono::steady_clock::now() - start, 20ms);
+}
+
+TEST(Registry, ReservesConfiguredRingsUntilTheirFirstTransform)
+{
+  Namespace ns;
+  ns.writer.capacities = {{"robot/lidar", 8}, {"robot/imu", 16}};
+  ns.writer.preallocate_configured = true;
+  ns.writer.max_frames = 1;
+  EXPECT_THROW(GraphWriter(ns.writer), std::invalid_argument);
+  ns.writer.max_frames = 3;  // Two configured children and their parent.
+
+  GraphWriter writer(ns.writer);
+  const auto initial_bytes = writer.stats().allocated;
+  EXPECT_EQ(initial_bytes, sizeof(DiscoveryHeader) + registry_size(3) + ring_size(8) + ring_size(16));
+  EXPECT_EQ(writer.stats().reserved_rings, 2U);
+  EXPECT_EQ(writer.stats().dynamic_frames, 0U);
+  Buffer reader(ns.reader);
+  const auto lidar = reader.getFrameId("robot/lidar");
+  const auto imu = reader.getFrameId("robot/imu");
+  ASSERT_TRUE(lidar);
+  ASSERT_TRUE(imu);
+  const auto graph = writer.graph();
+  ASSERT_EQ(graph.frames.size(), 2U);
+  for (const auto & frame : graph.frames) {EXPECT_FALSE(frame.has_buffer);}
+
+  const auto ring_prefix = "/" + graph.instance_id;
+  const auto lidar_path = "/dev/shm" + frame_object(ring_prefix, lidar.id);
+  const auto imu_path = "/dev/shm" + frame_object(ring_prefix, imu.id);
+  struct stat before {}, after {};
+  ASSERT_EQ(stat(lidar_path.c_str(), &before), 0);
+  EXPECT_EQ(before.st_size, static_cast<off_t>(ring_size(8)));
+  ASSERT_EQ(stat(imu_path.c_str(), &after), 0);
+  EXPECT_EQ(after.st_size, static_cast<off_t>(ring_size(16)));
+  EXPECT_EQ(writer.insert("map", "robot/lidar", 10, x(1)).status, InsertStatus::accepted);
+  EXPECT_EQ(writer.stats().allocated, initial_bytes);
+  EXPECT_EQ(writer.stats().reserved_rings, 1U);
+  ASSERT_EQ(stat(lidar_path.c_str(), &after), 0);
+  EXPECT_EQ(before.st_ino, after.st_ino);
+  EXPECT_DOUBLE_EQ(reader.lookupTransform(reader.getFrameId("map"), lidar, 10).pose.translation.x(), 1);
+  EXPECT_FALSE(reader.canTransform("map", "robot/imu", 10));
+
+  ASSERT_EQ(writer.insert("map", "robot/imu", 10, x(2), true).status, InsertStatus::accepted);
+  EXPECT_EQ(writer.stats().allocated, initial_bytes - ring_size(16) + ring_size(1));
+  EXPECT_EQ(writer.stats().reserved_rings, 0U);
+  ASSERT_EQ(stat(imu_path.c_str(), &after), 0);
+  EXPECT_EQ(after.st_size, static_cast<off_t>(ring_size(1)));
+  const auto lookup = reader.lookupTransform(reader.getFrameId("map"), imu, 1000);
+  ASSERT_TRUE(lookup);
+  EXPECT_DOUBLE_EQ(lookup.pose.translation.x(), 2);
+}
+
+TEST(Registry, StartupCrashAndRecoveryInIndependentProcess)
+{
+  Namespace ns;
+  ns.writer.liveness_lease = 200ms;
+  int commands[2], ready[2];
+  ASSERT_EQ(pipe(commands), 0);
+  ASSERT_EQ(pipe(ready), 0);
+  const auto child = fork();
+  ASSERT_GE(child, 0);
+  if (child == 0) {
+    close(commands[1]);
+    close(ready[0]);
+    char byte;
+    if (read(commands[0], &byte, 1) != 1) {_exit(1);}
+    GraphWriter writer(ns.writer);
+    writer.insert("root", "sensor", 1, x(7), true);
+    if (write(ready[1], "x", 1) != 1 || read(commands[0], &byte, 1) != 1) {_exit(2);}
+    auto mapping = SharedMemory::open_writer("/" + writer.graph().instance_id + "_registry",
+        registry_size(ns.writer.max_frames));
+    auto * header = static_cast<RegistryHeader *>(mapping.writable());
+    header->revision.fetch_add(1);  // Inject a process exit mid-transaction.
+    _exit(0);
+  }
+  close(commands[0]);
+  close(ready[1]);
+  Buffer reader(ns.reader);
+  EXPECT_EQ(reader.lookupTransform("root", "sensor", 1).status, Status::listener_unavailable);
+  auto delayed = std::async(std::launch::async, [&] {
+      return reader.lookupTransform("root", "sensor", 1, 1s);
+    });
+  std::this_thread::sleep_for(10ms);
+  ASSERT_EQ(write(commands[1], "x", 1), 1);
+  char byte;
+  ASSERT_EQ(read(ready[0], &byte, 1), 1);
+  const auto initial = delayed.get();
+  ASSERT_TRUE(initial) << describe(initial.status);
+  EXPECT_DOUBLE_EQ(initial.pose.translation.x(), 7);
+
+  const auto handle = reader.getFrameId("sensor");
+  const auto stable_name = "/dev/shm" + namespace_base(ns.writer) + "_discovery";
+  struct stat before {}, after {};
+  ASSERT_EQ(stat(stable_name.c_str(), &before), 0);
+  ASSERT_EQ(write(commands[1], "x", 1), 1);
+  close(commands[1]);
+  close(ready[0]);
+  int child_status{};
+  ASSERT_EQ(waitpid(child, &child_status, 0), child);
+  ASSERT_TRUE(WIFEXITED(child_status));
+  ASSERT_EQ(WEXITSTATUS(child_status), 0);
+  EXPECT_EQ(reader.lookupTransform("root", "sensor", 1).status, Status::busy);
+  std::this_thread::sleep_for(205ms);
+  EXPECT_EQ(reader.lookupTransform("root", "sensor", 1).status, Status::listener_unavailable);
+  GraphWriter replacement(ns.writer);
+  replacement.insert("root", "sensor", 1, x(22), true);
+  ASSERT_EQ(stat(stable_name.c_str(), &after), 0);
+  EXPECT_EQ(before.st_ino, after.st_ino);
+  EXPECT_EQ(reader.lookupTransform(reader.getFrameId("root"), handle, 1).status,
+    Status::stale_handle);
+  EXPECT_DOUBLE_EQ(reader.lookupTransform("root", "sensor", 1).pose.translation.x(), 22);
+}
+
+TEST(Registry, ConcurrentPublicationAndFullLookup)
+{
+  Namespace ns;
+  ns.writer.max_frames = 512;
+  GraphWriter writer(ns.writer);
+  writer.insert("fixed", "source", 1, x(5), true);
+  writer.insert("fixed", "target", 40, x(2), true);
+  Buffer reader(ns.reader);
+  std::atomic<bool> done{false};
+  std::atomic<unsigned> bad{0};
+  std::thread reading([&] {
+      while (!done.load()) {
+        const auto result = reader.lookupTransform("target", 40, "source", 30, "fixed");
+        if ((result && result.pose.translation.x() != 3) ||
+          (!result && result.status != Status::busy))
+        {
+          ++bad;
+        }
+      }
+    });
+  for (int i = 0; i < 250; ++i) {
+    writer.insert("fixed", "new/" + std::to_string(i), i, x(i), true);
+  }
+  done.store(true);
+  reading.join();
+  EXPECT_EQ(bad.load(), 0U);
+  EXPECT_TRUE(reader.getFrameId("new/249"));
+}
+
+TEST(Registry, FutexVectorOrDocumentedFallback)
+{
+  Namespace ns;
+  GraphWriter writer(ns.writer);
+  auto mapping = SharedMemory::open(namespace_base(ns.writer) + "_discovery", sizeof(DiscoveryHeader));
+  const auto * header = static_cast<const DiscoveryHeader *>(mapping.data());
+  const auto captured = observe(header->notification);
+  writer.stop();
+  const auto deadline = std::chrono::steady_clock::now() + 100ms;
+  const auto status = wait_many(&captured, 1, deadline);
+  if (status == WaitStatus::unsupported) {
+    EXPECT_EQ(wait(captured, deadline), WaitStatus::changed);
+  } else {
+    EXPECT_EQ(status, WaitStatus::changed);
+  }
+}

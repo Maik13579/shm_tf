@@ -1,0 +1,206 @@
+// Copyright 2026 Maik Knof
+// SPDX-License-Identifier: Apache-2.0
+// Maintainer: Maik Knof
+
+/// \file
+/// \brief Exercise native-backed TF2 futures and the actual Jazzy MessageFilter.
+
+#include <gtest/gtest.h>
+#include <geometry_msgs/msg/point_stamped.hpp>
+#include <tf2/exceptions.hpp>
+#include <tf2_ros/message_filter.hpp>
+#include <unistd.h>
+
+#include "tf2_shm_ros/buffer.hpp"
+
+using namespace std::chrono_literals;
+using tf2_shm::Timestamp;
+
+namespace
+{
+struct Namespace
+{
+  tf2_shm::WriterOptions writer;
+  tf2_shm_ros::BufferOptions client;
+
+  explicit Namespace(std::uint64_t domain = 0)
+  {
+    writer.domain_id = client.domain_id = domain;
+    writer.shm_namespace = client.shm_namespace =
+      "async_" + std::to_string(getpid()) + "_" + std::to_string(tf2_shm::monotonic_now_ns());
+    writer.max_frames = 16;
+  }
+};
+
+tf2::TimePoint stamp(Timestamp time)
+{
+  return tf2::TimePoint(std::chrono::nanoseconds(time));
+}
+
+void insert(tf2_shm::GraphWriter & writer, Timestamp time, double x)
+{
+  tf2_shm::Pose pose;
+  pose.translation.x() = x;
+  ASSERT_EQ(writer.insert("map", "sensor", time, pose).status, tf2_shm::InsertStatus::accepted);
+}
+}  // namespace
+
+TEST(AsyncBuffer, ReadyTimeoutCancellationAndClearing)
+{
+  Namespace ns;
+  tf2_shm::GraphWriter writer(ns.writer);
+  tf2_shm_ros::Buffer buffer(ns.client);
+  insert(writer, 1000000000, 1);
+  insert(writer, 2000000000, 2);
+  insert(writer, 3000000000, 3);
+
+  bool inline_ready = false;
+  auto at_once = buffer.waitForTransform("map", "sensor", stamp(2000000000), 1s,
+      [&](const auto & result) {inline_ready = result.get().transform.translation.x == 2;});
+  EXPECT_TRUE(inline_ready);
+  EXPECT_EQ(at_once.getHandle(), 0U);
+  EXPECT_EQ(buffer.getAllFrameNames(), (std::vector<std::string>{"map", "sensor"}));
+  EXPECT_NE(buffer.allFramesAsYAML().find("\"sensor\""), std::string::npos);
+  EXPECT_DOUBLE_EQ(buffer.lookupVelocity("sensor", "map", stamp(2000000000), 1s).velocity.linear.x, 1);
+  EXPECT_FALSE(buffer.setTransform(at_once.get(), "external"));
+  std::vector<std::string> chain;
+  buffer._chainAsVector("map", stamp(2000000000), "sensor", stamp(1000000000), "map", chain);
+  EXPECT_EQ(chain, (std::vector<std::string>{"sensor", "map"}));
+  tf2::TimePoint common;
+  EXPECT_EQ(buffer._getLatestCommonTime(buffer._lookupFrameNumber("map"),
+    buffer._lookupFrameNumber("sensor"), common, nullptr), tf2::TF2Error::TF2_NO_ERROR);
+  EXPECT_EQ(common, stamp(3000000000));
+  buffer.clear();
+  EXPECT_TRUE(buffer.canTransform("map", "sensor", stamp(2000000000)));
+
+  const rclcpp::Time ros_time(2, 0, RCL_ROS_TIME);
+  const auto ros_timeout = rclcpp::Duration::from_seconds(1.0);
+  EXPECT_TRUE(buffer.canTransform("map", "sensor", ros_time, ros_timeout));
+  EXPECT_DOUBLE_EQ(buffer.lookupTransform("map", "sensor", ros_time, ros_timeout)
+    .transform.translation.x, 2.0);
+  EXPECT_DOUBLE_EQ(buffer.lookupTransform("sensor", ros_time, "sensor",
+    rclcpp::Time(1, 0, RCL_ROS_TIME), "map", ros_timeout).transform.translation.x, -1.0);
+  EXPECT_DOUBLE_EQ(buffer.lookupVelocity("sensor", "map", ros_time, ros_timeout)
+    .velocity.linear.x, 1.0);
+  EXPECT_DOUBLE_EQ(buffer.waitForTransform("map", "sensor", ros_time, ros_timeout, {}).get()
+    .transform.translation.x, 2.0);
+
+  std::promise<double> delivered;
+  auto delivered_value = delivered.get_future();
+  auto pending = buffer.waitForTransform("map", "sensor", stamp(4000000000), 1s,
+      [&](const auto & result) {delivered.set_value(result.get().transform.translation.x);});
+  insert(writer, 4000000000, 4);
+  ASSERT_EQ(delivered_value.wait_for(1s), std::future_status::ready);
+  EXPECT_DOUBLE_EQ(delivered_value.get(), 4);
+  EXPECT_EQ(pending.wait_for(0ns), std::future_status::ready);
+
+  auto timeout = buffer.waitForTransform("map", "sensor", stamp(5000000000), 10ms, {});
+  ASSERT_EQ(timeout.wait_for(1s), std::future_status::ready);
+  EXPECT_THROW(timeout.get(), tf2::TimeoutException);
+
+  std::atomic<bool> unexpected{false};
+  auto cancelled = buffer.waitForTransform("map", "sensor", stamp(5000000000), 10s,
+      [&](const auto &) {unexpected.store(true);});
+  buffer.cancel(cancelled);
+  EXPECT_THROW(cancelled.get(), tf2::LookupException);
+  insert(writer, 5000000000, 5);
+  EXPECT_FALSE(unexpected.load());
+}
+
+TEST(AsyncBuffer, CancelsWhileWaitingForFirstListener)
+{
+  Namespace ns;
+  auto buffer = std::make_unique<tf2_shm_ros::Buffer>(ns.client);
+  auto future = buffer->waitForTransform("map", "sensor", stamp(100), tf2::Duration::max(), {});
+  std::this_thread::sleep_for(10ms);
+  buffer.reset();
+  ASSERT_EQ(future.wait_for(1s), std::future_status::ready);
+  EXPECT_THROW(future.get(), tf2::LookupException);
+}
+
+TEST(AsyncBuffer, MessageFilterWithDeferredTransformOnSingleFutexFallback)
+{
+  auto context = std::make_shared<rclcpp::Context>();
+  rclcpp::InitOptions init_options;
+  context->init(0, nullptr, init_options);
+  rclcpp::NodeOptions node_options;
+  node_options.context(context);
+  const auto node = std::make_shared<rclcpp::Node>("tf2_shm_message_filter_test", node_options);
+  rclcpp::ExecutorOptions executor_options;
+  executor_options.context = context;
+  rclcpp::executors::SingleThreadedExecutor executor(executor_options);
+  executor.add_node(node);
+
+  Namespace ns(context->get_domain_id());
+  tf2_shm::GraphWriter writer(ns.writer);
+  ns.client.domain_id.reset();
+  ns.client.use_futex_waitv = false;
+  tf2_shm_ros::Buffer buffer(*node, ns.client);
+  insert(writer, 1000000000, 1);
+  auto override_options = ns.client;
+  override_options.domain_id = context->get_domain_id() + 1;
+  ns.writer.domain_id = override_options.domain_id;
+  tf2_shm::GraphWriter override_writer(ns.writer);
+  insert(override_writer, 1000000000, 9);
+  tf2_shm_ros::Buffer override_buffer(*node, override_options);
+  EXPECT_DOUBLE_EQ(
+    override_buffer.lookupTransform("map", "sensor", stamp(1000000000), tf2::Duration::zero())
+    .transform.translation.x, 9);
+  using Point = geometry_msgs::msg::PointStamped;
+  tf2_ros::MessageFilter<Point, tf2_shm_ros::Buffer> filter(buffer, "map", 4, node, 2s);
+  unsigned delivered = 0;
+  filter.registerCallback([&](const std::shared_ptr<const Point> & point) {
+      EXPECT_EQ(point->header.stamp.sec, 2);
+      ++delivered;
+    });
+  auto point = std::make_shared<Point>();
+  point->header.frame_id = "sensor";
+  point->header.stamp.sec = 2;
+  filter.add(point);
+  EXPECT_EQ(delivered, 0U);
+  insert(writer, 2000000000, 2);
+  const auto deadline = std::chrono::steady_clock::now() + 2s;
+  while (!delivered && std::chrono::steady_clock::now() < deadline) {executor.spin_once(10ms);}
+  EXPECT_EQ(delivered, 1U);
+
+  point = std::make_shared<Point>(*point);
+  point->header.stamp.sec = 3;
+  filter.add(point);
+  filter.clear();
+  insert(writer, 3000000000, 3);
+  executor.spin_some();
+  EXPECT_EQ(delivered, 1U);
+  executor.remove_node(node);
+  context->shutdown("test completed");
+}
+
+TEST(AsyncBuffer, RosContextShutdownInterruptsSynchronousLookups)
+{
+  auto context = std::make_shared<rclcpp::Context>();
+  context->init(0, nullptr, rclcpp::InitOptions());
+  auto node = std::make_shared<rclcpp::Node>("tf2_shm_shutdown_test", rclcpp::NodeOptions().context(context));
+  Namespace ns(context->get_domain_id());
+  Namespace absent(context->get_domain_id());
+  tf2_shm::GraphWriter writer(ns.writer);
+  insert(writer, 1000000000, 1);
+  ns.client.use_futex_waitv = false;
+  tf2_shm_ros::Buffer known(*node, ns.client), undiscovered(*node, absent.client);
+  auto wait = [](tf2_shm_ros::Buffer & buffer) {
+      try {
+        buffer.lookupTransform("map", "sensor", stamp(2000000000), 5s);
+      } catch (const tf2::LookupException &) {
+        return true;
+      } catch (const tf2::TransformException &) {
+        return false;
+      }
+      return false;
+    };
+  auto ring = std::async(std::launch::async, [&] {return wait(known);});
+  auto discovery = std::async(std::launch::async, [&] {return wait(undiscovered);});
+  std::this_thread::sleep_for(20ms);
+  context->shutdown("test cancellation");
+  EXPECT_EQ(ring.wait_for(1s), std::future_status::ready);
+  EXPECT_EQ(discovery.wait_for(1s), std::future_status::ready);
+  EXPECT_TRUE(ring.get());
+  EXPECT_TRUE(discovery.get());
+}

@@ -1,0 +1,12 @@
+# Copyright 2026 Maik Knof
+# SPDX-License-Identifier: Apache-2.0
+# Maintainer: Maik Knof
+# Record representative settings for a short ROS benchmark.
+
+# Reference settings for run_system.py
+depth: 8
+capacity: 1024
+publish_hz: 100
+lookup_hz: 250
+readers: 4
+seconds: 5.0

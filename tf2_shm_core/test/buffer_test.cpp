@@ -1,0 +1,233 @@
+// Copyright 2026 Maik Knof
+// SPDX-License-Identifier: Apache-2.0
+// Maintainer: Maik Knof
+
+/// \file
+/// \brief Exercise native lookup, time travel, reset, and restart behavior.
+
+#include <gtest/gtest.h>
+
+#include <cmath>
+#include <future>
+#include <thread>
+#include <unistd.h>
+
+#include "tf2_shm_core/buffer.hpp"
+
+using namespace tf2_shm;
+using namespace std::chrono_literals;
+
+namespace
+{
+struct Config
+{
+  WriterOptions writer;
+  BufferOptions reader;
+
+  Config()
+  {
+    writer.shm_namespace = "core_" + std::to_string(getpid()) + "_" +
+      std::to_string(monotonic_now_ns());
+    writer.max_frames = 32;
+    reader.shm_namespace = writer.shm_namespace;
+  }
+};
+
+Pose x(double value)
+{
+  return {Eigen::Quaterniond::Identity(), Eigen::Vector3d(value, 0, 0)};
+}
+}  // namespace
+
+TEST(Buffer, CommonTimeAndHistoricalParents)
+{
+  Config config;
+  GraphWriter writer(config.writer);
+  Buffer buffer(config.reader);
+  writer.insert("world", "a", 10, x(10));
+  writer.insert("world", "a", 20, x(20));
+  writer.insert("a", "child", 10, x(1));
+  writer.insert("a", "child", 15, x(2));
+  writer.insert("world", "mount", 1, x(100), true);
+  const auto world = buffer.getFrameId("world");
+  const auto child = buffer.getFrameId("child");
+  ASSERT_EQ(buffer.prepare(world, child), Status::ok);
+  auto result = buffer.lookupTransform(world, child, 0);
+  ASSERT_TRUE(result);
+  EXPECT_EQ(result.timestamp, 15);
+  EXPECT_DOUBLE_EQ(result.pose.translation.x(), 17);
+  const auto matrix = buffer.lookupMatrix(world, child, 0);
+  ASSERT_TRUE(matrix);
+  EXPECT_DOUBLE_EQ(matrix.matrix(0, 3), 17);
+  Eigen::Matrix4d output;
+  ASSERT_TRUE(buffer.lookupMatrix(output, world, child, 0));
+  EXPECT_DOUBLE_EQ(output(0, 3), 17);
+  writer.insert("mount", "child", 20, x(3));
+  result = buffer.lookupTransform(world, child, 18);
+  ASSERT_TRUE(result);
+  EXPECT_DOUBLE_EQ(result.pose.translation.x(), 20);
+  result = buffer.lookupTransform(child, world, 20);
+  ASSERT_TRUE(result);
+  EXPECT_DOUBLE_EQ(result.pose.translation.x(), -103);
+  EXPECT_EQ(buffer.lookupTransform(world, child, 7).status, Status::past);
+  EXPECT_EQ(buffer.lookupTransform("other", "child", 7).status, Status::unknown_frame);
+}
+
+TEST(Buffer, FullAndSortedBatch)
+{
+  Config config;
+  GraphWriter writer(config.writer);
+  Buffer buffer(config.reader);
+  for (auto time : {10, 20, 30, 40, 50}) {
+    writer.insert("fixed", "source", time, x(time));
+    writer.insert("fixed", "target", time, x(time * 2));
+  }
+  const auto target = buffer.getFrameId("target");
+  const auto source = buffer.getFrameId("source");
+  const auto fixed = buffer.getFrameId("fixed");
+  const auto result = buffer.lookupTransform(target, 35, source, 15, fixed);
+  ASSERT_TRUE(result);
+  EXPECT_EQ(result.timestamp, 35);
+  EXPECT_DOUBLE_EQ(result.pose.translation.x(), -55);
+  EXPECT_DOUBLE_EQ(buffer.lookupTransform(source, 35, source, 15, fixed).pose.translation.x(), -20);
+  const Timestamp times[] = {11, 12, 19, 20, 29, 49, 15, 50, 0};
+  double points[27]{}, output[27]{};
+  ASSERT_TRUE(buffer.batch(target, 35, source, fixed, times, 9, output, points));
+  for (std::size_t i = 0; i < 9; ++i) {
+    EXPECT_DOUBLE_EQ(output[i * 3], (times[i] ? times[i] : 50) - 70);
+  }
+  EXPECT_DOUBLE_EQ(buffer.lookupTransform(target, 0, source, 20, fixed).pose.translation.x(), -80);
+}
+
+TEST(Buffer, WaitsOnRingsAndGraphAndRejectsRetiredHandles)
+{
+  Config config;
+  Buffer buffer(config.reader);
+  auto unknown = std::async(std::launch::async, [&] {
+      return buffer.lookupTransform("parent", "child", 10, 2s);
+    });
+  auto writer = std::make_unique<GraphWriter>(config.writer);
+  writer->insert("parent", "child", 10, x(1));
+  ASSERT_TRUE(unknown.get());
+  const auto stale = buffer.getFrameId("child");
+  auto pending = std::async(std::launch::async, [&] {
+      return buffer.lookupTransform("parent", "child", 20, 2s);
+    });
+  std::this_thread::sleep_for(10ms);
+  writer->insert("parent", "child", 20, x(2));
+  ASSERT_TRUE(pending.get());
+  EXPECT_EQ(buffer.lookupTransform("parent", "child", 30, 3ms).status, Status::timeout);
+  auto blocked = std::async(std::launch::async, [&] {
+      return buffer.lookupTransform("parent", "child", 30, 2s);
+    });
+  std::this_thread::sleep_for(10ms);
+  writer.reset();
+  EXPECT_EQ(blocked.get().status, Status::stopped);
+  GraphWriter replacement(config.writer);
+  replacement.insert("a", "b", 1, x(10));
+  EXPECT_EQ(buffer.lookupTransform(buffer.getFrameId("a"), stale, 1).status, Status::stale_handle);
+}
+
+TEST(Buffer, ResetPreservesStaticAndInterruptsFullLookup)
+{
+  Config config;
+  GraphWriter writer(config.writer);
+  Buffer buffer(config.reader);
+  writer.insert("world", "a", 10, x(10));
+  writer.insert("world", "b", 10, x(20));
+  writer.insert("world", "mount", 1, x(100), true);
+  writer.insert("mount", "sensor", 1, x(25), true);
+  auto blocked = std::async(std::launch::async, [&] {
+      return buffer.lookupTransform("b", 20, "a", 10, "world", 2s);
+    });
+  std::this_thread::sleep_for(10ms);
+  writer.reset();
+  writer.insert("world", "b", 20, x(200));
+  writer.insert("world", "a", 10, x(100));
+  const auto result = blocked.get();
+  ASSERT_TRUE(result);
+  EXPECT_DOUBLE_EQ(result.pose.translation.x(), -100);
+  EXPECT_DOUBLE_EQ(buffer.lookupTransform("world", "sensor", 9).pose.translation.x(), 125);
+  writer.insert("mount", "sensor", 2, x(12), true);
+  EXPECT_DOUBLE_EQ(buffer.lookupTransform("world", "sensor", 9).pose.translation.x(), 112);
+}
+
+TEST(Buffer, SingleFutexFallbackWakesAndCancels)
+{
+  Config config;
+  config.reader.use_futex_waitv = false;
+  Buffer before_discovery(config.reader);
+  auto initial = std::async(std::launch::async, [&] {
+      return before_discovery.lookupTransform("map", "sensor", 20, 3s);
+    });
+  std::this_thread::sleep_for(20ms);
+  before_discovery.close();
+  EXPECT_EQ(initial.wait_for(1s), std::future_status::ready);
+  EXPECT_EQ(initial.get().status, Status::stopped);
+
+  GraphWriter writer(config.writer);
+  ASSERT_EQ(writer.insert("map", "sensor", 10, x(1)).status, InsertStatus::accepted);
+  Buffer buffer(config.reader);
+  Cancellation cancellation;
+  auto request = std::async(std::launch::async, [&] {
+      return buffer.lookupTransform("map", "sensor", 20, 3s, &cancellation);
+    });
+  std::this_thread::sleep_for(20ms);
+  ASSERT_EQ(writer.insert("map", "sensor", 20, x(2)).status, InsertStatus::accepted);
+  EXPECT_EQ(request.wait_for(1s), std::future_status::ready);
+  EXPECT_EQ(request.get().status, Status::ok);
+
+  auto cancellable = std::async(std::launch::async, [&] {
+      return buffer.lookupTransform("map", "sensor", 30, 3s, &cancellation);
+    });
+  std::this_thread::sleep_for(20ms);
+  cancellation.cancel();
+  EXPECT_EQ(cancellable.wait_for(1s), std::future_status::ready);
+  EXPECT_EQ(cancellable.get().status, Status::cancelled);
+  EXPECT_EQ(buffer.lookupTransform("map", "sensor", 30, 5ms).status, Status::timeout);
+}
+
+TEST(Buffer, VelocityAtAnOffsetInRotatedReferenceAxes)
+{
+  Config config;
+  GraphWriter writer(config.writer);
+  Buffer buffer(config.reader);
+  const Eigen::Vector3d z = Eigen::Vector3d::UnitZ();
+  const auto rot = [&](double radians) {return Eigen::Quaterniond(Eigen::AngleAxisd(radians, z));};
+  for (const int seconds : {1, 2, 3}) {
+    writer.insert("map", "sensor", seconds * 1000000000LL, {rot(seconds - 1), {2, 0, 0}});
+  }
+  writer.insert("map", "reference", 0, {rot(std::acos(0.0)), {1, 3, 0}}, true);
+  const auto origin = buffer.lookupVelocity("sensor", "map", "reference", {0, 0, 0},
+      "sensor", 2000000000LL, 2s);
+  ASSERT_TRUE(origin);
+  EXPECT_TRUE(origin.linear.isZero(1e-12));
+  EXPECT_TRUE(origin.angular.isApprox(z, 1e-12));
+  const auto offset = buffer.lookupVelocity("sensor", "map", "reference", {1, 0, 0},
+      "sensor", 2000000000LL, 2s);
+  ASSERT_TRUE(offset);
+  EXPECT_TRUE(offset.linear.isApprox(Eigen::Vector3d(std::cos(1.0), std::sin(1.0), 0.0), 1e-12));
+}
+
+TEST(Buffer, ReportsPageRoundedSharedMemoryReservations)
+{
+  Config config;
+  config.writer.capacities.emplace("mount", 1024);
+  config.writer.preallocate_configured = true;
+  GraphWriter writer(config.writer);
+  Buffer reader(config.reader);
+  Buffer::BufferInfo info;
+  const auto page = static_cast<std::size_t>(sysconf(_SC_PAGESIZE));
+  const auto round = [&](std::size_t size) {return (size + page - 1) / page * page;};
+  const auto base = page + round(registry_size(config.writer.max_frames));
+  EXPECT_EQ(writer.stats().reserved_bytes, base + round(ring_size(1024)));
+  ASSERT_EQ(reader.bufferInfo(info), Status::ok);
+  EXPECT_EQ(info.published_ring_bytes, 0U);
+  EXPECT_EQ(info.reserved_shm_bytes, writer.stats().reserved_bytes);
+  ASSERT_EQ(writer.insert("map", "mount", 0, x(1), true).status, InsertStatus::accepted);
+  EXPECT_EQ(writer.stats().reserved_bytes, base + page);
+  ASSERT_EQ(writer.insert("mount", "sensor", 10, x(1)).status, InsertStatus::accepted);
+  EXPECT_EQ(writer.stats().reserved_bytes, base + page + round(ring_size(1024)));
+  ASSERT_EQ(reader.bufferInfo(info), Status::ok);
+  EXPECT_EQ(info.reserved_shm_bytes, writer.stats().reserved_bytes);
+}

@@ -1,0 +1,99 @@
+// Copyright 2026 Maik Knof
+// SPDX-License-Identifier: Apache-2.0
+// Maintainer: Maik Knof
+
+/// \file
+/// \brief Define local graph snapshots, cached paths, and lookup state.
+
+#pragma once
+
+#include "tf2_shm_core/buffer.hpp"
+
+#include <array>
+#include <mutex>
+#include <unordered_set>
+
+namespace tf2_shm::detail
+{
+struct MappedRing
+{
+  std::mutex mutex;
+  std::unique_ptr<RingReader> owner;
+  std::atomic<const RingView *> view{nullptr};
+};
+
+struct Frame
+{
+  FrameInfo info;
+  std::shared_ptr<MappedRing> mapping;
+};
+
+struct Edge
+{
+  FrameId child, parent;
+  const RingView * ring;
+};
+
+struct StaticSegment
+{
+  std::size_t begin, end;
+  std::vector<std::uint64_t> sequences;
+  Pose pose;
+};
+
+struct Path
+{
+  FrameId target, source;
+  std::vector<Edge> source_edges, target_edges;
+  std::vector<StaticSegment> source_static, target_static;
+};
+
+struct PathSlot
+{
+  std::atomic<const Path *> path{nullptr};
+  std::mutex mutex;
+  std::shared_ptr<const Path> owner;
+};
+
+struct Snapshot
+{
+  std::uint64_t revision{}, token{}, generation{};
+  std::shared_ptr<const RegistryMapping> registry;
+  std::vector<Frame> frames;
+  std::unordered_map<std::string, FrameId> names;
+  mutable std::array<PathSlot, 128> paths;
+};
+
+bool import_frames(Snapshot & fresh, const Snapshot * previous, const std::string & base,
+  std::uint32_t count);
+void retain_paths(Snapshot & fresh, const Snapshot & previous);
+
+struct Attempt
+{
+  const Snapshot & snapshot;
+  const ClientOptions & options;
+  Notification missing{};
+  std::vector<SearchCursor> * cursors{};
+  bool watch{}, needs_common{};
+
+  const RingView * map(FrameId id) const;
+  Status read(const RingView & ring, Timestamp stamp, bool latest, Sample & sample);
+  const Path * path(FrameId target, FrameId source) const;
+  Result lookup(FrameId target, FrameId source, Timestamp stamp);
+  Result evaluate(FrameId target, FrameId source, Timestamp stamp, bool latest);
+  Status chain(FrameId target, FrameId source, Timestamp stamp, std::vector<FrameId> & output);
+  Status buffer_info(const std::string & base, Buffer::BufferInfo & output) const;
+  Status history(FrameId id, Buffer::FrameHistory & entry) const;
+};
+
+VelocityResult velocity(Attempt & attempt, FrameId tracking, FrameId observation,
+  FrameId reference, const Eigen::Vector3d & point, FrameId point_frame, Timestamp time,
+  Buffer::Timeout interval);
+
+inline bool retryable(Status status)
+{
+  return status == Status::empty || status == Status::future || status == Status::unknown_frame ||
+         status == Status::disconnected || status == Status::busy ||
+         status == Status::listener_unavailable;
+}
+}  // namespace tf2_shm::detail

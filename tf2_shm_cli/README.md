@@ -1,0 +1,39 @@
+# tf2_shm_cli
+
+`ros2 tf2_shm` inspects a local listener’s shared-memory graph. Use it to find frame names, see how much history is available, or look up a transform. Run `ros2 tf2_shm --help` for the commands and connection options.
+
+## Inspect frames and memory
+
+```bash
+ros2 tf2_shm tree
+ros2 tf2_shm tree base_link
+ros2 tf2_shm list
+ros2 tf2_shm info
+ros2 tf2_shm info base_link
+```
+
+`tree` shows current parent relationships. `list` includes frames that have been registered and are still waiting for their first transform. Both read the registry without opening transform histories.
+
+`info` shows the listener instance, frame counts, and `/dev/shm` totals. `reserved_shm_size` is the active listener’s footprint, including discovery, the registry, preallocated rings, and page rounding. `published_ring_size` and `registry_size` are logical object sizes. The filesystem totals cover all users of `/dev/shm`. Add a frame name to see just that frame’s capacity and retained time range.
+
+## Look up a transform
+
+```bash
+ros2 tf2_shm lookup map base_link
+ros2 tf2_shm lookup map base_link --time-ns 2000000000 --timeout 0.1
+ros2 tf2_shm lookup-full map base_link odom --target-time-ns 2000000000 --source-time-ns 1000000000
+ros2 tf2_shm chain map base_link
+ros2 tf2_shm watch map base_link --rate 5
+```
+
+Pass the target before the source. The pose maps the source into the target. Times use integer nanoseconds. Omit a time or use zero to request the latest transform. `lookup-full` takes a fixed frame as its third argument, and `--timeout` is in seconds.
+
+`chain` prints one frame per line in source-to-target order. `watch` displays the latest transform at the selected rate in Hz until Ctrl+C.
+
+## Select a listener
+
+Put connection options before the command. The default domain comes from `ROS_DOMAIN_ID` or falls back to `0`. The default namespace is `default`, and the default prefix is `tf2_shm`. With ROS 2 shell completion enabled, frame names complete from the selected listener’s registry.
+
+```bash
+ros2 tf2_shm --domain-id 7 --shm-namespace robot_a tree
+```

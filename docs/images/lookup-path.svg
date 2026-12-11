@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="920" height="354" viewBox="0 0 920 354" role="img" aria-labelledby="title description">
+  <!-- Copyright 2026 Maik Knof
+       SPDX-License-Identifier: Apache-2.0
+       Maintainer: Maik Knof
+       Show how two child histories supply a transform at the same time. -->
+  <title id="title">Read both edges at 100 milliseconds</title>
+  <desc id="description">The lookup transforms a point from lidar into base_link, then into map. The base_link history has samples at 80 and 120 milliseconds. The lidar history has samples at 90 and 130 milliseconds. Both transforms are interpolated at 100 milliseconds before composition.</desc>
+  <defs>
+    <marker id="arrow" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto">
+      <path d="M 0 0 L 8 4 L 0 8 z" fill="#24654f"/>
+    </marker>
+    <style>
+      .title { fill: #172f46; font: 700 24px system-ui, sans-serif; }
+      .label { fill: #172f46; font: 600 18px system-ui, sans-serif; }
+      .detail { fill: #38536a; font: 16px system-ui, sans-serif; }
+      .query { fill: #24654f; font: 700 16px system-ui, sans-serif; }
+      .center { text-anchor: middle; }
+      .card { fill: #fff; stroke: #bdc9d6; stroke-width: 1.5; }
+      .edge { stroke: #24654f; stroke-width: 2; marker-end: url(#arrow); }
+      .time { stroke: #b6c4d2; stroke-width: 2; }
+      .sample { fill: #38536a; }
+      .requested { fill: #eaf5f1; stroke: #24654f; stroke-width: 3; }
+    </style>
+  </defs>
+  <rect x="1" y="1" width="918" height="352" rx="18" fill="#f3f6fa" stroke="#d7e0e9"/>
+  <text class="title" x="42" y="42">Read both edges at the same time</text>
+  <text class="detail" x="42" y="67">The lookup expresses a lidar point in map coordinates.</text>
+
+  <rect class="card" x="42" y="88" width="180" height="54" rx="9"/>
+  <rect class="card" x="370" y="88" width="180" height="54" rx="9"/>
+  <rect class="card" x="698" y="88" width="180" height="54" rx="9"/>
+  <text class="label center" x="132" y="122">map</text>
+  <text class="label center" x="460" y="122">base_link</text>
+  <text class="label center" x="788" y="122">lidar</text>
+  <path class="edge" d="M 362 118 H 231"/>
+  <path class="edge" d="M 690 118 H 559"/>
+  <text class="detail center" x="296" y="105">to map</text>
+  <text class="detail center" x="624" y="105">to base_link</text>
+
+  <rect class="card" x="42" y="163" width="410" height="130" rx="10"/>
+  <rect class="card" x="468" y="163" width="410" height="130" rx="10"/>
+  <text class="label" x="64" y="196">base_link history</text>
+  <text class="label" x="490" y="196">lidar history</text>
+  <path class="time" d="M 102 241 H 392 M 528 241 H 818"/>
+  <circle class="sample" cx="102" cy="241" r="5"/>
+  <circle class="requested" cx="247" cy="241" r="6"/>
+  <circle class="sample" cx="392" cy="241" r="5"/>
+  <circle class="sample" cx="528" cy="241" r="5"/>
+  <circle class="requested" cx="600.5" cy="241" r="6"/>
+  <circle class="sample" cx="818" cy="241" r="5"/>
+  <text class="detail center" x="102" y="271">80 ms</text>
+  <text class="query center" x="247" y="271">100 ms</text>
+  <text class="detail center" x="392" y="271">120 ms</text>
+  <text class="detail center" x="528" y="271">90 ms</text>
+  <text class="query center" x="600.5" y="271">100 ms</text>
+  <text class="detail center" x="818" y="271">130 ms</text>
+
+  <rect x="42" y="305" width="836" height="32" rx="8" fill="#eaf5f1" stroke="#b7d7ca"/>
+  <text class="query center" x="460" y="327">Interpolate both edges at 100 ms, then compose the path.</text>
+</svg>

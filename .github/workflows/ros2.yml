@@ -1,0 +1,117 @@
+# Copyright 2026 Maik Knof
+# SPDX-License-Identifier: Apache-2.0
+# Maintainer: Maik Knof
+
+name: Build and test ROS 2 packages
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        rosdistro: [humble, jazzy, lyrical, rolling]
+        runner: [ubuntu-latest]
+        include:
+          - rosdistro: jazzy
+            runner: ubuntu-24.04-arm
+    container:
+      image: ros:${{ matrix.rosdistro }}-ros-base
+    defaults:
+      run:
+        shell: bash
+    env:
+      ROS_DISTRO: ${{ matrix.rosdistro }}
+      ROS_DOMAIN_ID: '71'
+      CMAKE_BUILD_PARALLEL_LEVEL: '4'
+      MAKEFLAGS: -j4
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: src/tf2_shm
+          persist-credentials: false
+
+      - name: Prepare workspace
+        run: |
+          mkdir -p /root/ros2_ws
+          ln -s "$GITHUB_WORKSPACE/src" /root/ros2_ws/src
+          if [[ "$ROS_DISTRO" == humble ]]; then
+            echo 'ROS_LOCALHOST_ONLY=1' >> "$GITHUB_ENV"
+          else
+            echo 'ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST' >> "$GITHUB_ENV"
+          fi
+
+      - name: Install dependencies
+        run: |
+          apt-get update
+          rosdep update
+          rosdep install --from-paths /root/ros2_ws/src -riy --rosdistro "$ROS_DISTRO"
+
+      - name: Build packages and tests
+        working-directory: /root/ros2_ws
+        run: |
+          source "/opt/ros/$ROS_DISTRO/setup.bash"
+          colcon build --base-paths /root/ros2_ws/src --event-handlers console_direct+ \
+            --cmake-args -DCMAKE_BUILD_TYPE=Release --executor sequential
+
+      - name: Run tests
+        working-directory: /root/ros2_ws
+        run: |
+          source "/opt/ros/$ROS_DISTRO/setup.bash"
+          source install/setup.bash
+          test_status=0
+          colcon test --base-paths /root/ros2_ws/src --event-handlers console_direct+ || test_status=$?
+          colcon test-result --verbose
+          exit "$test_status"
+
+      - name: Smoke-test the installed listener and CLI
+        working-directory: /root/ros2_ws
+        run: |
+          source "/opt/ros/$ROS_DISTRO/setup.bash"
+          source install/setup.bash
+          listener="$(ros2 pkg prefix tf2_shm_ros)/lib/tf2_shm_ros/tf2_shm_listener"
+          publisher="$(ros2 pkg prefix tf2_ros)/lib/tf2_ros/static_transform_publisher"
+          "$listener" --ros-args -p common.shm_namespace:=ci_smoke -p diagnostics.enabled:=false &
+          listener_pid=$!
+          "$publisher" --x 1 --frame-id map --child-frame-id ci_sensor &
+          publisher_pid=$!
+          cleanup() {
+            kill -TERM "$listener_pid" "$publisher_pid" 2>/dev/null || true
+            wait "$listener_pid" "$publisher_pid" 2>/dev/null || true
+          }
+          trap cleanup EXIT
+          ros2 run tf2_shm_ros tf2_shm_echo map ci_sensor 0 "$ROS_DOMAIN_ID" ci_smoke |
+            awk 'NF == 8 && $2 == 1 && $3 == 0 && $4 == 0 { found = 1 } END { exit !found }'
+          ros2 tf2_shm --help >/dev/null
+          ros2 tf2_shm --shm-namespace ci_smoke lookup map ci_sensor --timeout 5 |
+            awk '$1 == "translation_xyz" && $2 == 1 && $3 == 0 && $4 == 0 { found = 1 } END { exit !found }'
+          ros2 tf2_shm --shm-namespace ci_smoke info |
+            awk '$1 == "static_frames" && $2 == 1 { found = 1 } END { exit !found }'
+
+      - name: Smoke-test standalone and composed clock resets
+        working-directory: /root/ros2_ws
+        run: |
+          source "/opt/ros/$ROS_DISTRO/setup.bash"
+          source install/setup.bash
+          python3 src/tf2_shm/tf2_shm_py/test/ros_smoke.py
+
+      - name: Smoke-test the TF2 action benchmark
+        working-directory: /root/ros2_ws
+        run: |
+          source "/opt/ros/$ROS_DISTRO/setup.bash"
+          source install/setup.bash
+          if ! ros2 run tf2_shm_benchmarks run_system.py --backends action \
+            --readers 1 --seconds 1 --lookup-rates 25 --output log/ci_action; then
+            cat log/ci_action/action_*.stderr || true
+            exit 1
+          fi

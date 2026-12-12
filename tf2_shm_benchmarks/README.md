@@ -35,3 +35,25 @@ The TF2 action server is a useful comparison when many clients need one history.
 | CPU cost of separate Python clients | Use `--client-language python`. The published run gives each client 50 latest lookups/s. |
 
 [Python CPU measurements](../docs/python-benchmarks.md#cpu-use-at-a-fixed-request-rate) · [Native lookup and waiting measurements](../docs/benchmarks.md#local-history-waiting-and-batches)
+
+## Mobile robot workload
+
+Use `--workload mobile` to compare C++ clients on a branched TF tree. Four separate ROS processes publish localization, odometry, joint transforms, and perception. At `--publish-hz 100`, localization publishes `map → odom` at 12.5 Hz, odometry publishes `odom → base_link` at 50 Hz, and the joint publisher updates the camera at 100 Hz and the wheels at 25 Hz. The robot's fixed mounts arrive on `/tf_static`.
+
+During the measured window, perception publishes four new detection frames under `lidar` every half second. Each detection has one timestamped sample. Earlier frame names remain registered, and clients continue looking up transforms as new frames appear. Clients cycle through latest navigation, historical lidar and wheel lookups, and a two-time camera lookup through `map`.
+
+```bash
+ros2 run tf2_shm_benchmarks run_system.py --workload mobile \
+  --readers 4 --seconds 6 --publish-hz 100 --lookup-rates 25 100
+```
+
+`--capacity` sets the camera ring size. Other dynamic rings are sized in proportion to their publish rates, and detections use eight slots each. Stock TF2 and its action server use the camera ring's time span as their cache duration. The runner reports completed lookups, missed slots, failed lookups, worst-client p99 latency, and total CPU and PSS. Resource totals include the four publishers and any listener or action server.
+
+In one six-second run on an Intel Core i5-12500H with ROS 2 Jazzy and Cyclone DDS, 16 clients each requested 100 lookups/s. Both local buffers completed every lookup. The action server completed 505 lookups/s, with 6,552 missed slots and 18 failed requests over the measurement window.
+
+| Metric                   |      `tf2_shm` | Standard TF2 | TF2 action server |
+| ------------------------ | -------------: | -----------: | ----------------: |
+| Completed lookups/s      |      **1,600** |    **1,600** |               505 |
+| Worst-client p99 latency |          88 µs |    **60 µs** |            2.00 s |
+| Total CPU use            | **0.15 cores** |   0.56 cores |        6.41 cores |
+| Total memory (PSS)       |   **65.8 MiB** |    118.1 MiB |         169.4 MiB |

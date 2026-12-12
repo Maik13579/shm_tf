@@ -19,6 +19,7 @@
 #include <thread>
 
 #include "measure.hpp"
+#include "mobile_workload.hpp"
 #include "tf2_shm_ros/buffer.hpp"
 
 namespace
@@ -122,9 +123,11 @@ void run_client(const rclcpp::Node::SharedPtr & node, const std::string & mode,
   {
     throw std::invalid_argument("invalid benchmark duration, rate, or reader index");
   }
-  using Lookup = std::function<Observation(const std::string &, Timestamp, Timestamp)>;
-  const auto origin = bench::frame(0);
-  const auto source = bench::frame(depth);
+  using Lookup = std::function<Observation(
+      const std::string &, const std::string &, Timestamp, Timestamp)>;
+  const bool mobile = workload == "mobile";
+  const auto origin = mobile ? "map" : bench::frame(0);
+  const auto source = mobile ? "camera" : bench::frame(depth);
   const std::string target = workload == "advanced" ? bench::frame(1) : origin;
   const auto history = tf2::Duration(static_cast<Timestamp>(capacity - 1) * 1000000000 / rate);
   const auto process_startup = Clock::now();
@@ -136,29 +139,32 @@ void run_client(const rclcpp::Node::SharedPtr & node, const std::string & mode,
   if (mode == "standard") {
     standard = std::make_unique<tf2_ros::Buffer>(node->get_clock(), history);
     listener = std::make_unique<tf2_ros::TransformListener>(*standard, listener_node(node, 0), true);
-    lookup = [&](const std::string & to, Timestamp target_time, Timestamp source_time) {
-        return observation(workload == "advanced" && source_time ?
-          standard->lookupTransform(to, point(target_time), source, point(source_time), origin) :
-          standard->lookupTransform(to, source, point(source_time)));
+    lookup = [&](const std::string & to, const std::string & from,
+        Timestamp target_time, Timestamp source_time) {
+        return observation(target_time ?
+          standard->lookupTransform(to, point(target_time), from, point(source_time), origin) :
+          standard->lookupTransform(to, from, point(source_time)));
       };
   } else if (mode == "shared") {
     tf2_shm::BufferOptions options;
     if (const auto * name = std::getenv("TF2_SHM_BENCH_NAMESPACE")) {options.shm_namespace = name;}
     shared = std::make_unique<tf2_shm::Buffer>(options);
-    lookup = [&](const std::string & to, Timestamp target_time, Timestamp source_time) {
-        const auto result = workload == "advanced" && source_time ?
-          shared->lookupTransform(to, target_time, source, source_time, origin) :
-          shared->lookupTransform(to, source, source_time);
+    lookup = [&](const std::string & to, const std::string & from,
+        Timestamp target_time, Timestamp source_time) {
+        const auto result = target_time ?
+          shared->lookupTransform(to, target_time, from, source_time, origin) :
+          shared->lookupTransform(to, from, source_time);
         if (!result) {throw std::runtime_error(tf2_shm::describe(result.status));}
         return Observation{result.pose.translation.x(), result.timestamp};
       };
   } else if (mode == "action") {
     action = std::make_unique<tf2_ros::BufferClient>(node, "/tf_shm_bench_lookup", 1000.0);
     if (!action->waitForServer(10s)) {throw std::runtime_error("TF2 BufferServer unavailable");}
-    lookup = [&](const std::string & to, Timestamp target_time, Timestamp source_time) {
-        return observation(workload == "advanced" && source_time ?
-          action->lookupTransform(to, point(target_time), source, point(source_time), origin, 0ns) :
-          action->lookupTransform(to, source, point(source_time), 0ns));
+    lookup = [&](const std::string & to, const std::string & from,
+        Timestamp target_time, Timestamp source_time) {
+        return observation(target_time ?
+          action->lookupTransform(to, point(target_time), from, point(source_time), origin, 0ns) :
+          action->lookupTransform(to, from, point(source_time), 0ns));
       };
   } else {
     throw std::invalid_argument("client mode must be standard, shared or action");
@@ -169,7 +175,7 @@ void run_client(const rclcpp::Node::SharedPtr & node, const std::string & mode,
   Timestamp first = 0;
   while (!first) {
     try {
-      first = lookup(origin, 0, 0).stamp;
+      first = lookup(origin, source, 0, 0).stamp;
     } catch (const std::runtime_error &) {
       if (Clock::now() >= deadline) {throw;}
       std::this_thread::sleep_for(20ms);
@@ -188,16 +194,31 @@ void run_client(const rclcpp::Node::SharedPtr & node, const std::string & mode,
   bench::Measurements runs(std::min(lookup_rate ? lookup_rate * seconds : report_limit, 1000000.0));
   const auto limit = std::chrono::duration<double>(seconds);
   const auto interval = std::chrono::nanoseconds(lookup_rate ? 1000000000U / lookup_rate : 0U);
+  const auto current_stamp = [] {
+      return std::chrono::duration_cast<std::chrono::nanoseconds>(
+        std::chrono::system_clock::now().time_since_epoch()).count();
+    };
   const auto measure = [&](Clock::time_point begin) {
       try {
         Timestamp target_time = 0, source_time = 0;
-        if (workload != "latest") {
-          const auto now = std::chrono::duration_cast<std::chrono::nanoseconds>(
-            std::chrono::system_clock::now().time_since_epoch()).count();
+        const std::string * to = &target, * from = &source;
+        if (mobile) {
+          const auto & query = bench::mobile_query(runs.samples.size());
+          to = &query.target;
+          from = &query.source;
+          if (query.source_lag_ticks) {
+            const auto now = current_stamp();
+            source_time = now - 1'000'000'000LL * query.source_lag_ticks / rate;
+            if (query.target_lag_ticks) {
+              target_time = now - 1'000'000'000LL * query.target_lag_ticks / rate;
+            }
+          }
+        } else if (workload != "latest") {
+          const auto now = current_stamp();
           source_time = now - std::max<Timestamp>(age, 2000000000LL / rate);
-          target_time = now - 1500000000LL / rate;
+          if (workload == "advanced") {target_time = now - 1500000000LL / rate;}
         }
-        runs.checksum += lookup(target, target_time, source_time).x;
+        runs.checksum += lookup(*to, *from, target_time, source_time).x;
       } catch (const std::exception &) {
         ++runs.errors;
       }
@@ -249,7 +270,7 @@ int main(int argc, char ** argv)
 {
   try {
     const bool native = argc > 1 && (std::string(argv[1]) == "shared" ||
-      std::string(argv[1]) == "native_publisher");
+      std::string(argv[1]) == "native_publisher" || std::string(argv[1]) == "mobile_capacities");
     if (!native) {rclcpp::init(argc, argv);}
     const auto args = native ? std::vector<std::string>(argv, argv + argc) :
       rclcpp::remove_ros_arguments(argc, argv);
@@ -265,8 +286,18 @@ int main(int argc, char ** argv)
     if (depth < 2 || !rate || rate > 1000000 || !tf2_shm::valid_capacity(capacity)) {
       throw std::invalid_argument("invalid depth, publish rate or capacity");
     }
+    if (mode == "mobile_capacities") {
+      if (capacity < 64) {throw std::invalid_argument("mobile capacity must be at least 64");}
+      bench::print_mobile_capacities(capacity);
+      return 0;
+    }
     rclcpp::Node::SharedPtr node;
-    if (!native) {node = std::make_shared<rclcpp::Node>("tf2_shm_bench_" + mode);}
+    if (mode == "mobile_publisher") {
+      if (args.size() != 8) {throw std::invalid_argument("mobile publisher needs ROLE START_NS SECONDS");}
+      node = std::make_shared<rclcpp::Node>("tf2_shm_bench_" + args[5]);
+    } else if (!native) {
+      node = std::make_shared<rclcpp::Node>("tf2_shm_bench_" + mode);
+    }
     if (mode == "native_publisher") {
       tf2_shm::WriterOptions options;
       options.default_capacity = capacity;
@@ -289,6 +320,9 @@ int main(int argc, char ** argv)
       }
     } else if (mode == "publisher") {
       publish(node, depth, rate);
+    } else if (mode == "mobile_publisher") {
+      bench::publish_mobile(node, rate, args[5], Clock::time_point{std::chrono::nanoseconds(
+          std::stoll(args[6]))}, std::stod(args[7]));
     } else if (mode == "server") {
       tf2_ros::Buffer buffer(node->get_clock(), std::chrono::nanoseconds(
           static_cast<Timestamp>(capacity - 1) * 1000000000 / rate));

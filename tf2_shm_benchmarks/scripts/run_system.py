@@ -13,11 +13,15 @@ import os
 from pathlib import Path
 import platform
 import signal
+from statistics import median
 import subprocess
 import sys
 import time
 
 from ament_index_python.packages import get_package_prefix
+
+
+MOBILE_PUBLISHERS = ('localization', 'odometry', 'joints', 'perception')
 
 
 def proc_metrics(pid):
@@ -80,6 +84,8 @@ def stop(process):
 
 def run(args, backend, system, listener, directory, writer, lookup_hz, rate_sweep):
     settings = list(map(str, (args.depth, args.publish_hz, args.capacity)))
+    mobile = args.workload == 'mobile'
+    start_ns = 0
     namespace = f'benchmark_{os.getpid()}_{time.monotonic_ns()}'
     env = dict(os.environ, TF2_SHM_BENCH_NAMESPACE=namespace)
     env.setdefault('ROS_LOG_DIR', str(directory / 'ros_logs'))
@@ -94,21 +100,36 @@ def run(args, backend, system, listener, directory, writer, lookup_hz, rate_swee
 
     network_before = network_bytes(args.network_interface)
     try:
-        if backend == 'native':
+        if mobile:
+            # Perception only starts publishing inside the common measurement window.
+            start_ns = time.monotonic_ns() + 6_000_000_000
+            for role in MOBILE_PUBLISHERS:
+                start(f'publisher_{role}', [
+                    system, 'mobile_publisher', *settings, role, str(start_ns), str(args.seconds),
+                ])
+        elif backend == 'native':
             start('publisher', [
                 system, 'native_publisher', *settings, str(args.seconds + 8),
             ])
         else:
             start('publisher', [system, 'publisher', *settings])
         if backend == 'shared':
+            capacity = args.capacity
+            overrides = []
+            if mobile:
+                # Short-lived detections use small rings. Size persistent frames by rate.
+                capacity = 8
+                capacities = subprocess.check_output(
+                    [system, 'mobile_capacities', *settings], text=True,
+                ).splitlines()
+                overrides = [item for value in capacities for item in ('-p', value)]
             start('listener', [
                 listener, '--ros-args', '-p', f'common.shm_namespace:={namespace}',
-                '-p', f'buffer.default_capacity:={args.capacity}',
-                '-p', 'diagnostics.enabled:=false',
+                '-p', f'buffer.default_capacity:={capacity}',
+                '-p', 'diagnostics.enabled:=false', *overrides,
             ])
         if backend == 'action':
             start('server', [system, 'server', *settings])
-        start_ns = 0
         if args.client_language == 'python':
             # Use a common monotonic window and the same retained history as the C++ clients.
             beginning = time.monotonic() + 6
@@ -126,7 +147,7 @@ def run(args, backend, system, listener, directory, writer, lookup_hz, rate_swee
             ]
             if rate_sweep:
                 # All clients share the same deadline window, excluding process and DDS startup.
-                start_ns = time.monotonic_ns() + 6_000_000_000
+                start_ns = start_ns or time.monotonic_ns() + 6_000_000_000
                 beginning = start_ns / 1e9
         for i in range(args.readers):
             start(f'client_{i}', [*command, str(start_ns), str(i)] if start_ns else command)
@@ -172,7 +193,9 @@ def summarize_rate(directory, args, lookup_hz):
             elapsed = float(row['elapsed_seconds'])
             if 0.2 * args.seconds <= elapsed <= 0.8 * args.seconds:
                 key = (row['backend'], row['role'])
-                counters.setdefault(key, []).append((elapsed, float(row['cpu_seconds'])))
+                counters.setdefault(key, []).append(
+                    (elapsed, float(row['cpu_seconds']), int(row['pss_kib'])),
+                )
     for backend in args.backends:
         roles = [f'client_{i}' for i in range(args.readers)]
         attempted = failures = 0
@@ -184,16 +207,20 @@ def summarize_rate(directory, args, lookup_hz):
             attempted += int(measurement['samples'])
             failures += int(measurement['errors'])
             tail_latencies.append(float(measurement['p99_ns']))
-        cpu = 0.0
-        roles.append('publisher')
+        cpu = pss = 0.0
+        if args.workload == 'mobile':
+            roles.extend(f'publisher_{role}' for role in MOBILE_PUBLISHERS)
+        else:
+            roles.append('publisher')
         if backend in ('shared', 'action'):
             roles.append('listener' if backend == 'shared' else 'server')
         for role in roles:
             samples = counters.get((backend, role), ())
             if len(samples) < 2:
                 raise RuntimeError(f'Insufficient CPU samples for {backend} {role}')
-            (start, cpu_start), (end, cpu_end) = samples[0], samples[-1]
+            (start, cpu_start, _), (end, cpu_end, _) = samples[0], samples[-1]
             cpu += (cpu_end - cpu_start) / (end - start)
+            pss += median(sample[2] for sample in samples) / 1024
         if attempted > offered:
             raise RuntimeError(f'{backend} attempted more lookups than scheduled')
         yield {
@@ -203,6 +230,7 @@ def summarize_rate(directory, args, lookup_hz):
             'successful_lookups_per_second': (attempted - failures) / args.seconds,
             'worst_client_p99_ns': max(tail_latencies),
             'total_cpu_cores': cpu,
+            'total_pss_mib': pss,
             'missed_slots': offered - attempted,
             'failed_lookups': failures,
         }
@@ -213,7 +241,7 @@ def main():
     parser.add_argument('--output', default='benchmark-results/system')
     parser.add_argument('--backends', nargs='+', choices=('standard', 'shared', 'action', 'native'),
                         default=('standard', 'shared', 'action'))
-    parser.add_argument('--depth', type=int, default=8)
+    parser.add_argument('--depth', type=int, help='Chain depth (default 8, fixed for mobile).')
     parser.add_argument('--capacity', type=int, default=1024)
     parser.add_argument('--publish-hz', type=int, default=100)
     parser.add_argument('--lookup-hz', type=int, default=250)
@@ -221,19 +249,30 @@ def main():
                         help='Sweep the per-client request rate with paced C++ clients.')
     parser.add_argument('--readers', type=int, default=4)
     parser.add_argument('--seconds', type=float, default=5.0)
-    parser.add_argument('--workload', choices=('latest', 'recent', 'historical', 'advanced'),
+    parser.add_argument('--workload', choices=('latest', 'recent', 'historical', 'advanced', 'mobile'),
                         default='latest')
     parser.add_argument('--client-language', choices=('cpp', 'python'), default='cpp',
                         help='Use separate Python TransformStamped clients for latest lookups.')
     parser.add_argument('--network-interface', help='Optional interface-wide traffic counters')
     parser.add_argument('--compiler-flags', default='Release (CMake toolchain defaults)')
     args = parser.parse_args()
-    if args.lookup_rates and (
+    mobile = args.workload == 'mobile'
+    if mobile and (
+        args.depth is not None or not 1 <= args.seconds <= 300 or args.publish_hz < 20 or
+        not 64 <= args.capacity < 2**32 or args.capacity & (args.capacity - 1)
+    ):
+        parser.error('Mobile uses a fixed graph, a duration of 1–300 seconds, a publish rate '
+                     'of at least 20 Hz and a power-of-two capacity of at least 64')
+    if args.depth is None:
+        args.depth = 5 if mobile else 8
+    is_sweep = bool(args.lookup_rates) or mobile
+    rates = args.lookup_rates or [args.lookup_hz]
+    if is_sweep and (
         args.client_language != 'cpp' or 'native' in args.backends or args.readers < 1 or
         not math.isfinite(args.seconds) or args.seconds < 1 or
-        len(set(args.lookup_rates)) != len(args.lookup_rates) or
+        len(set(rates)) != len(rates) or
         len(set(args.backends)) != len(args.backends) or
-        any(rate < 1 or rate * args.seconds > 1_000_000 for rate in args.lookup_rates)
+        any(rate < 1 or rate * args.seconds > 1_000_000 for rate in rates)
     ):
         parser.error('Rate sweeps require C++ ROS scenarios, at least one client and one second, '
                      'and distinct positive rates with at most one million slots per client')
@@ -250,8 +289,7 @@ def main():
     pkg = get_package_prefix('tf2_shm_ros')
     listener = f'{pkg}/lib/tf2_shm_ros/tf2_shm_listener'
     sweep = []
-    is_sweep = bool(args.lookup_rates)
-    for rate in args.lookup_rates or [args.lookup_hz]:
+    for rate in rates:
         scenario = directory / f'{rate}_hz_per_client' if is_sweep else directory
         scenario.mkdir(exist_ok=True)
         with (scenario / 'resources.csv').open('w', newline='') as file:

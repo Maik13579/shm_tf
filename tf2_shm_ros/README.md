@@ -67,6 +67,9 @@ tf2_shm_listener:
 
 Keys under `buffer.capacities` are child frame names. Set `buffer.preallocate_configured: true` to reserve shared memory for those frames when the listener starts. They count toward `registry.max_frames` immediately. A frame's ring becomes available to clients when its first transform arrives. See `reserved_rings` in the listener diagnostics for the number of reservations still waiting for a transform.
 
+`ros2 tf2_shm recommend-capacities 10` generates per-frame capacity settings
+for about ten seconds of history at the measured rate. [Capacity recommendations](../tf2_shm_cli/README.md#size-your-transform-history)
+
 The listener uses TF2’s standard subscriber QoS, including retained `/tf_static` messages. With simulation time enabled, a backward clock jump clears dynamic histories and preserves static transforms. `buffer.sim_time_future_tolerance` controls how far a transform may lead the simulation clock. The default is one second. [Choosing ring sizes and settings](../docs/getting-started.md#choose-a-ring-size)
 
 ## Use a MessageFilter

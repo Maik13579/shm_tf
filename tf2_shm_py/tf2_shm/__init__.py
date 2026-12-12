@@ -12,8 +12,9 @@ from . import _native
 FrameHandle = _native.FrameHandle
 Status = _native.Status
 futex_waitv_supported = _native.futex_waitv_supported
+ring_size_bytes = _native.ring_size_bytes
 __all__ = ['Buffer', 'BufferInfo', 'FrameHandle', 'FrameInfo', 'LookupInspection', 'Status',
-           'TransformError', 'futex_waitv_supported']
+           'TransformError', 'futex_waitv_supported', 'ring_size_bytes']
 
 
 @dataclass(frozen=True)

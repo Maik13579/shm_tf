@@ -71,6 +71,21 @@ ros2 run tf2_shm_ros tf2_shm_listener --ros-args --params-file listener.yaml
 
 A dynamic child frame normally gets one ring when its first transform arrives. Use `buffer.default_capacity` for most frames and add child frame names and their capacities under `buffer.capacities`. A static frame uses one sample.
 
+With the listener running and TF publishing at its usual rate, generate capacities for ten seconds of history. This example uses the `robot_a` namespace from `listener.yaml` above.
+
+```bash
+ros2 tf2_shm --shm-namespace robot_a recommend-capacities 10 > ring-capacities.yaml
+```
+
+Each recommendation shows the measured publish rate, the minimum number of samples for the target duration, and the shared memory reserved by the rounded capacity. Restart the listener with the generated file after your regular settings. [Capacity recommendation details](../tf2_shm_cli/README.md#size-your-transform-history)
+
+```bash
+ros2 run tf2_shm_ros tf2_shm_listener --ros-args \
+  --params-file listener.yaml --params-file ring-capacities.yaml
+```
+
+### Size a ring by hand
+
 1. Multiply the frame’s publish rate in Hz by the number of seconds of history you need.
 2. Round up to a whole sample and add one so the oldest and newest samples span the full interval.
 3. Pick the next power of two at or above that count. Leave extra room for bursts.

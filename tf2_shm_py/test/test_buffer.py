@@ -19,7 +19,7 @@ from ament_index_python.packages import get_package_prefix
 import numpy as np
 import pytest
 
-from tf2_shm import Buffer, Status, TransformError
+from tf2_shm import Buffer, Status, TransformError, ring_size_bytes
 
 
 def test_native_clients_read_independent_listener(monkeypatch):
@@ -59,6 +59,9 @@ def test_native_clients_read_independent_listener(monkeypatch):
             history = buffer.frame_info('robot/source')
             assert (history.parent, history.is_static, history.retained_samples) == ('mount', False, 2)
             assert (history.oldest_ns, history.newest_ns) == (10, 30)
+            assert summary.published_ring_bytes == 2 * ring_size_bytes(history.capacity) + ring_size_bytes(1)
+            with pytest.raises(ValueError, match='power of two'):
+                ring_size_bytes(3)
             assert len(mapped_rings()) == 1
             with Buffer(shm_namespace=namespace) as shared:
                 assert shared.frame_info('robot/source') == history

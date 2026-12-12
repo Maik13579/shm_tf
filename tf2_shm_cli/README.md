@@ -16,6 +16,27 @@ ros2 tf2_shm info base_link
 
 `info` shows the listener instance, frame counts, and `/dev/shm` totals. `reserved_shm_size` is the active listener’s footprint, including discovery, the registry, preallocated rings, and page rounding. `published_ring_size` and `registry_size` are logical object sizes. The filesystem totals cover all users of `/dev/shm`. Add a frame name to see just that frame’s capacity and retained time range.
 
+## Size your transform history
+
+With the listener running, generate a parameter file for a 10-second target history:
+
+```bash
+ros2 tf2_shm recommend-capacities 10 > ring-capacities.yaml
+```
+
+Each dynamic child frame gets a capacity rounded up to a power of two. Its
+comment shows the measured TF rate, the minimum number of samples for the target
+duration, and the ring’s reserved size in shared memory. The command estimates
+the rate from samples the listener currently retains. Run it during representative
+traffic so the estimate reflects normal publishing rates.
+
+Static frames use a single sample. Dynamic frames with too little history to
+estimate a rate are listed in comments and keep their usual capacity.
+
+Pass `ring-capacities.yaml` to the listener as a ROS parameter file. To keep
+your existing listener settings, pass it after your usual parameter file with
+another `--params-file ring-capacities.yaml`. See [Listener configuration](../tf2_shm_ros/README.md).
+
 ## Diagnose a problem
 
 ```bash

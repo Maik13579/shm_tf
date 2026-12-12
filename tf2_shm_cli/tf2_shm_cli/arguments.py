@@ -4,7 +4,7 @@
 from argparse import ArgumentTypeError
 import math
 
-from . import doctor, reader, verbs
+from . import capacities, doctor, reader, verbs
 
 _MIN_TIME_NS = -(1 << 63)
 _MAX_TIME_NS = (1 << 63) - 1
@@ -100,6 +100,15 @@ def add_arguments(parser):
     info = commands.add_parser('info', help='Show buffer or per-frame information')
     _add_frame(info, 'frame', 'Frame to inspect (omit for a buffer summary)', nargs='?')
     info.set_defaults(run=verbs.info)
+
+    recommend = commands.add_parser(
+        'recommend-capacities', help='Generate listener YAML for a target TF history duration',
+    )
+    recommend.add_argument(
+        'seconds', metavar='SECONDS', type=capacities.history_duration,
+        help='Desired time span between the oldest and newest retained transforms',
+    )
+    recommend.set_defaults(run=capacities.run)
 
     health = commands.add_parser('doctor', help='Check listener health and an optional lookup')
     _add_frame_pair(health, nargs='?')

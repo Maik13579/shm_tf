@@ -12,6 +12,7 @@
 #include <pybind11/stl.h>
 
 #include "tf2_shm_core/buffer.hpp"
+#include "tf2_shm_core/ring.hpp"
 #include "async_results.hpp"
 
 namespace py = pybind11;
@@ -204,6 +205,12 @@ PYBIND11_MODULE(_native, module)
   .value("CANCELLED", Status::cancelled);
 
   module.def("describe", &describe);
+  module.def("ring_size_bytes", [](std::uint32_t capacity) {
+    if (!valid_capacity(capacity)) {
+      throw py::value_error("ring capacity must be a positive power of two");
+    }
+    return ring_size(capacity);
+  }, py::arg("capacity"), "Return the logical shared-memory bytes for a ring.");
   py::class_<Cancellation>(module, "Cancellation")
   .def(py::init<>())
   .def("cancel", &Cancellation::cancel, py::call_guard<py::gil_scoped_release>());

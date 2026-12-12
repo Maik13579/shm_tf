@@ -106,9 +106,10 @@ class Buffer(NativeBuffer, BufferInterface):
         super().__init__(**options)
         BufferInterface.__init__(self)
         self.clock = node.get_clock() if node is not None else Clock()
-        self._node = node
+        self._node = None
         self._pending_lock = threading.Lock()
         self._pending = {}
+        self._workers = set()
         self._closed = False
         if node is not None:
             reader = weakref.ref(self)
@@ -117,7 +118,17 @@ class Buffer(NativeBuffer, BufferInterface):
                     reader, request, response
                 )
             )
-            node.context.on_shutdown(self._stop_waits)
+            self._attach_node(node)
+
+    def _attach_node(self, node):
+        """Associate the first node with deferred callbacks and context shutdown."""
+        with self._pending_lock:
+            if self._closed or self._node is not None:
+                return
+            self._node = node
+        node.context.on_shutdown(self._stop_waits)
+        if not node.context.ok():
+            self._stop_waits()
 
     def _stop_waits(self):
         # Some rclpy versions invoke this under the context lock. Wake native
@@ -130,7 +141,11 @@ class Buffer(NativeBuffer, BufferInterface):
         self._stop_waits()
         with self._pending_lock:
             node, self._node = self._node, None
-        if node is not None:
+            # A callback delivered on a worker may close its own buffer.
+            workers = () if threading.current_thread() in self._workers else tuple(self._workers)
+        for worker in workers:
+            worker.join()
+        if node is not None and hasattr(self, 'srv'):
             node.destroy_service(self.srv)
 
     def clear(self):
@@ -245,6 +260,29 @@ class Buffer(NativeBuffer, BufferInterface):
         node = self._node
         executor = node.executor if node is not None else None
         future = loop.create_future() if loop is not None else _RosFuture(executor)
+
+        def worker():
+            try:
+                value, error = None, None
+                try:
+                    value = _as_message(wait(timeout_ns, token), target, source)
+                except Exception as failure:
+                    error = failure
+                finally:
+                    with self._pending_lock:
+                        self._pending.pop(future, None)
+                if loop is None:
+                    future.complete(value, error)
+                else:
+                    try:
+                        loop.call_soon_threadsafe(_complete, future, value, error)
+                    except RuntimeError:
+                        # The event loop may already have shut down.
+                        pass
+            finally:
+                with self._pending_lock:
+                    self._workers.remove(threading.current_thread())
+
         try:
             result = initial()
             if result.status not in _RETRYABLE:
@@ -254,41 +292,22 @@ class Buffer(NativeBuffer, BufferInterface):
             if timeout_ns <= 0:
                 raise TimeoutException('transform lookup timed out')
             token = _native.Cancellation()
+            future.add_done_callback(lambda finished: token.cancel() if finished.cancelled() else None)
+            thread = threading.Thread(target=worker, daemon=True)
             with self._pending_lock:
                 if self._closed or len(self._pending) >= _MAX_PENDING:
                     raise LookupException('tf2_shm cannot accept another pending transform request')
                 self._pending[future] = token
+                self._workers.add(thread)
+                try:
+                    thread.start()
+                except RuntimeError:
+                    self._pending.pop(future)
+                    self._workers.remove(thread)
+                    raise
         except TransformError as error:
             future.set_exception(_EXCEPTIONS.get(error.status, LookupException)(str(error)))
-            return future
         except Exception as error:
-            future.set_exception(error)
-            return future
-
-        def worker():
-            value, error = None, None
-            try:
-                value = _as_message(wait(timeout_ns, token), target, source)
-            except Exception as failure:
-                error = failure
-            finally:
-                with self._pending_lock:
-                    self._pending.pop(future, None)
-            if loop is None:
-                future.complete(value, error)
-            else:
-                try:
-                    loop.call_soon_threadsafe(_complete, future, value, error)
-                except RuntimeError:
-                    # An event loop may already have shut down.
-                    pass
-
-        future.add_done_callback(lambda finished: token.cancel() if finished.cancelled() else None)
-        try:
-            threading.Thread(target=worker, daemon=True).start()
-        except RuntimeError as error:
-            with self._pending_lock:
-                self._pending.pop(future, None)
             future.set_exception(error)
         return future
 

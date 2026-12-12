@@ -7,7 +7,10 @@
 
 #include "buffer_internal.hpp"
 
-#include <array>
+#include <algorithm>
+#include <cerrno>
+#include <system_error>
+#include <limits>
 #include <stdexcept>
 
 namespace tf2_shm
@@ -63,9 +66,10 @@ struct Buffer::Impl
 
   template<class Operation>
   Result run(Operation operation, Timeout timeout, const Cancellation * cancellation = nullptr,
-    CheckInterrupt check = nullptr) const
+    CheckInterrupt check = nullptr, LookupObservation * observation = nullptr) const
   {
     const bool blocking = timeout > Timeout::zero();
+    const bool watching = blocking || observation;
     const auto deadline = blocking ? deadline_after(timeout) : Deadline{};
     unsigned retries = 0;
     bool previously_online = false;
@@ -86,7 +90,7 @@ struct Buffer::Impl
       try {
         header = cache->discover();
         if (header) {
-          if (blocking) {watches[count++] = observe(header->notification);}
+          if (watching) {watches[count++] = observe(header->notification);}
           const auto token = header->state.load(acquire);
           if (!(token & online_bit)) {
             if (previously_online) {return {Status::stopped};}
@@ -103,7 +107,7 @@ struct Buffer::Impl
               result.status = Status::busy;
             } else if (mapped->header->alive_until_ns.load(acquire) >= monotonic_now_ns()) {
               previously_online = true;
-              if (blocking) {watches[count++] = observe(mapped->header->notification);}
+              if (watching) {watches[count++] = observe(mapped->header->notification);}
               if (!current || mapped->header->revision.load(acquire) != current->revision) {
                 current = cache->refresh(mapped, *header, token);
               }
@@ -111,12 +115,12 @@ struct Buffer::Impl
                 result.status = Status::busy;
               } else {
                 const auto epoch = mapped->header->epoch.load(acquire);
-                Attempt attempt{*current, options, {}, nullptr, blocking};
+                Attempt attempt{*current, options, {}, nullptr, watching};
                 result = operation(attempt);
                 if (shutdown.cancelled()) {return {Status::stopped};}
                 if (!coherent(*current, *header, epoch)) {
                   result.status = Status::busy;
-                } else if (attempt.missing.counter && blocking && detail::retryable(result.status)) {
+                } else if (attempt.missing.counter && watching && detail::retryable(result.status)) {
                   watches[count++] = attempt.missing;
                 }
               }
@@ -135,6 +139,13 @@ struct Buffer::Impl
         ++retries;
         continue;
       }
+      if (observation && detail::retryable(result.status)) {
+        std::copy(watches.begin() + 1, watches.begin() + count, observation->watches.begin());
+        if (current) {observation->snapshot = current;}
+        else {observation->snapshot = mapped;}
+        observation->retryable = true;
+        observation->needs_discovery = !header;
+      }
       if (!blocking || !detail::retryable(result.status)) {return result;}
       if (check) {check();}
       const int cancel_fd = cancellation ? cancellation->descriptor() : -1;
@@ -152,6 +163,18 @@ struct Buffer::Impl
       }
       retries = 0;
     }
+  }
+
+  Result lookup_names(std::string_view target, std::string_view source, Timestamp stamp,
+    Timeout timeout, const Cancellation * cancellation, CheckInterrupt check,
+    LookupObservation * observation = nullptr) const
+  {
+    return run([&](Attempt & attempt) -> Result {
+        const auto to = resolve(&attempt.snapshot, target);
+        const auto from = resolve(&attempt.snapshot, source);
+        if (!to || !from) {return {Status::unknown_frame};}
+        return attempt.lookup(to.id, from.id, stamp);
+      }, timeout, cancellation, check, observation);
   }
 
   BatchResult batch(Lookup request, const Timestamp * times, std::size_t count,
@@ -343,12 +366,15 @@ Result Buffer::lookupTransform(std::string_view target, std::string_view source,
 Result Buffer::lookupTransform(std::string_view target, std::string_view source, Timestamp stamp,
   Timeout timeout, const Cancellation * cancellation, CheckInterrupt check) const
 {
-  return impl_->run([&](Attempt & attempt) -> Result {
-      const auto to = resolve(&attempt.snapshot, target);
-      const auto from = resolve(&attempt.snapshot, source);
-      if (!to || !from) {return {Status::unknown_frame};}
-      return attempt.lookup(to.id, from.id, stamp);
-    }, timeout, cancellation, check);
+  return impl_->lookup_names(target, source, stamp, timeout, cancellation, check);
+}
+
+Buffer::LookupObservation Buffer::observeLookup(
+  std::string_view target, std::string_view source, Timestamp stamp) const
+{
+  LookupObservation observation;
+  observation.result = impl_->lookup_names(target, source, stamp, {}, nullptr, nullptr, &observation);
+  return observation;
 }
 
 Result Buffer::lookupTransform(FrameHandle target, FrameHandle source, Timestamp stamp,

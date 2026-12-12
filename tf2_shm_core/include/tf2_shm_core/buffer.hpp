@@ -11,6 +11,7 @@
 #include "tf2_shm_core/graph.hpp"
 #include "tf2_shm_core/velocity.hpp"
 
+#include <array>
 #include <memory>
 #include <string_view>
 
@@ -126,6 +127,18 @@ public:
   /// Interruptible overload used by the optional asynchronous compatibility layers.
   Result lookupTransform(std::string_view target, std::string_view source, Timestamp stamp,
     Timeout timeout, const Cancellation * cancellation, CheckInterrupt check = nullptr) const;
+  /// A nonblocking lookup and the notifications that can make it ready.
+  struct LookupObservation
+  {
+    Result result;
+    std::array<Notification, 3> watches{};  // discovery, registry, and first missing ring
+    std::shared_ptr<const void> snapshot;  // retains the mapped registry and rings
+    bool retryable{};
+    bool needs_discovery{};
+  };
+  /// The parent Buffer must stay alive while a caller waits on these counters.
+  LookupObservation observeLookup(std::string_view target, std::string_view source,
+    Timestamp stamp) const;
   /// Use already resolved frame handles. Handles expire when the listener is replaced.
   Result lookupTransform(FrameHandle target, FrameHandle source, Timestamp stamp,
     Timeout timeout = {}, CheckInterrupt check = nullptr) const;

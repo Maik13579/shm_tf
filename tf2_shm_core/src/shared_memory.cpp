@@ -171,12 +171,11 @@ WaitStatus wait_many(const Notification * notifications, std::size_t count,
 #if defined(SYS_futex_waitv) && defined(FUTEX_32)
   static std::atomic<bool> supported{true};
   if (!supported.load(std::memory_order_relaxed)) {return WaitStatus::unsupported;}
-  std::array<futex_waitv, 5> vector{};
+  std::array<futex_waitv, 128> vector;
   if (count == 0 || count > vector.size()) {return WaitStatus::error;}
   for (std::size_t i = 0; i < count; ++i) {
-    vector[i].uaddr = reinterpret_cast<std::uintptr_t>(notifications[i].counter);
-    vector[i].val = notifications[i].observed;
-    vector[i].flags = FUTEX_32;
+    vector[i] = {notifications[i].observed,
+      reinterpret_cast<std::uintptr_t>(notifications[i].counter), FUTEX_32, 0};
   }
   const auto timeout = as_timespec(
     std::chrono::duration_cast<std::chrono::nanoseconds>(deadline.time_since_epoch()));

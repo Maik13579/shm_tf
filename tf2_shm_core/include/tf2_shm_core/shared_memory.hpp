@@ -60,7 +60,7 @@ WaitStatus wait(Notification notification, Deadline deadline) noexcept;
 /// Wait on one shared counter and local cancellation on older kernels.
 WaitStatus wait_single(Notification notification, Deadline deadline, int stop_fd,
   int cancel_fd) noexcept;
-/// Wait on up to five captured counters using futex_waitv when available.
+/// Wait on up to 128 captured counters using futex_waitv when available.
 WaitStatus wait_many(const Notification * notifications, std::size_t count,
   Deadline deadline) noexcept;
 

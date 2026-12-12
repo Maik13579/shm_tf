@@ -10,11 +10,12 @@ from dataclasses import dataclass
 from . import _native
 
 FrameHandle = _native.FrameHandle
+Cancellation = _native.Cancellation
 Status = _native.Status
 futex_waitv_supported = _native.futex_waitv_supported
 ring_size_bytes = _native.ring_size_bytes
-__all__ = ['Buffer', 'BufferInfo', 'FrameHandle', 'FrameInfo', 'LookupInspection', 'Status',
-           'TransformError', 'futex_waitv_supported', 'ring_size_bytes']
+__all__ = ['Buffer', 'BufferInfo', 'Cancellation', 'FrameHandle', 'FrameInfo', 'GraphVersion',
+           'LookupInspection', 'Status', 'TransformError', 'futex_waitv_supported', 'ring_size_bytes']
 
 
 @dataclass(frozen=True)
@@ -30,6 +31,14 @@ class BufferInfo:
     registry_bytes: int
     published_ring_bytes: int
     reserved_shm_bytes: int
+
+
+@dataclass(frozen=True)
+class GraphVersion:
+    """Listener instance and registry revision within one shared-memory namespace."""
+
+    instance_id: int
+    revision: int
 
 
 @dataclass(frozen=True)
@@ -150,6 +159,21 @@ class Buffer:
         status, parents = self._native.frame_topology(include_types)
         _check(status)
         return parents
+
+    def wait_for_graph_change(self, since=None, timeout=0.0, *, cancellation=None):
+        """Return a newer GraphVersion, or None if the timeout expires.
+
+        Omit since for the first available graph. Timeout is in seconds.
+        Listener shutdown, buffer closure, and cancellation raise TransformError.
+        """
+        instance, revision = (since.instance_id, since.revision) if since is not None else (0, 0)
+        status, instance, revision = self._native.wait_for_graph_change(
+            instance, revision, _timeout_ns(timeout), cancellation,
+        )
+        if status == Status.TIMEOUT:
+            return None
+        _check(status)
+        return GraphVersion(instance, revision)
 
     def frame_info(self, frame_name):
         """Inspect one frame. Map only its ring when using lazy mapping."""

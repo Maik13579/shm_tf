@@ -126,6 +126,17 @@ public:
   /// Optional caller callback before sleeping and after EINTR. It may throw.
   using CheckInterrupt = void (*)();
 
+  /// Registry version scoped to one shared-memory namespace.
+  struct GraphVersion
+  {
+    std::uint64_t instance{}, revision{};
+  };
+  /// Wait for a different registry version and set current on success.
+  /// An empty since selects the first available graph. Zero timeout checks once.
+  /// Returns stopped if a previously observed listener goes offline or this buffer closes.
+  Status waitForGraphChange(GraphVersion since, GraphVersion & current, Timeout timeout = {},
+    const Cancellation * cancellation = nullptr, CheckInterrupt check = nullptr) const;
+
   /// Return target-from-source at the requested time. Zero selects latest common time.
   /// A positive timeout shares one monotonic deadline across retries and waits.
   /// With an active listener, matching valid names yield identity before frame registration.

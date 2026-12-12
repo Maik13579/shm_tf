@@ -80,6 +80,9 @@ def add_arguments(parser):
     _add_frame(tree, 'frame', 'Root of the subtree to print', nargs='?')
     tree.set_defaults(run=verbs.tree)
 
+    watch_tree = commands.add_parser('watch-tree', help='Print frame changes as they happen')
+    watch_tree.set_defaults(run=verbs.watch_tree)
+
     listing = commands.add_parser('list', help='List all registered frames')
     listing.set_defaults(run=verbs.list_frames)
 

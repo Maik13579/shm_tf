@@ -249,6 +249,17 @@ PYBIND11_MODULE(_native, module)
     .def_property_readonly("discovery_name", &Buffer::discoveryName)
     .def("inspect_lookup", &inspect_lookup)
     .def("frame_topology", &frame_topology, py::arg("include_types") = false)
+    .def("wait_for_graph_change", [](const Buffer & buffer, std::uint64_t instance,
+      std::uint64_t revision, Timestamp timeout, const Cancellation * cancellation) {
+        Buffer::GraphVersion current;
+        Status status;
+        {
+          py::gil_scoped_release release;
+          status = buffer.waitForGraphChange({instance, revision}, current,
+              Buffer::Timeout(timeout), cancellation, check_signals);
+        }
+        return py::make_tuple(status, current.instance, current.revision);
+      }, "instance"_a, "revision"_a, "timeout_ns"_a, "cancellation"_a = py::none())
     .def("frame_info", &frame_info)
     .def("frame_history", &frame_history)
     .def("lookup_cancellable", [](const Buffer & buffer, const std::string & target,

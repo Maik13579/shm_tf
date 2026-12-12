@@ -36,10 +36,35 @@ If the lookup fails, `tf2_shm::describe(result.status)` gives the reason. A past
 | `batch`                                             | Produce matrices or transform XYZ arrays, with an optional fixed reference frame.        |
 | `frameHistory`, `getParent`, `frameChain`           | Inspect retained time bounds, a historical parent, or the frames along a path.           |
 | `bufferInfo`, `frameTopology`                       | Read listener counts or current parent relationships from the registry.                  |
+| `waitForGraphChange`                                | Wait for a new listener instance or registry revision.                                    |
 | `clearCache`, `close`                               | Forget local mappings or stop this reader.                                               |
 | `GraphWriter::insert`, `heartbeat`, `reset`, `stop` | Supply transform data and control the writer’s lifecycle.                                |
 
 The [ROS C++ wrapper](../tf2_shm_ros/README.md#api-at-a-glance) also accepts ROS time types and returns `TransformStamped`.
+
+## Wait for a graph change
+
+```cpp
+tf2_shm::Buffer::GraphVersion version;
+if (buffer.waitForGraphChange({}, version, std::chrono::seconds(2)) == tf2_shm::Status::ok) {
+  const auto status = buffer.waitForGraphChange(version, version, std::chrono::seconds(10));
+  if (status == tf2_shm::Status::ok) {
+    std::vector<tf2_shm::FrameInfo> frames;
+    buffer.frameTopology(frames);
+  }
+}
+```
+
+An empty version waits for the first available graph. In subsequent calls, use
+the version returned by the previous successful wait. Ordinary samples leave
+the registry revision unchanged. New frames, reparenting, and clock resets can
+advance it. One successful wait can cover several registry updates.
+
+A zero timeout checks immediately. A wait returns `Status::timeout` if no
+change is observed by the deadline, or `Status::stopped` if the observed
+listener goes offline or the buffer closes. Pass a `Cancellation` pointer to
+cancel one wait from another thread. A crashed listener or a restart on the
+single-futex fallback can be detected when the wait reaches its deadline.
 
 ## Reuse a path
 

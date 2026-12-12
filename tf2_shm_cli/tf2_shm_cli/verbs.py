@@ -63,6 +63,55 @@ def tree(buffer, args):
         print(line)
 
 
+def _graph_changes(previous, current):
+    kinds = {None: 'no ring', True: 'static', False: 'dynamic'}
+    for frame in sorted(previous.keys() - current.keys()):
+        yield f'- {frame!r}'
+    for frame, (parent, is_static) in sorted(current.items()):
+        if frame not in previous:
+            edge = repr(frame) if parent is None else f'{parent!r} -> {frame!r}'
+            yield f'+ {edge} ({kinds[is_static]})'
+            continue
+        old_parent, old_static = previous[frame]
+        if old_parent != parent:
+            yield f'~ {frame!r} parent {old_parent!r} -> {parent!r}'
+        if old_static != is_static:
+            yield f'~ {frame!r} ring {kinds[old_static]} -> {kinds[is_static]}'
+
+
+def watch_tree(buffer, args):
+    """Report differences between successive registry snapshots."""
+    version = None
+    frames = {}
+    try:
+        while True:
+            try:
+                # Bound the sleep so a crash can be noticed even without a writer wakeup.
+                changed = buffer.wait_for_graph_change(version, timeout=3.0)
+                if changed is None:
+                    continue
+                current = buffer.frame_topology(include_types=True)
+                if buffer.wait_for_graph_change() != changed:
+                    continue
+            except TransformError as error:
+                if error.status == Status.BUSY:
+                    continue
+                if error.status not in (Status.STOPPED, Status.LISTENER_UNAVAILABLE):
+                    raise
+                if version is not None:
+                    print(f'listener {version.instance_id:016x} offline', flush=True)
+                    version, frames = None, {}
+                continue
+            if version is None or changed.instance_id != version.instance_id:
+                print(f'listener {changed.instance_id:016x} online', flush=True)
+                frames = {}
+            for line in _graph_changes(frames, current):
+                print(line, flush=True)
+            version, frames = changed, current
+    except KeyboardInterrupt:
+        return
+
+
 def list_frames(buffer, args):
     for frame in _frames(buffer):
         print(frame)

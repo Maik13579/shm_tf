@@ -51,6 +51,7 @@ The native client’s `lookup_transform()` returns a pose tuple, like `lookup_po
 | `lookup_transform`, `lookup_transform_full`                                      | Translation and quaternion arrays                 | `TransformStamped`                           |
 | `can_transform`, `can_transform_full`                                            | Availability check                                | Same check with TF2-style arguments          |
 | `buffer_info`, `frame_topology`, `frame_info`, `frame_chain`                     | Listener summary, graph, history, and lookup path | Same                                         |
+| `wait_for_graph_change`                                                         | Wait for a new listener instance or graph revision | Same                                         |
 | `lookup_pose`, `lookup_matrix` and their `_full` variants                        | NumPy pose or matrix                              | Same                                         |
 | `lookup_matrices`, `transform_points` and their `_full` variants                 | NumPy batches                                     | Same                                         |
 | `get_frame_id`, `preload`, `prepare`                                             | Frame handles and cached paths                    | Same                                         |
@@ -60,6 +61,25 @@ The native client’s `lookup_transform()` returns a pose tuple, like `lookup_po
 | `lookupVelocityCore`, `lookupVelocityFullCore`                                   | —                                                 | Linear and angular velocity tuples           |
 
 The ROS wrapper accepts `rclpy.time.Time` and `rclpy.duration.Duration`. Integer nanoseconds for timestamps and numeric seconds for timeouts also work. Both wrappers use elapsed time for wait deadlines, including when ROS simulation time is paused.
+
+## Wait for a graph change
+
+```python
+from tf2_shm import Buffer
+
+with Buffer() as buffer:
+    version = buffer.wait_for_graph_change(timeout=2.0)
+    if version is not None:
+        changed = buffer.wait_for_graph_change(version, timeout=10.0)
+        if changed is not None:
+            print(buffer.frame_topology())
+```
+
+The returned version contains the listener instance ID and registry revision.
+Omit it to get the first available graph. A timeout returns `None`. Listener
+shutdown or buffer closure raises `TransformError`. To cancel a single wait
+from another thread, pass `cancellation=Cancellation()` and call `cancel()`
+on that same token.
 
 ## Wait asynchronously
 

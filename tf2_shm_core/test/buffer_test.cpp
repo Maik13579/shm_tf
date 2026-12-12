@@ -278,6 +278,98 @@ TEST(Buffer, SingleFutexFallbackWakesAndCancels)
   EXPECT_EQ(buffer.lookupTransform("map", "sensor", 30, 5ms).status, Status::timeout);
 }
 
+class GraphChangeWait : public testing::TestWithParam<bool> {};
+
+TEST_P(GraphChangeWait, TracksStartupTopologyResetAndRestart)
+{
+  Config config;
+  config.reader.use_futex_waitv = GetParam();
+  Buffer buffer(config.reader);
+  Buffer::GraphVersion current;
+  EXPECT_EQ(buffer.waitForGraphChange({}, current), Status::timeout);
+  auto startup = std::async(std::launch::async, [&] {
+      return buffer.waitForGraphChange({}, current, 2s);
+    });
+  EXPECT_EQ(startup.wait_for(15ms), std::future_status::timeout);
+  auto writer = std::make_unique<GraphWriter>(config.writer);
+  EXPECT_EQ(startup.wait_for(1s), std::future_status::ready);
+  ASSERT_EQ(startup.get(), Status::ok);
+  ASSERT_NE(current.instance, 0U);
+  const auto initial = current;
+
+  auto added = std::async(std::launch::async, [&] {
+      return buffer.waitForGraphChange(initial, current, 2s);
+    });
+  EXPECT_EQ(added.wait_for(15ms), std::future_status::timeout);
+  ASSERT_EQ(writer->insert("map", "sensor", 10, x(1)).status, InsertStatus::accepted);
+  EXPECT_EQ(added.wait_for(1s), std::future_status::ready);
+  ASSERT_EQ(added.get(), Status::ok);
+  EXPECT_EQ(current.instance, initial.instance);
+  EXPECT_GT(current.revision, initial.revision);
+  EXPECT_EQ(reader_ring_mappings(*writer), 0U);
+
+  const auto registered = current;
+  auto next = std::async(std::launch::async, [&] {
+      return buffer.waitForGraphChange(registered, current, 2s);
+    });
+  EXPECT_EQ(next.wait_for(15ms), std::future_status::timeout);
+  ASSERT_EQ(writer->insert("map", "sensor", 20, x(2)).status, InsertStatus::accepted);
+  EXPECT_EQ(next.wait_for(25ms), std::future_status::timeout);
+  ASSERT_EQ(writer->insert("odom", "sensor", 30, x(3)).status, InsertStatus::accepted);
+  EXPECT_EQ(next.wait_for(1s), std::future_status::ready);
+  ASSERT_EQ(next.get(), Status::ok);
+  EXPECT_GT(current.revision, registered.revision);
+
+  const auto reparented = current;
+  writer->reset();
+  EXPECT_EQ(buffer.waitForGraphChange(reparented, current), Status::ok);
+  EXPECT_GT(current.revision, reparented.revision);
+  EXPECT_EQ(buffer.waitForGraphChange(current, current, 20ms), Status::timeout);
+  const auto before_stop = current;
+  auto shutdown = std::async(std::launch::async, [&] {
+      return buffer.waitForGraphChange(before_stop, current, 2s);
+    });
+  EXPECT_EQ(shutdown.wait_for(15ms), std::future_status::timeout);
+  writer.reset();
+  EXPECT_EQ(shutdown.wait_for(1s), std::future_status::ready);
+  EXPECT_EQ(shutdown.get(), Status::stopped);
+  EXPECT_EQ(buffer.waitForGraphChange(before_stop, current), Status::stopped);
+
+  writer = std::make_unique<GraphWriter>(config.writer);
+  ASSERT_EQ(buffer.waitForGraphChange(before_stop, current), Status::ok);
+  EXPECT_NE(current.instance, before_stop.instance);
+}
+
+TEST_P(GraphChangeWait, WakesForRequestCancellationAndBufferClose)
+{
+  Config config;
+  config.reader.use_futex_waitv = GetParam();
+  GraphWriter writer(config.writer);
+  Buffer buffer(config.reader);
+  Buffer::GraphVersion version, output;
+  ASSERT_EQ(buffer.waitForGraphChange({}, version), Status::ok);
+
+  Cancellation cancellation;
+  auto waiting = std::async(std::launch::async, [&] {
+      return buffer.waitForGraphChange(version, output, 2s, &cancellation);
+    });
+  EXPECT_EQ(waiting.wait_for(15ms), std::future_status::timeout);
+  cancellation.cancel();
+  EXPECT_EQ(waiting.wait_for(1s), std::future_status::ready);
+  EXPECT_EQ(waiting.get(), Status::cancelled);
+
+  auto closing = std::async(std::launch::async, [&] {
+      return buffer.waitForGraphChange(version, output, 2s);
+    });
+  EXPECT_EQ(closing.wait_for(15ms), std::future_status::timeout);
+  buffer.close();
+  EXPECT_EQ(closing.wait_for(1s), std::future_status::ready);
+  EXPECT_EQ(closing.get(), Status::stopped);
+  EXPECT_EQ(output.instance, 0U);
+}
+
+INSTANTIATE_TEST_SUITE_P(WaitModes, GraphChangeWait, testing::Bool());
+
 class CloseWaitingBuffer : public testing::TestWithParam<bool> {};
 
 TEST_P(CloseWaitingBuffer, WakesAllWaitersAndLeavesOtherClientsUsable)

@@ -31,6 +31,7 @@ int main(int argc, char ** argv)
   std::string command;
   while (std::getline(std::cin, command)) {
     if (command == "advance") {insert("mount", "robot/source", 40, 40);}
+    if (command == "add_frame") {insert("mount", "robot/camera", 35, 3);}
     if (command == "stop") {break;}
   }
 }

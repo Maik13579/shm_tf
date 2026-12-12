@@ -7,6 +7,7 @@
 ```bash
 ros2 tf2_shm tree
 ros2 tf2_shm tree base_link
+ros2 tf2_shm watch-tree
 ros2 tf2_shm list
 ros2 tf2_shm info
 ros2 tf2_shm info base_link
@@ -14,6 +15,11 @@ ros2 tf2_shm info --readers
 ```
 
 `tree` shows current parent relationships. `list` includes frames that have been registered and are still waiting for their first transform. Both read the registry without opening transform histories.
+
+`watch-tree` prints the initial frame graph, then reports added frames,
+parent and ring-type changes, and listener restarts. It sleeps between
+registry notifications. Several rapid changes may appear together when the
+command reads the latest graph. Press Ctrl+C to exit.
 
 `info` shows the listener instance, frame counts, and `/dev/shm` totals. `reserved_shm_size` is the active listener’s footprint, including discovery, the registry, preallocated rings, and page rounding. `published_ring_size` and `registry_size` are logical object sizes. The filesystem totals cover all users of `/dev/shm`. Add a frame name to see just that frame’s capacity and retained time range.
 

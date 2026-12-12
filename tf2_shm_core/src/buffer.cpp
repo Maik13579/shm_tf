@@ -24,6 +24,8 @@ using detail::Attempt;
 using detail::Snapshot;
 constexpr auto acquire = std::memory_order_acquire;
 
+enum class WaitKind {lookup, graph_change};
+
 FrameHandle resolve(const Snapshot * snapshot, std::string_view name)
 {
   if (!snapshot) {return {};}
@@ -68,31 +70,34 @@ struct Buffer::Impl
   Cancellation shutdown;
 
   // Keep the OS wait and its instrumentation out of the fast lookup instantiations.
+  template<WaitKind kind>
   [[gnu::noinline]] WaitStatus wait_for_update(bool discovered, const Notification * watches,
     std::size_t count, Deadline deadline, const Cancellation * cancellation,
     [[maybe_unused]] Status reason) const
   {
     const int cancel_fd = cancellation ? cancellation->descriptor() : -1;
-    TF2_SHM_TRACE(lookup_wait_begin, static_cast<int>(reason), count);
+    if constexpr (kind == WaitKind::lookup) {
+      TF2_SHM_TRACE(lookup_wait_begin, static_cast<int>(reason), count);
+    }
     auto waited = discovered ? (options.use_futex_waitv ?
       wait_many(watches, count, deadline) : WaitStatus::unsupported) :
       detail::wait_for_discovery(cache->discovery_name, deadline, shutdown.descriptor(), cancel_fd);
     if (waited == WaitStatus::unsupported) {
       waited = wait_single(watches[count - 1], deadline, shutdown.descriptor(), cancel_fd);
     }
-    TF2_SHM_TRACE(lookup_wait_end, static_cast<int>(waited));
+    if constexpr (kind == WaitKind::lookup) {TF2_SHM_TRACE(lookup_wait_end, static_cast<int>(waited));}
     return waited;
   }
 
-  template<class Operation>
+  template<WaitKind kind = WaitKind::lookup, class Operation>
   Result run(Operation operation, Timeout timeout, const Cancellation * cancellation = nullptr,
-    CheckInterrupt check = nullptr, LookupObservation * observation = nullptr) const
+    CheckInterrupt check = nullptr, LookupObservation * observation = nullptr,
+    bool previously_online = false) const
   {
     const bool blocking = timeout > Timeout::zero();
     const bool watching = blocking || observation;
     const auto deadline = blocking ? deadline_after(timeout) : Deadline{};
     unsigned retries = 0;
-    bool previously_online = false;
     for (;;) {
       if (shutdown.cancelled()) {return {Status::stopped};}
       const auto local = blocking ? observe(shutdown.word()) : Notification{};
@@ -109,6 +114,9 @@ struct Buffer::Impl
       std::shared_ptr<const Snapshot> current;
       try {
         header = cache->discover();
+        if (kind == WaitKind::graph_change && !header && previously_online) {
+          return {Status::stopped};
+        }
         if (header) {
           if (watching) {watches[count++] = observe(header->notification);}
           const auto token = header->state.load(acquire);
@@ -144,6 +152,8 @@ struct Buffer::Impl
                   watches[count++] = attempt.missing;
                 }
               }
+            } else if (kind == WaitKind::graph_change && previously_online) {
+              return {Status::stopped};
             }
           }
         }
@@ -168,12 +178,13 @@ struct Buffer::Impl
       }
       if (!blocking || !detail::retryable(result.status)) {return result;}
       if (check) {check();}
-      const auto waited = wait_for_update(header != nullptr, watches.data(), count, deadline,
+      const auto waited = wait_for_update<kind>(header != nullptr, watches.data(), count, deadline,
           cancellation, result.status);
       if (waited == WaitStatus::interrupted && check) {check();}
       if (waited == WaitStatus::error) {return {Status::wait_error};}
       if (waited == WaitStatus::timeout) {
-        const auto final = run(operation, Timeout::zero(), cancellation);
+        const auto final = run<kind>(operation, Timeout::zero(), cancellation, nullptr, nullptr,
+            kind == WaitKind::graph_change && previously_online);
         return final || !detail::retryable(final.status) ? final : Result{Status::timeout};
       }
       retries = 0;
@@ -337,6 +348,23 @@ Status Buffer::frameTopology(std::vector<FrameInfo> & output) const
     }, {});
   if (!result) {output.clear();}
   return result.status;
+}
+
+Status Buffer::waitForGraphChange(GraphVersion since, GraphVersion & current, Timeout timeout,
+  const Cancellation * cancellation, CheckInterrupt check) const
+{
+  if (timeout < Timeout::zero()) {return Status::invalid_argument;}
+  GraphVersion observed;
+  const auto result = impl_->run<WaitKind::graph_change>([&](Attempt & attempt) -> Result {
+      observed = {attempt.snapshot.generation, attempt.snapshot.revision};
+      if (observed.instance == since.instance && observed.revision == since.revision) {
+        return {Status::empty};  // No newer graph yet. Wait on discovery and the registry.
+      }
+      return {Status::ok};
+    }, timeout, cancellation, check, nullptr, since.instance != 0);
+  if (result) {current = observed;}
+  return result.status == Status::empty || result.status == Status::listener_unavailable ?
+         Status::timeout : result.status;
 }
 
 Status Buffer::frameHistory(std::string_view name, FrameHistory & output,

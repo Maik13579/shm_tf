@@ -19,7 +19,7 @@ from ament_index_python.packages import get_package_prefix
 import numpy as np
 import pytest
 
-from tf2_shm import Buffer, Status, TransformError, ring_size_bytes
+from tf2_shm import Buffer, Cancellation, Status, TransformError, ring_size_bytes
 
 
 def test_native_clients_read_independent_listener(monkeypatch):
@@ -225,8 +225,44 @@ def test_ros_buffer_async_and_introspection():
             writer.stdin.flush()
 
 
+def test_wait_for_graph_change_from_an_independent_writer():
+    namespace = f'python_graph_{os.getpid()}_{time.monotonic_ns()}'
+    with Buffer(shm_namespace=namespace) as buffer:
+        assert buffer.wait_for_graph_change() is None
+        with subprocess.Popen(
+            [os.environ['TF2_SHM_TEST_WRITER'], namespace],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
+        ) as writer:
+            try:
+                assert writer.stdout.readline().strip() == 'ready'
+                version = buffer.wait_for_graph_change(timeout=1)
+                assert version is not None
+                assert buffer.wait_for_graph_change(version, timeout=0.01) is None
+
+                with ThreadPoolExecutor(max_workers=1) as pool:
+                    changed = pool.submit(buffer.wait_for_graph_change, version, 1)
+                    writer.stdin.write('add_frame\n')
+                    writer.stdin.flush()
+                    new_version = changed.result(timeout=2)
+                    assert new_version.instance_id == version.instance_id
+                    assert new_version.revision > version.revision
+                    assert buffer.frame_topology()['robot/camera'] == 'mount'
+
+                    cancel = Cancellation()
+                    stopped = pool.submit(buffer.wait_for_graph_change, new_version, 1,
+                                          cancellation=cancel)
+                    cancel.cancel()
+                    with pytest.raises(TransformError) as error:
+                        stopped.result(timeout=2)
+                    assert error.value.status == Status.CANCELLED
+            finally:
+                writer.stdin.write('stop\n')
+                writer.stdin.flush()
+
+
 @pytest.mark.parametrize('listener_running', [False, True])
-def test_ctrl_c_interrupts_synchronous_lookup(listener_running):
+@pytest.mark.parametrize('operation', ['lookup', 'graph'])
+def test_ctrl_c_interrupts_synchronous_wait(listener_running, operation):
     namespace = f'python_sigint_{os.getpid()}_{time.monotonic_ns()}'
     writer = None
     if listener_running:
@@ -236,9 +272,13 @@ def test_ctrl_c_interrupts_synchronous_lookup(listener_running):
 import sys
 from tf2_shm import Buffer
 with Buffer(shm_namespace=sys.argv[1]) as buffer:
+    version = buffer.wait_for_graph_change() if sys.argv[2] == 'graph' else None
     print('waiting', flush=True)
     try:
-        buffer.lookup_matrix('fixed', 'robot/source', 50, timeout=5.0)
+        if sys.argv[2] == 'graph':
+            buffer.wait_for_graph_change(version, timeout=5.0)
+        else:
+            buffer.lookup_matrix('fixed', 'robot/source', 50, timeout=5.0)
     except KeyboardInterrupt:
         sys.exit(0)
     sys.exit(1)
@@ -246,7 +286,7 @@ with Buffer(shm_namespace=sys.argv[1]) as buffer:
     try:
         if writer is not None:
             assert writer.stdout.readline().strip() == 'ready'
-        with subprocess.Popen([sys.executable, '-c', code, namespace],
+        with subprocess.Popen([sys.executable, '-c', code, namespace, operation],
                               stdout=subprocess.PIPE, text=True) as process:
             try:
                 assert process.stdout.readline().strip() == 'waiting'

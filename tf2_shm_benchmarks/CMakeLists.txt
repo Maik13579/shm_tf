@@ -8,14 +8,16 @@ project(tf2_shm_benchmarks)
 
 find_package(ament_cmake REQUIRED)
 find_package(rclcpp REQUIRED)
+find_package(sensor_msgs REQUIRED)
 find_package(tf2 REQUIRED)
 find_package(tf2_msgs REQUIRED)
 find_package(tf2_ros REQUIRED)
+find_package(tf2_sensor_msgs REQUIRED)
 find_package(tf2_shm_core REQUIRED)
 find_package(tf2_shm_ros REQUIRED)
 
 option(TF2_SHM_BENCH_NATIVE "Tune only benchmark executables for the local CPU" OFF)
-foreach(executable micro system contention async)
+foreach(executable micro system contention async cloud)
   add_executable(tf2_shm_${executable} src/${executable}.cpp)
   target_link_libraries(tf2_shm_${executable} PRIVATE tf2_shm_core::tf2_shm_core tf2::tf2)
   target_compile_options(tf2_shm_${executable} PRIVATE -Wall -Wextra -Wpedantic)
@@ -27,8 +29,17 @@ endforeach()
 target_sources(tf2_shm_system PRIVATE src/mobile_workload.cpp)
 target_link_libraries(tf2_shm_system PRIVATE tf2_shm_ros::tf2_shm_ros ${tf2_msgs_TARGETS})
 target_link_libraries(tf2_shm_async PRIVATE tf2_shm_ros::tf2_shm_ros ${tf2_msgs_TARGETS})
+target_link_libraries(tf2_shm_cloud PRIVATE
+  tf2_shm_ros::tf2_shm_ros ${sensor_msgs_TARGETS} ${tf2_msgs_TARGETS})
+if(TARGET tf2_sensor_msgs::tf2_sensor_msgs)
+  target_link_libraries(tf2_shm_cloud PRIVATE tf2_sensor_msgs::tf2_sensor_msgs)
+else()
+  # Older distributions export the headers without a CMake target.
+  target_include_directories(tf2_shm_cloud SYSTEM PRIVATE ${tf2_sensor_msgs_INCLUDE_DIRS})
+endif()
 target_link_libraries(tf2_shm_contention PRIVATE rclcpp::rclcpp tf2_ros::tf2_ros)
-install(PROGRAMS scripts/run_system.py scripts/python_bench.py scripts/python_async.py scripts/plot.py
+install(PROGRAMS scripts/run_system.py scripts/python_bench.py scripts/python_async.py
+  scripts/cloud_bench.py scripts/plot.py
   DESTINATION lib/${PROJECT_NAME})
 install(DIRECTORY config launch DESTINATION share/${PROJECT_NAME})
 ament_package()

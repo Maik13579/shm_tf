@@ -20,6 +20,7 @@ The TF2 action server is a useful comparison when many clients need one history.
 | `tf2_shm_contention` | Concurrent threads and processes, wake latency, registry attachment, and listener restart.                           |
 | `run_system.py`      | C++ or Python client scaling, including process CPU and PSS.                                                         |
 | `python_bench.py`    | Python-facing lookup latency with matching message outputs, plus native NumPy batches.                               |
+| `cloud_bench.py`     | C++ and Python `PointCloud2` transforms through the standard TF2 message API.                                        |
 | `tf2_shm_async`      | C++ callback latency, thread count, CPU, and memory with bursts of deferred lookups.                                 |
 | `python_async.py`    | The same deferred-lookup workload using Python futures.                                                             |
 | `plot.py`            | Plots comparing lookup and resource measurements.                                                                    |
@@ -35,6 +36,38 @@ The TF2 action server is a useful comparison when many clients need one history.
 | CPU cost of separate Python clients | Use `--client-language python`. The published run gives each client 50 latest lookups/s. |
 
 [Python CPU measurements](../docs/python-benchmarks.md#cpu-use-at-a-fixed-request-rate) · [Native lookup and waiting measurements](../docs/benchmarks.md#local-history-waiting-and-batches)
+
+## PointCloud2 transforms
+
+Both clients call `buffer.transform(cloud, target_frame)` with stamped clouds containing float32 XYZ and intensity fields. Each trial checks the transformed coordinates, output frame and stamp, and intensity before measuring.
+
+```bash
+ros2 run tf2_shm_benchmarks cloud_bench.py \
+  --points 1 1000 10000 100000 --samples 600 --wait-samples 80 --trials 3
+```
+
+The runner starts an isolated TF publisher and a shared-memory listener. It measures warmed-up calls, including the cloud conversion and output allocation, and reports p50, p95, and p99 latency, clouds/s, points/s, and client CPU time per call. A lookup-only measurement uses the same frame pair and timestamp policy. Use `--language cpp` or `--language python` to run a single API.
+
+| Scenario  | Transform used                                                 |
+| --------- | -------------------------------------------------------------- |
+| `static`  | A fixed pose at the cloud's timestamp.                         |
+| `dynamic` | A moving frame at 100 Hz, queried 100 ms back in its history.  |
+| `waiting` | A cloud stamped 5 ms ahead, with a 500 ms lookup timeout.       |
+
+Use `--scenario` to select one or more cases. The waiting latency includes the time until a new TF sample arrives. The benchmark checks that the future transform is initially unavailable and that the wait produces the expected cloud.
+
+These are median trial results on an Intel Core i5-12500H with ROS 2 Jazzy and Cyclone DDS. Each case ran three times.
+
+| 1,000-point cloud |  C++ TF2 | C++ `tf2_shm` |   Python TF2 | Python `tf2_shm` |
+| ----------------- | -------: | ------------: | -----------: | ---------------: |
+| Static p50        |  2.50 µs |   **1.63 µs** | **140.7 µs** |         141.3 µs |
+| Dynamic p50       |  5.29 µs |   **1.69 µs** |     150.7 µs |     **143.8 µs** |
+| Waiting p50       | 10.26 ms |  **10.00 ms** |     21.09 ms |     **10.00 ms** |
+| Waiting p99       | 20.58 ms |  **10.48 ms** |     22.26 ms |     **10.89 ms** |
+
+For the 1,000-point waiting case, shared memory completed about 100 clouds/s in both languages in the sequential test. Stock TF2 completed about 73 clouds/s in C++ and 47 in Python. Client CPU per cloud fell from 477 µs to 94 µs in C++, and from 2.95 ms to 0.82 ms in Python.
+
+With a ready static transform and 100,000 points, both backends took about 1.17 ms per cloud in C++ and 11.2 ms in Python at p50. Both backends use the same TF2 cloud conversion in each language, and its cost dominates larger clouds.
 
 ## Mobile robot workload
 

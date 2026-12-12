@@ -20,7 +20,7 @@ import numpy as np
 
 def measurement(
     writer, backend, workload, operation, count, points=1, threads=1, expected_exceptions=(),
-    *, pace_hz=0, start_at=None
+    *, pace_hz=0, start_at=None, prepare=None
 ):
     def timed():
         begin = time.perf_counter_ns()
@@ -30,6 +30,13 @@ def measurement(
         except expected_exceptions:
             success = False
         return time.perf_counter_ns() - begin, success
+
+    if prepare is not None:
+        measure = timed
+
+        def timed():
+            prepare()
+            return measure()
 
     if start_at is not None:
         remaining = start_at - time.monotonic()

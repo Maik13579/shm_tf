@@ -27,6 +27,32 @@ namespace tf2_shm
 {
 namespace
 {
+// A container can use a newer host kernel with headers predating futex_waitv.
+// Linux assigned syscall 449 to futex_waitv on both x86-64 and ARM64.
+#if defined(SYS_futex_waitv)
+constexpr long waitv_syscall = SYS_futex_waitv;
+#elif defined(__LP64__) && (defined(__x86_64__) || defined(__aarch64__))
+constexpr long waitv_syscall = 449;
+#else
+constexpr long waitv_syscall = -1;
+#endif
+
+#if defined(FUTEX_32)
+using WaitvEntry = futex_waitv;
+constexpr std::uint32_t waitv_u32 = FUTEX_32;
+#else
+// Match the fixed-width Linux futex_waitv ABI when the headers omit it.
+struct WaitvEntry
+{
+  std::uint64_t value;
+  std::uint64_t address;
+  std::uint32_t flags;
+  std::uint32_t reserved;
+};
+constexpr std::uint32_t waitv_u32 = 2;
+#endif
+static_assert(sizeof(WaitvEntry) == 24);
+
 struct File
 {
   int fd;
@@ -168,28 +194,22 @@ WaitStatus wait_single(Notification notification, Deadline deadline, int stop_fd
 WaitStatus wait_many(const Notification * notifications, std::size_t count,
   Deadline deadline) noexcept
 {
-#if defined(SYS_futex_waitv) && defined(FUTEX_32)
+  if constexpr (waitv_syscall < 0) {return WaitStatus::unsupported;}
   static std::atomic<bool> supported{true};
   if (!supported.load(std::memory_order_relaxed)) {return WaitStatus::unsupported;}
-  std::array<futex_waitv, 128> vector;
+  std::array<WaitvEntry, 128> vector;
   if (count == 0 || count > vector.size()) {return WaitStatus::error;}
   for (std::size_t i = 0; i < count; ++i) {
     vector[i] = {notifications[i].observed,
-      reinterpret_cast<std::uintptr_t>(notifications[i].counter), FUTEX_32, 0};
+      reinterpret_cast<std::uintptr_t>(notifications[i].counter), waitv_u32, 0};
   }
   const auto timeout = as_timespec(
     std::chrono::duration_cast<std::chrono::nanoseconds>(deadline.time_since_epoch()));
-  const auto result = syscall(SYS_futex_waitv, vector.data(), count, 0, &timeout, CLOCK_MONOTONIC);
+  const auto result = syscall(waitv_syscall, vector.data(), count, 0, &timeout, CLOCK_MONOTONIC);
   if (result == -1 && (errno == ENOSYS || errno == EPERM || errno == EOPNOTSUPP)) {
     supported.store(false, std::memory_order_relaxed);
     return WaitStatus::unsupported;
   }
   return wait_result(result);
-#else
-  (void) notifications;
-  (void) count;
-  (void) deadline;
-  return WaitStatus::unsupported;
-#endif
 }
 }  // namespace tf2_shm

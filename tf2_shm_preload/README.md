@@ -41,10 +41,10 @@ the initialized default ROS context, then `ROS_DOMAIN_ID`, then zero.
 | `setTransform()` and `clear()`                                  | Writes throw a TF2 exception. Clearing leaves shared history intact.        |
 
 The async adapter starts one worker on the first deferred request. It can
-watch up to 120 pending requests and requires an available Linux
-`futex_waitv()` syscall. Each stock buffer keeps its own ROS clock, timers,
-and callback lifetime. This path depends on the clock-jump handler being
-released before the stock buffer's other TF state. Velocity queries and
+watch up to 120 pending requests and requires the host kernel to support
+and allow `futex_waitv()`, introduced in Linux 5.16. Each stock buffer keeps
+its own ROS clock, timers, and callback lifetime. This path depends on the
+clock-jump handler being released before the stock buffer's other TF state. Velocity queries and
 direct `BufferCore` callback-registration calls are outside the evaluated API.
 Use [`tf2_shm_ros::Buffer`](../tf2_shm_ros/README.md) for integrations that
 need those APIs or control over lifetime.

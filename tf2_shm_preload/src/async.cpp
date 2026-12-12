@@ -174,7 +174,7 @@ public:
   }
 
 private:
-  enum class Completion {lookup, timeout, unsupported};
+  enum class Completion {lookup, timeout, unsupported, wait_error};
 
   void wake() noexcept
   {
@@ -214,6 +214,8 @@ private:
         case Completion::timeout: throw tf2::TimeoutException("Timed out waiting for shared TF");
         case Completion::unsupported:
           throw tf2::LookupException("TF2 preload async requires an available futex_waitv syscall");
+        case Completion::wait_error:
+          throw tf2::LookupException("TF2 preload async failed while waiting for shared TF updates");
       }
     } catch (...) {request->promise.set_exception(std::current_exception());}
     if (request->callback) {
@@ -306,6 +308,8 @@ private:
         discovery_, tf2_shm::Deadline::max(), event_) :
         tf2_shm::wait_many(watches.data(), watches.size(), tf2_shm::Deadline::max());
       if (status == tf2_shm::WaitStatus::unsupported || status == tf2_shm::WaitStatus::error) {
+        const auto completion = status == tf2_shm::WaitStatus::unsupported ?
+          Completion::unsupported : Completion::wait_error;
         {
           std::lock_guard lock(mutex_);
           failed_ = true;
@@ -313,7 +317,7 @@ private:
           for (const auto & [id, request] : requests_) {(void)id; pending.push_back(request);}
         }
         for (const auto & request : pending) {
-          schedule(request->future.getHandle(), Completion::unsupported);
+          schedule(request->future.getHandle(), completion);
         }
         return;
       }

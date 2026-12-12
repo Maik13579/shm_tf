@@ -57,6 +57,9 @@ enum class WaitStatus {changed, interrupted, timeout, unsupported, error};
 int notify(std::atomic<std::uint32_t> & counter) noexcept;
 /// Sleep until the counter changes, the wait is interrupted, or the deadline passes.
 WaitStatus wait(Notification notification, Deadline deadline) noexcept;
+/// Bridge multiple shared counters into a single interruptible wait without futex_waitv.
+WaitStatus wait_many_fallback(const Notification * notifications, std::size_t count,
+  Deadline deadline, int stop_fd, int cancel_fd);
 /// Wait on one shared counter and local cancellation on older kernels.
 WaitStatus wait_single(Notification notification, Deadline deadline, int stop_fd,
   int cancel_fd) noexcept;

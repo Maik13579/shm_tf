@@ -175,6 +175,16 @@ class Buffer:
         _check(status)
         return GraphVersion(instance, revision)
 
+    def watch_pose(self, target_frame, source_frame):
+        """Yield (timestamp_ns, position, quaternion_xyzw) when the latest pose or time changes."""
+        _validate_names(target_frame, source_frame)
+        previous = None
+        while True:
+            previous = self._native.wait_for_transform_change(target_frame, source_frame, previous)
+            _check(previous.status)
+            position, rotation = previous.pose()
+            yield previous.timestamp, position, rotation
+
     def frame_info(self, frame_name):
         """Inspect one frame. Map only its ring when using lazy mapping."""
         _validate_names(frame_name)

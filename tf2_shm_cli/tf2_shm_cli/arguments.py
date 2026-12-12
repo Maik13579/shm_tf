@@ -3,6 +3,7 @@
 
 from argparse import ArgumentTypeError
 import math
+from threading import TIMEOUT_MAX
 
 from . import capacities, doctor, reader, verbs
 
@@ -33,7 +34,7 @@ def _timeout(value):
 
 def _rate(value):
     rate = float(value)
-    if not math.isfinite(rate) or rate <= 0 or not math.isfinite(1.0 / rate):
+    if not math.isfinite(rate) or rate < 1 / TIMEOUT_MAX:
         raise ArgumentTypeError('rate must be a finite positive frequency in Hz')
     return rate
 
@@ -120,10 +121,10 @@ def add_arguments(parser):
     _add_time(health, '--time-ns', 'Lookup time', default=None)
     health.set_defaults(run=doctor.run)
 
-    watch = commands.add_parser('watch', help='Print the latest transform repeatedly')
+    watch = commands.add_parser('watch', help='Print the latest transform when it changes')
     _add_frame_pair(watch)
     watch.add_argument('--rate', type=_rate, default=1.0, metavar='HZ',
-                       help='Update frequency in Hz (default 1)')
+                       help='Maximum print rate in Hz (default 1)')
     watch.set_defaults(run=verbs.watch)
 
     chain = commands.add_parser('chain', help='Print the transform path from source to target')

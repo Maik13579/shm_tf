@@ -78,7 +78,11 @@ ros2 tf2_shm watch map base_link --rate 5
 
 Pass the target before the source. The pose maps the source into the target. Times use integer nanoseconds. Omit a time or use zero to request the latest transform. `lookup-full` takes a fixed frame as its third argument, and `--timeout` is in seconds.
 
-`chain` prints one frame per line in source-to-target order. `watch` displays the latest transform at the selected rate in Hz until Ctrl+C.
+`chain` prints one frame per line in source-to-target order. `watch` waits for
+the first available transform, then prints when the pose or timestamp changes.
+`--rate` sets the maximum print rate in Hz and defaults to 1. Faster updates
+are coalesced into the latest available transform. The command sleeps on
+shared-memory notifications when caught up. Press Ctrl+C to exit.
 
 ## Select a listener
 

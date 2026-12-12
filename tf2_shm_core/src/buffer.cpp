@@ -15,6 +15,7 @@
 #include <system_error>
 #include <limits>
 #include <stdexcept>
+#include <type_traits>
 
 namespace tf2_shm
 {
@@ -24,7 +25,7 @@ using detail::Attempt;
 using detail::Snapshot;
 constexpr auto acquire = std::memory_order_acquire;
 
-enum class WaitKind {lookup, graph_change};
+enum class WaitKind {lookup, graph_change, transform_change};
 
 FrameHandle resolve(const Snapshot * snapshot, std::string_view name)
 {
@@ -56,6 +57,14 @@ Deadline deadline_after(Buffer::Timeout timeout)
 {
   const auto now = std::chrono::steady_clock::now();
   return timeout >= Deadline::max() - now ? Deadline::max() : now + timeout;
+}
+
+bool same_transform(const Result & lhs, const Result & rhs)
+{
+  const auto & a = lhs.pose.rotation.coeffs();
+  const auto & b = rhs.pose.rotation.coeffs();
+  return lhs.timestamp == rhs.timestamp && lhs.pose.translation == rhs.pose.translation &&
+         (a == b || a == -b);
 }
 }  // namespace
 
@@ -89,6 +98,23 @@ struct Buffer::Impl
     return waited;
   }
 
+  WaitStatus wait_for_transform_update(std::vector<Notification> & ring_watches,
+    const Notification * watches, std::size_t count, Deadline deadline,
+    const Cancellation * cancellation) const
+  {
+    // Keep shared counters first. The fallback handles local cancellation using poll.
+    const std::size_t local_count = cancellation ? 2 : 1;
+    ring_watches.insert(ring_watches.end(), watches + local_count, watches + count);
+    const auto shared_count = ring_watches.size();
+    if (options.use_futex_waitv && shared_count + local_count <= 128) {
+      ring_watches.insert(ring_watches.end(), watches, watches + local_count);
+      const auto waited = wait_many(ring_watches.data(), ring_watches.size(), deadline);
+      if (waited != WaitStatus::unsupported) {return waited;}
+    }
+    return wait_many_fallback(ring_watches.data(), shared_count, deadline, shutdown.descriptor(),
+      cancellation ? cancellation->descriptor() : -1);
+  }
+
   template<WaitKind kind = WaitKind::lookup, class Operation>
   Result run(Operation operation, Timeout timeout, const Cancellation * cancellation = nullptr,
     CheckInterrupt check = nullptr, LookupObservation * observation = nullptr,
@@ -97,8 +123,11 @@ struct Buffer::Impl
     const bool blocking = timeout > Timeout::zero();
     const bool watching = blocking || observation;
     const auto deadline = blocking ? deadline_after(timeout) : Deadline{};
+    constexpr bool transform_watch = kind == WaitKind::transform_change;
+    std::conditional_t<transform_watch, std::vector<Notification>, std::nullptr_t> transform_watches{};
     unsigned retries = 0;
     for (;;) {
+      if constexpr (transform_watch) {transform_watches.clear();}
       if (shutdown.cancelled()) {return {Status::stopped};}
       const auto local = blocking ? observe(shutdown.word()) : Notification{};
       if (local.observed) {return {Status::stopped};}
@@ -121,7 +150,7 @@ struct Buffer::Impl
           if (watching) {watches[count++] = observe(header->notification);}
           const auto token = header->state.load(acquire);
           if (!(token & online_bit)) {
-            if (previously_online) {return {Status::stopped};}
+            if (previously_online && !transform_watch) {return {Status::stopped};}
             if (std::atomic_load_explicit(&cache->registry, acquire)) {cache->discard(token);}
           } else {
             current = std::atomic_load_explicit(&cache->graph, acquire);
@@ -144,11 +173,16 @@ struct Buffer::Impl
               } else {
                 const auto epoch = mapped->header->epoch.load(acquire);
                 Attempt attempt{*current, options, {}, nullptr, watching};
+                if constexpr (transform_watch) {
+                  if (blocking) {attempt.watched_rings = &transform_watches;}
+                }
                 result = operation(attempt);
                 if (shutdown.cancelled()) {return {Status::stopped};}
                 if (!coherent(*current, *header, epoch)) {
                   result.status = Status::busy;
-                } else if (attempt.missing.counter && watching && detail::retryable(result.status)) {
+                } else if (!transform_watch && attempt.missing.counter &&
+                  watching && detail::retryable(result.status))
+                {
                   watches[count++] = attempt.missing;
                 }
               }
@@ -178,8 +212,15 @@ struct Buffer::Impl
       }
       if (!blocking || !detail::retryable(result.status)) {return result;}
       if (check) {check();}
-      const auto waited = wait_for_update<kind>(header != nullptr, watches.data(), count, deadline,
-          cancellation, result.status);
+      WaitStatus waited;
+      if constexpr (transform_watch) {
+        waited = header ? wait_for_transform_update(transform_watches, watches.data(), count,
+            deadline, cancellation) : wait_for_update<kind>(false, watches.data(), count,
+            deadline, cancellation, result.status);
+      } else {
+        waited = wait_for_update<kind>(header != nullptr, watches.data(), count, deadline,
+            cancellation, result.status);
+      }
       if (waited == WaitStatus::interrupted && check) {check();}
       if (waited == WaitStatus::error) {return {Status::wait_error};}
       if (waited == WaitStatus::timeout) {
@@ -365,6 +406,32 @@ Status Buffer::waitForGraphChange(GraphVersion since, GraphVersion & current, Ti
   if (result) {current = observed;}
   return result.status == Status::empty || result.status == Status::listener_unavailable ?
          Status::timeout : result.status;
+}
+
+Result Buffer::waitForTransformChange(std::string_view target, std::string_view source,
+  const Result * previous, Timeout timeout, const Cancellation * cancellation,
+  CheckInterrupt check) const
+{
+  if (timeout < Timeout::zero() || !detail::valid_frame_name(target) ||
+    !detail::valid_frame_name(source))
+  {
+    return {Status::invalid_argument};
+  }
+  auto result = impl_->run<WaitKind::transform_change>([&](Attempt & attempt) -> Result {
+      const auto to = resolve(&attempt.snapshot, target);
+      const auto from = resolve(&attempt.snapshot, source);
+      if ((!to || !from) && target != source) {return {Status::unknown_frame};}
+      const auto current = to ? attempt.lookup(to.id, from.id, latest_time) : Result{Status::ok};
+      if (current && previous && *previous && same_transform(current, *previous)) {
+        return {Status::empty};
+      }
+      if (current.status == Status::cycle || current.status == Status::past) {
+        return {Status::empty};
+      }
+      return current;
+    }, timeout, cancellation, check);
+  if (detail::retryable(result.status)) {result.status = Status::timeout;}
+  return result;
 }
 
 Status Buffer::frameHistory(std::string_view name, FrameHistory & output,

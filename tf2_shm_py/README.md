@@ -52,6 +52,7 @@ The native client’s `lookup_transform()` returns a pose tuple, like `lookup_po
 | `can_transform`, `can_transform_full`                                            | Availability check                                | Same check with TF2-style arguments          |
 | `buffer_info`, `frame_topology`, `frame_info`, `frame_chain`                     | Listener summary, graph, history, and lookup path | Same                                         |
 | `wait_for_graph_change`                                                         | Wait for a new listener instance or graph revision | Same                                         |
+| `watch_pose`                                                                     | Iterate over changes to the latest pose or time  | Same                                         |
 | `lookup_pose`, `lookup_matrix` and their `_full` variants                        | NumPy pose or matrix                              | Same                                         |
 | `lookup_matrices`, `transform_points` and their `_full` variants                 | NumPy batches                                     | Same                                         |
 | `get_frame_id`, `preload`, `prepare`                                             | Frame handles and cached paths                    | Same                                         |

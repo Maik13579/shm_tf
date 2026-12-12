@@ -99,8 +99,10 @@ struct Attempt
   std::vector<SearchCursor> * cursors{};
   bool watch{}, needs_common{};
   Buffer::LookupInspection * inspection{};
+  std::vector<Notification> * watched_rings{};
 
   const RingView * map(FrameId id) const;
+  void observe_ring(Notification notification);
   Status read(const RingView & ring, Timestamp stamp, bool latest, Sample & sample);
   void inspect_failure(FrameId child, Timestamp stamp, Status status) const;
   const Path * path(FrameId target, FrameId source) const;

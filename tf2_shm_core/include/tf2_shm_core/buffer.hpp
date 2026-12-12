@@ -137,6 +137,11 @@ public:
   Status waitForGraphChange(GraphVersion since, GraphVersion & current, Timeout timeout = {},
     const Cancellation * cancellation = nullptr, CheckInterrupt check = nullptr) const;
 
+  /// Wait for a latest pose or timestamp different from the last successful result.
+  Result waitForTransformChange(std::string_view target, std::string_view source,
+    const Result * previous, Timeout timeout, const Cancellation * cancellation = nullptr,
+    CheckInterrupt check = nullptr) const;
+
   /// Return target-from-source at the requested time. Zero selects latest common time.
   /// A positive timeout shares one monotonic deadline across retries and waits.
   /// With an active listener, matching valid names yield identity before frame registration.

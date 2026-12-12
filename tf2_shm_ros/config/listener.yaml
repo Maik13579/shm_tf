@@ -15,6 +15,7 @@ tf2_shm_listener:
       max_frames: 4096
     buffer:
       default_capacity: 1024
+      max_shm_bytes: 0
       sim_time_future_tolerance: 1.0
       preallocate_configured: false
       capacities:

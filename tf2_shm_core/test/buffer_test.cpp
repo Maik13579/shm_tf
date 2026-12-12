@@ -86,6 +86,61 @@ TEST(Buffer, IdentityBeforeFrameRegistration)
   EXPECT_TRUE(registered.pose.matrix().isIdentity());
 }
 
+TEST(Buffer, WatchesPathChangesAndListenerRestart)
+{
+  for (const bool use_waitv : {false, true}) {
+    SCOPED_TRACE(use_waitv);
+    Config config;
+    config.reader.use_futex_waitv = use_waitv;
+    auto writer = std::make_unique<GraphWriter>(config.writer);
+    Buffer buffer(config.reader);
+    auto initial = std::async(std::launch::async, [&] {
+        return buffer.waitForTransformChange("world", "sensor", nullptr, 2s);
+      });
+    EXPECT_EQ(initial.wait_for(15ms), std::future_status::timeout);
+    writer->insert("world", "base", 1, x(2), true);
+    writer->insert("base", "mount", 1, x(1), true);
+    writer->insert("mount", "sensor", 10, x(3));
+    const auto first = initial.get();
+    ASSERT_TRUE(first) << describe(first.status);
+    EXPECT_EQ(first.timestamp, 10);
+    EXPECT_DOUBLE_EQ(first.pose.translation.x(), 6);
+
+    auto waiting = std::async(std::launch::async, [&] {
+        return buffer.waitForTransformChange("world", "sensor", &first, 2s);
+      });
+    writer->insert("world", "other", 12, x(100));
+    EXPECT_EQ(waiting.wait_for(15ms), std::future_status::timeout);
+    writer->insert("base", "mount", 1, x(2), true);
+    const auto changed = waiting.get();
+    ASSERT_TRUE(changed) << describe(changed.status);
+    EXPECT_EQ(changed.timestamp, first.timestamp);
+    EXPECT_DOUBLE_EQ(changed.pose.translation.x(), 7);
+    EXPECT_EQ(buffer.waitForTransformChange("world", "sensor", &changed, 5ms).status,
+      Status::timeout);
+
+    auto reconnecting = std::async(std::launch::async, [&] {
+        return buffer.waitForTransformChange("world", "sensor", &changed, 2s);
+      });
+    EXPECT_EQ(reconnecting.wait_for(15ms), std::future_status::timeout);
+    writer.reset();
+    writer = std::make_unique<GraphWriter>(config.writer);
+    writer->insert("world", "sensor", 5, x(9));
+    const auto reconnected = reconnecting.get();
+    ASSERT_TRUE(reconnected) << describe(reconnected.status);
+    EXPECT_EQ(reconnected.timestamp, 5);
+    EXPECT_DOUBLE_EQ(reconnected.pose.translation.x(), 9);
+
+    Cancellation cancel;
+    auto cancelled = std::async(std::launch::async, [&] {
+        return buffer.waitForTransformChange("world", "sensor", &reconnected, 2s, &cancel);
+      });
+    EXPECT_EQ(cancelled.wait_for(15ms), std::future_status::timeout);
+    cancel.cancel();
+    EXPECT_EQ(cancelled.get().status, Status::cancelled);
+  }
+}
+
 TEST(Buffer, CommonTimeAndHistoricalParents)
 {
   Config config;

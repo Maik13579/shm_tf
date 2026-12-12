@@ -86,6 +86,28 @@ def test_info_selects_summary_or_one_frame(capsys, monkeypatch):
     ]
 
 
+def test_watch_prints_pose_updates_with_a_rate_cap_and_handles_ctrl_c(capsys, monkeypatch):
+    sleeps = []
+    monkeypatch.setattr(verbs, 'time', SimpleNamespace(sleep=sleeps.append))
+    def watch_pose(target, source):
+        assert (target, source) == ('map', 'lidar')
+        yield 10, [1, 0, 0], [0, 0, 0, 1]
+        yield 11, [2, 0, 0], [0, 0, 0, 1]
+        raise KeyboardInterrupt
+
+    parser = ArgumentParser()
+    add_arguments(parser)
+    args = parser.parse_args(['watch', 'map', 'lidar', '--rate', '5'])
+    args.run(SimpleNamespace(watch_pose=watch_pose), args)
+    assert capsys.readouterr().out.splitlines() == [
+        'lidar -> map', 'timestamp_ns 10', 'translation_xyz 1.0 0.0 0.0',
+        'quaternion_xyzw 0.0 0.0 0.0 1.0',
+        'lidar -> map', 'timestamp_ns 11', 'translation_xyz 2.0 0.0 0.0',
+        'quaternion_xyzw 0.0 0.0 0.0 1.0',
+    ]
+    assert sleeps == [0.2, 0.2]
+
+
 def test_chain_prints_one_frame_per_line_in_lookup_order(capsys):
     def frame_chain(target, source, timestamp_ns):
         assert (target, source, timestamp_ns) == ('map', 'lidar', 42)

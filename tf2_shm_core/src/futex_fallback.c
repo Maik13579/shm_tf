@@ -3,17 +3,24 @@
 // Maintainer: Maik Knof
 
 /// \file
-/// \brief Relay a single shared futex into poll on kernels without futex_waitv.
+/// \brief Relay shared futex waits into poll on kernels without futex_waitv.
 
 #include <errno.h>
 #include <linux/futex.h>
 #include <poll.h>
 #include <pthread.h>
 #include <stdint.h>
+#include <stdlib.h>
 #include <sys/eventfd.h>
 #include <sys/syscall.h>
 #include <time.h>
 #include <unistd.h>
+
+struct futex_word
+{
+  const void *address;
+  uint32_t expected;
+};
 
 struct reader_wait
 {
@@ -57,5 +64,39 @@ int tf2_shm_wait_single(const void *address, uint32_t expected,
     if (watches[0].revents & POLLIN) {error = request.error;}
   }
   close(ready);
+  return error;
+}
+
+int tf2_shm_wait_vector(const struct futex_word *words, size_t count,
+  const struct timespec *deadline, int stop_fd, int cancel_fd)
+{
+  struct reader_wait *requests = calloc(count, sizeof(*requests));
+  pthread_t *threads = calloc(count, sizeof(*threads));
+  int ready = eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK);
+  int error = ready < 0 ? errno : (!requests || !threads ? ENOMEM : 0);
+  size_t started = 0;
+  for (; !error && started < count; ++started) {
+    requests[started] = (struct reader_wait){
+      words[started].address, words[started].expected, deadline, ready, ETIMEDOUT};
+    error = pthread_create(&threads[started], NULL, read_futex, &requests[started]);
+    if (error) {break;}
+  }
+  int notified = 0;
+  if (!error) {
+    struct pollfd watches[] = {{ready, POLLIN, 0}, {stop_fd, POLLIN, 0}, {cancel_fd, POLLIN, 0}};
+    if (poll(watches, 3, -1) < 0) {error = errno;}
+    notified = watches[0].revents & POLLIN;
+    if (notified) {error = ETIMEDOUT;}
+  }
+  for (size_t i = 0; i < started; ++i) {pthread_cancel(threads[i]);}
+  for (size_t i = 0; i < started; ++i) {
+    pthread_join(threads[i], NULL);
+    if (notified && error == ETIMEDOUT && requests[i].error != ETIMEDOUT) {
+      error = requests[i].error;
+    }
+  }
+  if (ready >= 0) {close(ready);}
+  free(threads);
+  free(requests);
   return error;
 }

@@ -147,6 +147,46 @@ TEST(Registry, ReservesConfiguredRingsUntilTheirFirstTransform)
   EXPECT_DOUBLE_EQ(lookup.pose.translation.x(), 2);
 }
 
+TEST(Registry, EnforcesSharedMemoryBudgetAcrossStartupAndNewRings)
+{
+  Namespace ns;
+  const auto page = static_cast<std::uint64_t>(sysconf(_SC_PAGESIZE));
+  const auto rounded = [page](std::uint64_t bytes) {return (bytes + page - 1) / page * page;};
+  const auto baseline = page + rounded(registry_size(ns.writer.max_frames));
+  ns.writer.default_capacity = 2048;
+  const auto dynamic = rounded(ring_size(ns.writer.default_capacity));
+  ns.writer.capacities = {{"reserved", ns.writer.default_capacity}};
+  ns.writer.preallocate_configured = true;
+  ns.writer.max_shm_bytes = baseline + dynamic - 1;
+  EXPECT_THROW(GraphWriter{ns.writer}, std::invalid_argument);
+
+  ns.writer.max_shm_bytes = baseline + dynamic + page;
+  GraphWriter writer(ns.writer);
+  Buffer reader(ns.reader);
+  EXPECT_EQ(writer.stats().reserved_bytes, baseline + dynamic);
+  EXPECT_EQ(writer.insert("unused_parent", "rejected", 1, x(1)).status,
+    InsertStatus::shm_budget_exceeded);
+  EXPECT_FALSE(reader.getFrameId("unused_parent"));
+  EXPECT_FALSE(reader.getFrameId("rejected"));
+  EXPECT_EQ(writer.stats().shm_budget_rejected, 1U);
+
+  // A first static sample must be able to replace its larger, unpublished reservation.
+  ASSERT_EQ(writer.insert("map", "reserved", 1, x(1), true).status, InsertStatus::accepted);
+  EXPECT_EQ(writer.stats().reserved_bytes, baseline + page);
+  ASSERT_EQ(writer.insert("map", "sensor", 2, x(2)).status, InsertStatus::accepted);
+  const auto revision = writer.graph().revision;
+  EXPECT_EQ(writer.stats().reserved_bytes, ns.writer.max_shm_bytes);
+  EXPECT_EQ(writer.insert("unused_parent", "rejected", 3, x(3), true).status,
+    InsertStatus::shm_budget_exceeded);
+  EXPECT_EQ(writer.graph().revision, revision);
+  EXPECT_EQ(writer.stats().shm_budget_rejected, 2U);
+  ASSERT_EQ(writer.insert("map", "sensor", 3, x(4)).status, InsertStatus::accepted);
+  EXPECT_DOUBLE_EQ(reader.lookupTransform("map", "sensor", 3).pose.translation.x(), 4);
+  Buffer::BufferInfo info;
+  ASSERT_EQ(reader.bufferInfo(info), Status::ok);
+  EXPECT_EQ(info.reserved_shm_bytes, ns.writer.max_shm_bytes);
+}
+
 TEST(Registry, StartupCrashAndRecoveryInIndependentProcess)
 {
   Namespace ns;

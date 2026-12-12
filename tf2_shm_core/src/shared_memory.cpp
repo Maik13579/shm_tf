@@ -20,8 +20,17 @@
 #include <stdexcept>
 #include <system_error>
 #include <utility>
+#include <vector>
 
 extern "C" int tf2_shm_wait_single(const void *, std::uint32_t, const timespec *, int, int);
+extern "C" {
+struct futex_word
+{
+  const void * address;
+  std::uint32_t expected;
+};
+int tf2_shm_wait_vector(const futex_word *, std::size_t, const timespec *, int, int);
+}
 
 namespace tf2_shm
 {
@@ -174,14 +183,8 @@ WaitStatus wait(Notification notification, Deadline deadline) noexcept
       notification.observed, &timeout, nullptr, 0));
 }
 
-WaitStatus wait_single(Notification notification, Deadline deadline, int stop_fd,
-  int cancel_fd) noexcept
+static WaitStatus fallback_result(int error) noexcept
 {
-  if (deadline <= std::chrono::steady_clock::now()) {return WaitStatus::timeout;}
-  const auto timeout = as_timespec(
-    std::chrono::duration_cast<std::chrono::nanoseconds>(deadline.time_since_epoch()));
-  const int error = tf2_shm_wait_single(notification.counter, notification.observed,
-      &timeout, stop_fd, cancel_fd);
   switch (error) {
     case 0:
     case EAGAIN: return WaitStatus::changed;
@@ -189,6 +192,33 @@ WaitStatus wait_single(Notification notification, Deadline deadline, int stop_fd
     case ETIMEDOUT: return WaitStatus::timeout;
     default: return WaitStatus::error;
   }
+}
+
+WaitStatus wait_single(Notification notification, Deadline deadline, int stop_fd,
+  int cancel_fd) noexcept
+{
+  if (deadline <= std::chrono::steady_clock::now()) {return WaitStatus::timeout;}
+  const auto timeout = as_timespec(
+    std::chrono::duration_cast<std::chrono::nanoseconds>(deadline.time_since_epoch()));
+  return fallback_result(tf2_shm_wait_single(notification.counter, notification.observed,
+    &timeout, stop_fd, cancel_fd));
+}
+
+WaitStatus wait_many_fallback(const Notification * notifications, std::size_t count,
+  Deadline deadline, int stop_fd, int cancel_fd)
+{
+  if (!count) {return WaitStatus::error;}
+  if (count == 1) {return wait_single(*notifications, deadline, stop_fd, cancel_fd);}
+  if (deadline <= std::chrono::steady_clock::now()) {return WaitStatus::timeout;}
+  std::vector<futex_word> words;
+  words.reserve(count);
+  for (std::size_t i = 0; i < count; ++i) {
+    words.push_back({notifications[i].counter, notifications[i].observed});
+  }
+  const auto timeout = as_timespec(
+    std::chrono::duration_cast<std::chrono::nanoseconds>(deadline.time_since_epoch()));
+  return fallback_result(tf2_shm_wait_vector(words.data(), words.size(), &timeout, stop_fd,
+    cancel_fd));
 }
 
 WaitStatus wait_many(const Notification * notifications, std::size_t count,

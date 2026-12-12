@@ -260,6 +260,12 @@ PYBIND11_MODULE(_native, module)
         }
         return py::make_tuple(status, current.instance, current.revision);
       }, "instance"_a, "revision"_a, "timeout_ns"_a, "cancellation"_a = py::none())
+    .def("wait_for_transform_change", [](const Buffer & buffer, const std::string & target,
+      const std::string & source, const Result * previous) {
+        py::gil_scoped_release release;
+        return buffer.waitForTransformChange(
+          target, source, previous, Buffer::Timeout::max(), nullptr, check_signals);
+      }, "target"_a, "source"_a, "previous"_a = py::none())
     .def("frame_info", &frame_info)
     .def("frame_history", &frame_history)
     .def("lookup_cancellable", [](const Buffer & buffer, const std::string & target,

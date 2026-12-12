@@ -42,6 +42,8 @@ struct WriterOptions : NamespaceOptions
   std::unordered_map<std::string, std::uint32_t> capacities;
   /// Reserve dynamic rings for explicitly configured names before going online.
   bool preallocate_configured{false};
+  /// Maximum page-rounded backing for this instance. Zero means unlimited.
+  std::uint64_t max_shm_bytes{0};
 };
 
 struct FrameStats
@@ -57,6 +59,7 @@ struct WriterStats
   std::uint64_t reserved_rings{};
   /// Page-rounded backing for the active discovery, registry, and ring objects.
   std::uint64_t reserved_bytes{};
+  std::uint64_t shm_budget_rejected{};
 };
 
 struct Insertion
@@ -97,11 +100,11 @@ private:
   struct Frame;
   FrameId intern(const std::string & name);
   void commit_graph_change() noexcept;
+  std::size_t page_size_;
   WriterOptions options_;
   std::unique_ptr<detail::RegistryOwner> registry_;
   std::unordered_map<std::string, FrameId> ids_;
   std::vector<Frame> frames_;
   WriterStats stats_;
-  std::size_t page_size_;
 };
 }  // namespace tf2_shm

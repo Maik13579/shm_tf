@@ -55,6 +55,7 @@ tf2_shm_listener:
       max_frames: 512
     buffer:
       default_capacity: 1024
+      max_shm_bytes: 0
       preallocate_configured: false
       capacities:
         odom: 256
@@ -66,6 +67,13 @@ tf2_shm_listener:
 `registry.max_frames` includes root frames. Dynamic capacities are powers of two. A 512-sample ring at a steady 100 Hz holds about 5.1 seconds between its oldest and newest samples. Static frames use a single sample. Capacity and namespace settings are read at startup. [Full parameter example](config/listener.yaml)
 
 Keys under `buffer.capacities` are child frame names. Set `buffer.preallocate_configured: true` to reserve shared memory for those frames when the listener starts. They count toward `registry.max_frames` immediately. A frame's ring becomes available to clients when its first transform arrives. See `reserved_rings` in the listener diagnostics for the number of reservations still waiting for a transform.
+
+`buffer.max_shm_bytes` caps the page-rounded discovery, registry, and ring
+allocations for the current listener. The default `0` leaves the budget
+unlimited. Startup fails if the discovery, registry, and any preallocated rings
+exceed the budget. A new frame that would exceed it is rejected while existing
+rings continue accepting samples. The listener logs the affected child frame
+and reports the rejection count as `shm_budget_rejected` in diagnostics.
 
 `ros2 tf2_shm recommend-capacities 10` generates per-frame capacity settings
 for about ten seconds of history at the measured rate. [Capacity recommendations](../tf2_shm_cli/README.md#size-your-transform-history)

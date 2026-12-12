@@ -30,7 +30,13 @@ std::size_t reserved_size(std::size_t size, std::size_t page_size)
   return (size + page_size - 1) / page_size * page_size;
 }
 
-WriterOptions checked(WriterOptions options)
+std::size_t registry_backing(std::uint32_t frames, std::size_t page_size)
+{
+  return reserved_size(sizeof(DiscoveryHeader), page_size) +
+         reserved_size(registry_size(frames), page_size);
+}
+
+WriterOptions checked(WriterOptions options, std::size_t page_size)
 {
   if (!valid_capacity(options.default_capacity)) {
     throw std::invalid_argument("buffer.default_capacity must be a nonzero power of two");
@@ -42,6 +48,18 @@ WriterOptions checked(WriterOptions options)
   }
   if (options.preallocate_configured && options.capacities.size() > options.max_frames) {
     throw std::invalid_argument("configured rings exceed registry.max_frames");
+  }
+  if (options.max_shm_bytes) {
+    std::uint64_t bytes = registry_backing(options.max_frames, page_size);
+    if (options.preallocate_configured) {
+      for (const auto & [frame, capacity] : options.capacities) {
+        (void)frame;
+        bytes += reserved_size(ring_size(capacity), page_size);
+      }
+    }
+    if (bytes > options.max_shm_bytes) {
+      throw std::invalid_argument("buffer.max_shm_bytes is smaller than the startup reservation");
+    }
   }
   return options;
 }
@@ -55,15 +73,14 @@ struct GraphWriter::Frame
 };
 
 GraphWriter::GraphWriter(WriterOptions options)
-: options_(checked(std::move(options))), registry_(std::make_unique<detail::RegistryOwner>(options_)),
-  page_size_(system_page_size())
+: page_size_(system_page_size()), options_(checked(std::move(options), page_size_)),
+  registry_(std::make_unique<detail::RegistryOwner>(options_))
 {
   frames_.reserve(std::size_t(options_.max_frames) + 1U);
   ids_.reserve(options_.max_frames);
   frames_.emplace_back();
   stats_.allocated = sizeof(DiscoveryHeader) + registry_size(options_.max_frames);
-  stats_.reserved_bytes = reserved_size(sizeof(DiscoveryHeader), page_size_) +
-    reserved_size(registry_size(options_.max_frames), page_size_);
+  stats_.reserved_bytes = registry_backing(options_.max_frames, page_size_);
   if (options_.preallocate_configured && !options_.capacities.empty()) {
     for (const auto & [name, capacity] : options_.capacities) {
       const auto id = intern(name);
@@ -164,6 +181,23 @@ Insertion GraphWriter::insert(const std::string & parent, const std::string & ch
   }
 
   if (existing && existing->sequence_ == max_sequence) {return reject(InsertStatus::exhausted);}
+  std::uint32_t capacity = 0;
+  if (!existing) {
+    const auto override = options_.capacities.find(child);
+    capacity = is_static ? 1U :
+      (override == options_.capacities.end() ? options_.default_capacity : override->second);
+    const auto * reserved = known_child == ids_.end() ? nullptr :
+      frames_[known_child->second].ring.get();
+    const auto new_bytes = reserved_size(ring_size(capacity), page_size_);
+    const auto previous_bytes = reserved ?
+      reserved_size(ring_size(reserved->view().header->capacity), page_size_) : 0U;
+    if (options_.max_shm_bytes &&
+      stats_.reserved_bytes - previous_bytes + new_bytes > options_.max_shm_bytes)
+    {
+      ++stats_.shm_budget_rejected;
+      return reject(InsertStatus::shm_budget_exceeded);
+    }
+  }
   auto rollback = [&] {
       while (frames_.size() > previous_size) {
         ids_.erase(frames_.back().info.name);
@@ -182,9 +216,6 @@ Insertion GraphWriter::insert(const std::string & parent, const std::string & ch
   auto & frame = frames_[id];
   const bool created = !frame.info.has_buffer;
   if (created) {
-    const auto override = options_.capacities.find(child);
-    const auto capacity = is_static ? 1U :
-      (override == options_.capacities.end() ? options_.default_capacity : override->second);
     try {
       auto name = frame_object(registry_->instance_name(), id);
       if (frame.ring) {

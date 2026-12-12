@@ -58,6 +58,10 @@ tf2_shm::WriterOptions writer_options(rclcpp::Node & node)
     throw std::invalid_argument("buffer.default_capacity must be a positive uint32 power of two");
   }
   options.default_capacity = static_cast<std::uint32_t>(capacity);
+  const auto max_shm_bytes = parameter<std::int64_t>(node, "buffer.max_shm_bytes", 0,
+      "Maximum page-rounded shared memory for this listener (0 is unlimited)");
+  if (max_shm_bytes < 0) {throw std::invalid_argument("buffer.max_shm_bytes must be nonnegative");}
+  options.max_shm_bytes = static_cast<std::uint64_t>(max_shm_bytes);
   options.preallocate_configured = parameter<bool>(node, "buffer.preallocate_configured", false,
       "Reserve rings at startup for configured child frames");
 
@@ -195,6 +199,9 @@ struct Listener::State
         } else if (result.status == tf2_shm::InsertStatus::registry_full) {
           RCLCPP_ERROR_THROTTLE(logger, warning_clock, throttle_ms,
             "TF shared memory registry is full; rejected '%s' -> '%s'", parent.c_str(), child.c_str());
+        } else if (result.status == tf2_shm::InsertStatus::shm_budget_exceeded) {
+          RCLCPP_ERROR_THROTTLE(logger, warning_clock, throttle_ms,
+            "TF shared memory budget exceeded creating a ring for '%s'", child.c_str());
         } else if (result.status == tf2_shm::InsertStatus::invalid ||
           result.status == tf2_shm::InsertStatus::exhausted)
         {
@@ -217,7 +224,7 @@ struct Listener::State
     auto & summary = report.status.emplace_back();
     summary.name = "tf2_shm listener";
     summary.hardware_id = graph_snapshot.instance_id;
-    summary.level = stats.registry_full ? Diagnostic::ERROR :
+    summary.level = (stats.registry_full || stats.shm_budget_rejected) ? Diagnostic::ERROR :
       (stats.rejected || future_rejected ? Diagnostic::WARN : Diagnostic::OK);
     summary.message = stats.rejected || future_rejected ? "Transform rejections recorded" : "Collecting transforms";
     metric(summary, "known_frames", graph_snapshot.frames.size());
@@ -234,6 +241,7 @@ struct Listener::State
     metric(summary, "duplicates", stats.duplicates);
     metric(summary, "invalid", stats.invalid);
     metric(summary, "registry_full", stats.registry_full);
+    metric(summary, "shm_budget_rejected", stats.shm_budget_rejected);
     metric(summary, "overwrites", stats.overwrites);
     metric(summary, "clock_resets", stats.resets);
     std::uint64_t woken = 0, calls = 0;

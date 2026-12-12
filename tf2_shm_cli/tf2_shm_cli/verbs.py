@@ -194,24 +194,11 @@ def lookup_full(buffer, args):
 
 
 def watch(buffer, args):
-    period = 1.0 / args.rate
-    last_error = None
     try:
-        while True:
-            next_sample = time.monotonic() + period
-            try:
-                pose = buffer.lookup_pose(args.target, args.source, 0, return_timestamp=True)
-            except TransformError as error:
-                if error.status == Status.INVALID_ARGUMENT:
-                    raise
-                if str(error) != last_error:
-                    last_error = str(error)
-                    print(f'tf2_shm: {last_error}', file=sys.stderr, flush=True)
-            else:
-                last_error = None
-                _print_pose(args, pose)
-            while (delay := next_sample - time.monotonic()) > 0:
-                time.sleep(min(delay, 60))
+        for pose in buffer.watch_pose(args.target, args.source):
+            _print_pose(args, pose)
+            # Throttle output after printing. The next read catches up to the latest pose.
+            time.sleep(1.0 / args.rate)
     except KeyboardInterrupt:
         return
 

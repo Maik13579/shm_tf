@@ -69,7 +69,10 @@ struct SearchCursor
   Timestamp lower_time{}, upper_time{};
 };
 
-enum class InsertStatus {accepted, older, duplicate, conflict, invalid, exhausted, registry_full};
+enum class InsertStatus
+{
+  accepted, older, duplicate, conflict, invalid, exhausted, registry_full, shm_budget_exceeded
+};
 
 /// Borrowed view of a mapped ring. The owning mapping must outlive the view.
 struct RingView

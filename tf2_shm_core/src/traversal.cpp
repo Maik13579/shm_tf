@@ -81,6 +81,9 @@ Status follow(Attempt & attempt, const std::vector<Edge> & edges,
     if (segment != segments.end() && i == segment->begin) {
       bool valid = true;
       for (std::size_t j = i; j < segment->end; ++j) {
+        if (attempt.watched_rings) {
+          attempt.observe_ring(observe(edges[j].ring->header->notification));
+        }
         valid &= edges[j].ring->committed(segment->sequences[j - i]);
       }
       if (valid) {
@@ -160,9 +163,21 @@ const RingView * Attempt::map(FrameId id) const
   return &mapping.owner->view();
 }
 
+void Attempt::observe_ring(Notification notification)
+{
+  if (std::none_of(watched_rings->begin(), watched_rings->end(), [&](const Notification & entry) {
+      return entry.counter == notification.counter;
+    }))
+  {
+    // Keep the first observation if the latest-common-time pass reads the ring again.
+    watched_rings->push_back(notification);
+  }
+}
+
 Status Attempt::read(const RingView & ring, Timestamp stamp, bool latest, Sample & sample)
 {
   const auto observed = watch ? observe(ring.header->notification) : Notification{};
+  if (watched_rings) {observe_ring(observed);}
   auto * cursor = cursors ? &(*cursors)[ring.header->frame] : nullptr;
   const auto status = ring.lookup(stamp, sample, options.recent_samples, cursor, nullptr, latest);
   if (status != Status::ok) {missing = observed;}

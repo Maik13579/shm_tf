@@ -65,6 +65,7 @@ ros2 run tf2_shm_ros tf2_shm_listener --ros-args --params-file listener.yaml
 - Match the listener’s shared-memory namespace in the client. For this example, use `Buffer(shm_namespace="robot_a")`. The default namespace is `default`.
 - Set `common.tf_topic` or `common.tf_static_topic` if your system remaps TF. Set `use_sim_time: true` when using a simulation or replay clock. By default, the listener rejects dynamic TF that leads the active simulation clock by more than one second. This keeps late packets from before a large rewind out of the new history. Set `buffer.sim_time_future_tolerance` in seconds if your publishers intentionally lead the clock, or set it to `-1.0` to disable the check.
 - Size `registry.max_frames` for all frame names, including roots. The default is 4,096.
+- Set `buffer.max_shm_bytes` to cap the listener’s shared-memory allocations. For example, `16777216` allows 16 MiB including the registry and any preallocated rings. The default is unlimited.
 - Ring capacities, registry size, and shared-memory naming are set at listener startup. Restart the listener to apply changes. Dynamic histories then fill with new samples.
 
 ## Choose a ring size

@@ -261,7 +261,7 @@ def test_wait_for_graph_change_from_an_independent_writer():
 
 
 @pytest.mark.parametrize('listener_running', [False, True])
-@pytest.mark.parametrize('operation', ['lookup', 'graph'])
+@pytest.mark.parametrize('operation', ['lookup', 'graph', 'watch'])
 def test_ctrl_c_interrupts_synchronous_wait(listener_running, operation):
     namespace = f'python_sigint_{os.getpid()}_{time.monotonic_ns()}'
     writer = None
@@ -273,10 +273,13 @@ import sys
 from tf2_shm import Buffer
 with Buffer(shm_namespace=sys.argv[1]) as buffer:
     version = buffer.wait_for_graph_change() if sys.argv[2] == 'graph' else None
+    poses = buffer.watch_pose('fixed', 'missing') if sys.argv[2] == 'watch' else None
     print('waiting', flush=True)
     try:
         if sys.argv[2] == 'graph':
             buffer.wait_for_graph_change(version, timeout=5.0)
+        elif poses is not None:
+            next(poses)
         else:
             buffer.lookup_matrix('fixed', 'robot/source', 50, timeout=5.0)
     except KeyboardInterrupt:
@@ -298,6 +301,30 @@ with Buffer(shm_namespace=sys.argv[1]) as buffer:
                     process.kill()
     finally:
         if writer is not None:
+            writer.communicate('stop\n', timeout=2)
+
+
+def test_watch_pose_yields_updates_from_an_independent_writer():
+    namespace = f'python_watch_{os.getpid()}_{time.monotonic_ns()}'
+    with subprocess.Popen(
+        [os.environ['TF2_SHM_TEST_WRITER'], namespace],
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
+    ) as writer, Buffer(shm_namespace=namespace) as buffer:
+        try:
+            assert writer.stdout.readline().strip() == 'ready'
+            poses = buffer.watch_pose('fixed', 'robot/source')
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                try:
+                    stamp, position, _ = pool.submit(next, poses).result(timeout=2)
+                    assert (stamp, position[0]) == (30, 34)
+                    pending = pool.submit(next, poses)
+                    writer.stdin.write('advance\n')
+                    writer.stdin.flush()
+                    stamp, position, _ = pending.result(timeout=2)
+                    assert (stamp, position[0]) == (40, 44)
+                finally:
+                    buffer.close()
+        finally:
             writer.communicate('stop\n', timeout=2)
 
 

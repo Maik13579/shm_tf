@@ -7,6 +7,7 @@
 
 #include "buffer_internal.hpp"
 
+#include <algorithm>
 #include <condition_variable>
 #include <limits>
 #include <mutex>
@@ -21,6 +22,8 @@
 #include <tf2_msgs/srv/frame_graph.hpp>
 #include <tf2_ros/create_timer_ros.hpp>
 
+#include "tf2_shm_core/async_waiter.hpp"
+
 namespace tf2_shm_ros
 {
 namespace
@@ -34,7 +37,6 @@ using Timer = tf2_ros::CreateTimerInterface;
 using tf2_shm::Result;
 using tf2_shm::Status;
 
-std::atomic<Handle> next_handle{1};
 constexpr std::size_t max_pending = 128;
 
 // A callback may destroy its own buffer, including from nested delivery.
@@ -114,12 +116,16 @@ struct Request
   std::promise<Message> promise;
   Future future{promise.get_future().share()};
   Callback callback;
-  tf2_shm::Cancellation cancellation;
+  std::optional<tf2_shm::Cancellation> cancellation;
+  std::string target, source;
+  tf2_shm::Timestamp stamp{};
+  tf2_shm::Deadline deadline;
   std::atomic<bool> resolved{false};
+  Timer::SharedPtr executor;
   Timer::SharedPtr timer;
   std::optional<tf2_ros::TimerHandle> timer_handle;
 
-  void resolve(const Result & result, const std::string & target, const std::string & source)
+  void resolve(const Result & result)
   {
     if (resolved.exchange(true)) {return;}
     try {
@@ -129,12 +135,15 @@ struct Request
     }
   }
 
+  void fail(std::exception_ptr failure)
+  {
+    if (!resolved.exchange(true)) {promise.set_exception(std::move(failure));}
+  }
+
   void cancel()
   {
-    cancellation.cancel();
-    if (!resolved.exchange(true)) {
-      promise.set_exception(std::make_exception_ptr(tf2::LookupException("TF wait cancelled")));
-    }
+    if (cancellation) {cancellation->cancel();}
+    fail(std::make_exception_ptr(tf2::LookupException("TF wait cancelled")));
   }
 };
 }  // namespace
@@ -145,6 +154,7 @@ struct Buffer::AsyncState : std::enable_shared_from_this<AsyncState>
   std::condition_variable done;
   std::unordered_map<Handle, std::shared_ptr<Request>> pending;
   Timer::SharedPtr executor_timer;
+  std::shared_ptr<tf2_shm::AsyncWaiter> waiter;
   std::size_t workers{};
   std::size_t callbacks{};
   bool closing{};
@@ -183,7 +193,8 @@ struct Buffer::AsyncState : std::enable_shared_from_this<AsyncState>
       std::lock_guard lock(mutex);
       auto found = pending.find(handle);
       if (found == pending.end()) {return;}
-      timer = executor_timer;
+      // Futures without a callback need no executor dispatch.
+      timer = found->second->callback ? found->second->executor : nullptr;
     }
     if (!timer) {
       deliver(handle);
@@ -226,9 +237,56 @@ struct Buffer::AsyncState : std::enable_shared_from_this<AsyncState>
       if (found == pending.end()) {return;}
       request = std::move(found->second);
       pending.erase(found);
+      if (waiter) {waiter->erase(handle);}
     }
     request->cancel();
     if (request->timer_handle) {remove_timer(request->timer, *request->timer_handle);}
+  }
+
+  void start_dedicated(const std::shared_ptr<Request> & request,
+    const std::shared_ptr<tf2_shm::Buffer> & native)
+  {
+    const auto handle = request->future.getHandle();
+    try {
+      std::lock_guard lock(mutex);
+      if (!pending.count(handle)) {return;}
+      request->cancellation.emplace();
+      ++workers;
+      try {
+        std::thread([state = shared_from_this(), native, request, handle] {
+            const AsyncScope scope(state.get());
+            try {
+              const auto remaining = std::chrono::duration_cast<tf2::Duration>(
+                request->deadline - std::chrono::steady_clock::now());
+              auto result = native->lookupTransform(request->target, request->source, request->stamp,
+                  std::max(remaining, 0ns), &*request->cancellation);
+              if (remaining <= 0ns && can_wait(result.status)) {result.status = Status::timeout;}
+              request->resolve(result);
+            } catch (...) {
+              request->fail(std::current_exception());
+            }
+            state->schedule(handle);
+            {
+              std::lock_guard lock(state->mutex);
+              --state->workers;
+            }
+            state->done.notify_all();
+          }).detach();
+      } catch (...) {
+        --workers;
+        done.notify_all();
+        throw;
+      }
+    } catch (...) {
+      request->fail(std::current_exception());
+      schedule(handle);
+    }
+  }
+
+  void wake_waiter()
+  {
+    std::lock_guard lock(mutex);
+    if (waiter) {waiter->interrupt();}
   }
 
   void stop(tf2_shm::Buffer & native)
@@ -238,6 +296,12 @@ struct Buffer::AsyncState : std::enable_shared_from_this<AsyncState>
       std::lock_guard lock(mutex);
       closing = true;
       cancelled.swap(pending);
+      if (waiter) {
+        for (const auto & [handle, request] : cancelled) {
+          (void)request;
+          waiter->erase(handle);
+        }
+      }
     }
     for (const auto & [handle, request] : cancelled) {
       (void)handle;
@@ -274,8 +338,10 @@ Buffer::Buffer(BufferOptions options, rclcpp::Context::SharedPtr context)
 void Buffer::bind_shutdown(rclcpp::Context::SharedPtr context)
 {
   const std::weak_ptr<tf2_shm::Buffer> reader = native_;
-  shutdown_handle_ = context->add_on_shutdown_callback([reader] {
+  const std::weak_ptr<AsyncState> async = async_;
+  shutdown_handle_ = context->add_on_shutdown_callback([reader, async] {
       if (const auto buffer = reader.lock()) {buffer->close();}
+      if (const auto state = async.lock()) {state->wake_waiter();}
     });
   context_ = context;
   if (!context->is_valid()) {native_->close();}
@@ -353,52 +419,49 @@ Future Buffer::waitForTransform(const std::string & target, const std::string & 
 
   const auto request = std::make_shared<Request>();
   request->callback = std::move(callback);
-  const auto handle = next_handle.fetch_add(1, std::memory_order_relaxed);
+  const auto handle = tf2_shm::AsyncWaiter::nextId();
   request->future.setHandle(handle);
   const auto state = async_;
-  const auto deadline = timeout >= tf2_shm::Deadline::max() - started ?
+  request->target = target;
+  request->source = source;
+  request->stamp = stamp;
+  request->deadline = timeout >= tf2_shm::Deadline::max() - started ?
     tf2_shm::Deadline::max() : started + timeout;
+  const auto native = native_;
   {
     std::lock_guard lock(state->mutex);
     if (state->closing || state->workers >= max_pending || state->pending.size() >= max_pending) {
       throw tf2::LookupException("tf2_shm cannot accept another pending transform request");
     }
+    request->executor = state->executor_timer;
     state->pending.emplace(handle, request);
-    ++state->workers;
-  }
-  try {
-    std::thread([state, request, handle, native = native_, target, source, stamp, deadline] {
-        const AsyncScope scope(state.get());
-        try {
-          const auto remaining = std::chrono::duration_cast<tf2::Duration>(
-            deadline - std::chrono::steady_clock::now());
-          Result result;
-          if (remaining > tf2::Duration::zero()) {
-            result = native->lookupTransform(target, source, stamp, remaining, &request->cancellation);
-          } else {
-            result = native->lookupTransform(target, source, stamp);
-            if (can_wait(result.status)) {result.status = Status::timeout;}
-          }
-          request->resolve(result, target, source);
-        } catch (...) {
-          if (!request->resolved.exchange(true)) {request->promise.set_exception(std::current_exception());}
-        }
-        state->schedule(handle);
+    try {
+      // A direct application callback may block or wait on another future. Keep it
+      // on its own thread so it cannot stall lookups for the shared backend.
+      if (request->executor || !request->callback) {
+        if (!state->waiter) {state->waiter = native->asyncWaiter();}
+        if (state->waiter && state->waiter->add(handle, request->deadline,
+            [native, request] {
+              return native->observeLookup(request->target, request->source, request->stamp);
+            },
+            [state, request, native, handle](std::optional<Result> ready) {
+              if (ready) {
+                request->resolve(*ready);
+                state->schedule(handle);
+              } else {
+                state->start_dedicated(request, native);
+              }
+            }))
         {
-          std::lock_guard lock(state->mutex);
-          --state->workers;
+          return request->future;
         }
-        state->done.notify_all();
-      }).detach();
-  } catch (...) {
-    {
-      std::lock_guard lock(state->mutex);
-      --state->workers;
+      }
+    } catch (...) {
+      state->pending.erase(handle);
+      throw;
     }
-    state->done.notify_all();
-    state->cancel(handle);
-    throw;
   }
+  state->start_dedicated(request, native);
   return request->future;
 }
 

@@ -73,7 +73,7 @@ async def transform_when_ready():
 
 The wrapper uses TF2’s standard message conversion registry for `transform()` and `transform_full()`. Import the usual TF2 conversions for your message type. It also exposes frame introspection and velocity queries from retained samples. Passing an existing node adds the optional `tf2_frames` service.
 
-The listener owns the history. The wrapper rejects `set_transform()` and `set_transform_static()`, and `clear()` refreshes only the client’s caches. Each pending wait uses a worker, with up to 128 per buffer. Both `close()` and shutdown of the attached ROS context wake pending lookups. Ctrl+C interrupts a synchronous lookup on the Python main thread.
+The listener owns the history. The wrapper rejects `set_transform()` and `set_transform_static()`, and `clear()` refreshes only the client’s caches. On systems with `futex_waitv()`, deferred requests use one native worker per shared backend and a Python delivery thread per buffer. The delivery thread hands results to the ROS executor or asyncio event loop. Direct ROS callbacks without an executor and requests that require the single-futex fallback use individual waits. Each buffer accepts up to 128 pending requests. Both `close()` and shutdown of the attached ROS context wake pending lookups. Ctrl+C interrupts a synchronous lookup on the Python main thread.
 
 ## Transform a scan at one reference time
 

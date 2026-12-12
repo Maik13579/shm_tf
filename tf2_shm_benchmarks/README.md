@@ -2,7 +2,7 @@
 
 Compare `tf2_shm` with a standard TF2 buffer in each client and with one TF2 action server shared by many clients. The system tests measure throughput, latency, CPU, and memory with separate processes. Native microbenchmarks isolate the cost of individual lookups.
 
-[C++ and system results](../docs/benchmarks.md) · [Python results](../docs/python-benchmarks.md)
+[C++ and system results](../docs/benchmarks.md) · [Python results](../docs/python-benchmarks.md) · [Deferred transform results](../docs/async-benchmarks.md)
 
 ## What the results mean
 
@@ -20,6 +20,8 @@ The TF2 action server is a useful comparison when many clients need one history.
 | `tf2_shm_contention` | Concurrent threads and processes, wake latency, registry attachment, and listener restart.                           |
 | `run_system.py`      | C++ or Python client scaling, including process CPU and PSS.                                                         |
 | `python_bench.py`    | Python-facing lookup latency with matching message outputs, plus native NumPy batches.                               |
+| `tf2_shm_async`      | C++ callback latency, thread count, CPU, and memory with bursts of deferred lookups.                                 |
+| `python_async.py`    | The same deferred-lookup workload using Python futures.                                                             |
 | `plot.py`            | Plots comparing lookup and resource measurements.                                                                    |
 
 ## Workloads to compare

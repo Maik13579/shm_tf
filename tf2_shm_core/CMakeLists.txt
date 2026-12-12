@@ -10,7 +10,7 @@ find_package(ament_cmake REQUIRED)
 find_package(Eigen3 3.3 REQUIRED NO_MODULE)
 find_package(Threads REQUIRED)
 
-add_library(tf2_shm_core SHARED src/transform.cpp src/cancellation.cpp src/shared_memory.cpp src/futex_fallback.c src/ring.cpp src/graph.cpp src/registry.cpp src/buffer.cpp src/snapshots.cpp src/traversal.cpp src/velocity.cpp)
+add_library(tf2_shm_core SHARED src/transform.cpp src/cancellation.cpp src/shared_memory.cpp src/futex_fallback.c src/ring.cpp src/graph.cpp src/registry.cpp src/buffer.cpp src/snapshots.cpp src/traversal.cpp src/velocity.cpp src/async_waiter.cpp)
 set_source_files_properties(src/futex_fallback.c PROPERTIES COMPILE_OPTIONS -fasynchronous-unwind-tables)
 target_compile_features(tf2_shm_core PUBLIC cxx_std_17)
 target_compile_options(tf2_shm_core PRIVATE -Wall -Wextra -Wpedantic)

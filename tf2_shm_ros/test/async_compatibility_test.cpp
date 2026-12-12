@@ -12,6 +12,7 @@
 #include <tf2_ros/message_filter.hpp>
 #include <unistd.h>
 
+#include "tf2_shm_core/async_waiter.hpp"
 #include "tf2_shm_ros/buffer.hpp"
 
 using namespace std::chrono_literals;
@@ -167,6 +168,57 @@ TEST(AsyncBuffer, CancelsWhileWaitingForFirstListener)
   EXPECT_THROW(future.get(), tf2::LookupException);
 }
 
+TEST(AsyncBuffer, ConcurrentFuturesAcrossBuffersCancelAndWakeIndependently)
+{
+  Namespace ns;
+  auto first = std::make_unique<tf2_shm_ros::Buffer>(ns.client);
+  tf2_shm_ros::Buffer second(ns.client);
+  std::vector<tf2_ros::TransformStampedFuture> futures;
+  for (int i = 0; i < 32; ++i) {
+    futures.push_back(second.waitForTransform("map", "sensor", stamp(100), 2s, {}));
+  }
+  auto stopped = first->waitForTransform("map", "sensor", stamp(100), 2s, {});
+  first.reset();
+  ASSERT_EQ(stopped.wait_for(1s), std::future_status::ready);
+  EXPECT_THROW(stopped.get(), tf2::LookupException);
+  for (std::size_t i = 0; i < futures.size(); i += 2) {second.cancel(futures[i]);}
+
+  tf2_shm::GraphWriter writer(ns.writer);
+  insert(writer, 100, 4);
+  for (std::size_t i = 0; i < futures.size(); ++i) {
+    ASSERT_EQ(futures[i].wait_for(1s), std::future_status::ready);
+    if (i % 2) {
+      EXPECT_DOUBLE_EQ(futures[i].get().transform.translation.x, 4);
+    } else {
+      EXPECT_THROW(futures[i].get(), tf2::LookupException);
+    }
+  }
+}
+
+TEST(AsyncBuffer, DeferredFuturesWithManyDistinctRingNotifications)
+{
+  Namespace ns;
+  const auto count = tf2_shm::AsyncWaiter::supported() ? 128U : 8U;
+  ns.writer.max_frames = count + 1;
+  tf2_shm::GraphWriter writer(ns.writer);
+  tf2_shm_ros::Buffer buffer(ns.client);
+  const auto frame = [](unsigned i) {return "sensor_" + std::to_string(i);};
+  for (unsigned i = 0; i < count; ++i) {
+    ASSERT_EQ(writer.insert("map", frame(i), 10, {}).status, tf2_shm::InsertStatus::accepted);
+  }
+  std::vector<tf2_ros::TransformStampedFuture> futures;
+  for (unsigned i = 0; i < count; ++i) {
+    futures.push_back(buffer.waitForTransform("map", frame(i), stamp(20), 2s, {}));
+  }
+  for (unsigned i = count; i > 0; --i) {
+    ASSERT_EQ(writer.insert("map", frame(i - 1), 20, {}).status, tf2_shm::InsertStatus::accepted);
+  }
+  for (unsigned i = 0; i < count; ++i) {
+    ASSERT_EQ(futures[i].wait_for(1s), std::future_status::ready);
+    EXPECT_EQ(futures[i].get().child_frame_id, frame(i));
+  }
+}
+
 TEST_F(AsyncTeardown, DropsQueuedCallbackOnDestruction)
 {
   std::atomic<bool> delivered{false};
@@ -290,6 +342,7 @@ TEST(AsyncBuffer, RosContextShutdownInterruptsSynchronousLookups)
   insert(writer, 1000000000, 1);
   ns.client.use_futex_waitv = false;
   tf2_shm_ros::Buffer known(*node, ns.client), undiscovered(*node, absent.client);
+  auto deferred = undiscovered.waitForTransform("map", "sensor", stamp(2000000000), 5s, {});
   auto wait = [](tf2_shm_ros::Buffer & buffer) {
       try {
         buffer.lookupTransform("map", "sensor", stamp(2000000000), 5s);
@@ -308,4 +361,6 @@ TEST(AsyncBuffer, RosContextShutdownInterruptsSynchronousLookups)
   EXPECT_EQ(discovery.wait_for(1s), std::future_status::ready);
   EXPECT_TRUE(ring.get());
   EXPECT_TRUE(discovery.get());
+  ASSERT_EQ(deferred.wait_for(1s), std::future_status::ready);
+  EXPECT_THROW(deferred.get(), tf2::LookupException);
 }

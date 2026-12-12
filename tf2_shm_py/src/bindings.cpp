@@ -12,6 +12,7 @@
 #include <pybind11/stl.h>
 
 #include "tf2_shm_core/buffer.hpp"
+#include "async_results.hpp"
 
 namespace py = pybind11;
 using namespace tf2_shm;
@@ -45,7 +46,7 @@ void check_signals()
 }
 
 template<class Frame>
-void expose_lookup(py::class_<Buffer> & api)
+void expose_lookup(py::class_<Buffer, std::shared_ptr<Buffer>> & api)
 {
   api.def("lookup", [](const Buffer & buffer, const Frame & target, const Frame & source,
     Timestamp time, Timestamp timeout) {
@@ -210,7 +211,7 @@ PYBIND11_MODULE(_native, module)
   .def("matrix", [](const Result & result) {return matrix(result.pose);})
   .def("pose", [](const Result & result) {return pose(result.pose);});
 
-  auto api = py::class_<Buffer>(module, "Buffer")
+  auto api = py::class_<Buffer, std::shared_ptr<Buffer>>(module, "Buffer")
     .def(py::init([](std::optional<std::uint64_t> domain, const std::string & name,
       const std::string & prefix,
       bool eager, bool prefault, unsigned retries, unsigned depth, unsigned recent,
@@ -225,7 +226,7 @@ PYBIND11_MODULE(_native, module)
       options.max_depth = depth;
       options.recent_samples = recent;
       options.use_shared_backend = use_shared_backend;
-      return std::make_unique<Buffer>(std::move(options));
+      return std::make_shared<Buffer>(std::move(options));
     }), "domain_id"_a = py::none(), "shm_namespace"_a = "default", "shm_prefix"_a = "tf2_shm",
     "eager_mapping"_a = false, "prefault"_a = false, "max_retries"_a = 8,
     "max_depth"_a = 1024, "recent_samples"_a = 4, "use_shared_backend"_a = true)
@@ -281,4 +282,5 @@ PYBIND11_MODULE(_native, module)
       "fixed"_a, "target_time"_a, "advanced"_a);
   expose_lookup<std::string>(api);
   expose_lookup<FrameHandle>(api);
+  tf2_shm_py::expose_async(module);
 }

@@ -177,6 +177,10 @@ def test_ros_buffer_async_and_introspection():
             assert completed.result().transform.translation.x == 24
 
             async def waiting():
+                pending = [buffer.wait_for_transform_async('fixed', 'robot/source', 35)
+                           for _ in range(32)]
+                for future in pending[::2]:
+                    assert future.cancel()
                 waiting_full = buffer.wait_for_transform_full_async(
                     'target', Time(nanoseconds=25), 'robot/source', Time(nanoseconds=40),
                     'fixed', timeout=Duration(seconds=1.0),
@@ -186,6 +190,8 @@ def test_ros_buffer_async_and_introspection():
                 writer.stdin.flush()
                 transform = await asyncio.wait_for(waiting_full, timeout=3)
                 assert transform.transform.translation.x == -6
+                results = await asyncio.wait_for(asyncio.gather(*pending[1::2]), timeout=2)
+                assert all(message.transform.translation.x == 39 for message in results)
 
                 with pytest.raises(TimeoutException):
                     await buffer.lookup_transform_async(

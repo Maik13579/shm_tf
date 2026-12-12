@@ -85,7 +85,7 @@ tf2_ros::MessageFilter<geometry_msgs::msg::PointStamped, tf2_shm_ros::Buffer>
 
 When `MessageFilter` takes grouped node interfaces, pass `*node` as the fourth argument to `filter`.
 
-`waitForTransform()` returns a TF2 future. `cancel()` cancels a pending request and suppresses its callback. A ready transform completes inline. Each deferred request uses a worker while it waits, with up to 128 pending requests per buffer. Both synchronous and deferred waits support the single-futex fallback. Shutting down the attached ROS context wakes blocking lookups.
+`waitForTransform()` returns a TF2 future. `cancel()` cancels a pending request and suppresses its callback. A ready transform completes inline. Deferred requests start one worker per shared backend on first use, with up to 128 pending requests per buffer. The worker waits on the relevant shared-memory notifications and hands callbacks to the ROS executor. Direct callbacks without an executor, requests beyond the futex vector limit, and systems without `futex_waitv()` use individual waits. Shutting down the attached ROS context wakes both blocking and deferred lookups.
 
 The listener owns transform history. `setTransform()` returns false, `clear()` refreshes local caches, and the compatibility constructor’s cache duration does not change listener retention. That constructor can expose the optional `tf2_frames` service when given a node.
 

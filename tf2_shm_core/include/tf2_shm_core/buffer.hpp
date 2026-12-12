@@ -18,6 +18,8 @@
 
 namespace tf2_shm
 {
+class AsyncWaiter;
+
 /// Reader limits and mapping policy for one shared-memory namespace.
 struct BufferOptions : NamespaceOptions
 {
@@ -144,6 +146,12 @@ public:
   /// The parent Buffer must stay alive while a caller waits on these counters.
   LookupObservation observeLookup(std::string_view target, std::string_view source,
     Timestamp stamp) const;
+  /// Observe both legs of a two-time lookup against the same snapshot.
+  LookupObservation observeLookup(std::string_view target, Timestamp target_time,
+    std::string_view source, Timestamp source_time, std::string_view fixed) const;
+
+  /// Acquire the graph's lazy async worker, or return empty for single-wait fallback.
+  std::shared_ptr<AsyncWaiter> asyncWaiter() const;
 
   /// Outcome of a diagnostic lookup, with details from the same graph snapshot.
   struct LookupInspection

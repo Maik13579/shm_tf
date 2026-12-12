@@ -82,6 +82,7 @@ struct GraphCache
   mutable std::atomic<const DiscoveryHeader *> discovery{nullptr};
   mutable std::shared_ptr<const RegistryMapping> registry;
   mutable std::shared_ptr<const Snapshot> graph;
+  mutable std::weak_ptr<AsyncWaiter> async_waiter;
 };
 
 std::shared_ptr<GraphCache> make_graph_cache(ClientOptions options);

@@ -6,8 +6,10 @@
 """ROS message, future, and TF2 compatibility for the shared-memory reader."""
 
 import asyncio
+from dataclasses import dataclass
 import json
 import threading
+from time import monotonic_ns
 import weakref
 
 from geometry_msgs.msg import TransformStamped
@@ -90,6 +92,33 @@ def _complete(future, result, error):
         future.set_exception(error)
 
 
+@dataclass
+class _Wait:
+    future: object
+    loop: object
+    executor: object
+    target: str
+    source: str
+    deadline: int
+    blocking_lookup: object
+    identifier: int = 0
+    token: object = None
+
+    def remaining(self):
+        return max(0, self.deadline - monotonic_ns())
+
+
+def _drain_async(reader, results):
+    # Keep only a weak reference while idle so a discarded ROS buffer can close.
+    while completed := results.wait():
+        buffer = reader()
+        if buffer is None:
+            return
+        for identifier, result in completed:
+            buffer._shared_completion(identifier, result)
+        del buffer
+
+
 def _graph_service(reader, request, response):
     buffer = reader()
     response.frame_yaml = buffer.all_frames_as_yaml() if buffer is not None else '{}'
@@ -110,6 +139,9 @@ class Buffer(NativeBuffer, BufferInterface):
         self._pending_lock = threading.Lock()
         self._pending = {}
         self._workers = set()
+        self._async_results = None
+        self._async_requests = {}
+        self._dispatcher = None
         self._closed = False
         if node is not None:
             reader = weakref.ref(self)
@@ -135,14 +167,19 @@ class Buffer(NativeBuffer, BufferInterface):
         # waiters here and leave ROS service cleanup to close().
         with self._pending_lock:
             self._closed = True
+            results = self._async_results
         super().close()
+        if results is not None:
+            results.close()
 
     def close(self):
         self._stop_waits()
         with self._pending_lock:
             node, self._node = self._node, None
             # A callback delivered on a worker may close its own buffer.
-            workers = () if threading.current_thread() in self._workers else tuple(self._workers)
+            workers = self._workers | ({self._dispatcher} if self._dispatcher else set())
+            if threading.current_thread() in workers:
+                workers = ()
         for worker in workers:
             worker.join()
         if node is not None and hasattr(self, 'srv'):
@@ -252,7 +289,79 @@ class Buffer(NativeBuffer, BufferInterface):
     def lookup_transform_full_core(self, target_frame, target_time, source_frame, source_time, fixed_frame):
         return self.lookup_transform_full(target_frame, target_time, source_frame, source_time, fixed_frame)
 
-    def _wait(self, initial, wait, target, source, timeout):
+    def _finish_wait(self, request, result=None, failure=None):
+        if failure is None:
+            try:
+                result = _as_message(result, request.target, request.source)
+            except Exception as error:
+                failure = error
+        if request.loop is None:
+            request.future.complete(result, failure)
+        else:
+            try:
+                request.loop.call_soon_threadsafe(_complete, request.future, result, failure)
+            except RuntimeError:
+                # The event loop may already have shut down.
+                pass
+
+    def _start_dedicated(self, request):
+        # Called with the pending lock held. The fallback keeps its own cancellation token.
+        def worker():
+            try:
+                value, error = None, None
+                try:
+                    value = request.blocking_lookup(request.remaining(), request.token)
+                    if value.status in _RETRYABLE:
+                        error = TimeoutException('transform lookup timed out')
+                except Exception as failure:
+                    error = failure
+                with self._pending_lock:
+                    active = self._pending.pop(request.future, None)
+                if active is not None:
+                    self._finish_wait(request, value, error)
+            finally:
+                with self._pending_lock:
+                    self._workers.remove(threading.current_thread())
+
+        request.token = _native.Cancellation()
+        thread = threading.Thread(target=worker, daemon=True)
+        self._workers.add(thread)
+        try:
+            thread.start()
+        except RuntimeError:
+            self._workers.remove(thread)
+            raise
+
+    def _shared_completion(self, identifier, result):
+        error = None
+        with self._pending_lock:
+            request = self._async_requests.pop(identifier, None)
+            if request is None:
+                return
+            if result is None:
+                try:
+                    if self._closed:
+                        raise LookupException('transform listener or client stopped')
+                    self._start_dedicated(request)
+                    return
+                except Exception as failure:
+                    error = failure
+            self._pending.pop(request.future, None)
+        self._finish_wait(request, result, error)
+
+    def _cancel_wait(self, future):
+        with self._pending_lock:
+            request = self._pending.pop(future, None)
+            if request is None:
+                return
+            if request.token is not None:
+                request.token.cancel()
+            else:
+                self._async_requests.pop(request.identifier, None)
+                self._async_results.erase(request.identifier)
+
+    def _wait(self, initial, wait, target, source, source_time, timeout, fixed='', target_time=0):
+        started = monotonic_ns()
         try:
             loop = asyncio.get_running_loop()
         except RuntimeError:
@@ -260,28 +369,6 @@ class Buffer(NativeBuffer, BufferInterface):
         node = self._node
         executor = node.executor if node is not None else None
         future = loop.create_future() if loop is not None else _RosFuture(executor)
-
-        def worker():
-            try:
-                value, error = None, None
-                try:
-                    value = _as_message(wait(timeout_ns, token), target, source)
-                except Exception as failure:
-                    error = failure
-                finally:
-                    with self._pending_lock:
-                        self._pending.pop(future, None)
-                if loop is None:
-                    future.complete(value, error)
-                else:
-                    try:
-                        loop.call_soon_threadsafe(_complete, future, value, error)
-                    except RuntimeError:
-                        # The event loop may already have shut down.
-                        pass
-            finally:
-                with self._pending_lock:
-                    self._workers.remove(threading.current_thread())
 
         try:
             result = initial()
@@ -291,19 +378,43 @@ class Buffer(NativeBuffer, BufferInterface):
             timeout_ns = _INFINITE_NS if timeout is None else _timeout_ns(timeout)
             if timeout_ns <= 0:
                 raise TimeoutException('transform lookup timed out')
-            token = _native.Cancellation()
-            future.add_done_callback(lambda finished: token.cancel() if finished.cancelled() else None)
-            thread = threading.Thread(target=worker, daemon=True)
+            request = _Wait(future, loop, executor, target, source, started + timeout_ns, wait)
+            reader = weakref.ref(self)
+
+            def cancel_if_needed(finished):
+                owner = reader()
+                if owner is not None and finished.cancelled():
+                    owner._cancel_wait(finished)
+
+            future.add_done_callback(cancel_if_needed)
             with self._pending_lock:
                 if self._closed or len(self._pending) >= _MAX_PENDING:
                     raise LookupException('tf2_shm cannot accept another pending transform request')
-                self._pending[future] = token
-                self._workers.add(thread)
+                self._pending[future] = request
                 try:
-                    thread.start()
-                except RuntimeError:
+                    # ROS futures without an executor invoke arbitrary user callbacks inline.
+                    # Use a dedicated wait for those so a callback cannot block this dispatcher.
+                    share = loop is not None or executor is not None
+                    if share and self._async_results is None:
+                        results = _native.AsyncResults.start(self._native)
+                        if results is not None:
+                            dispatcher = threading.Thread(target=_drain_async, args=(reader, results),
+                                                          daemon=True)
+                            weakref.finalize(self, results.close)
+                            dispatcher.start()
+                            self._async_results, self._dispatcher = results, dispatcher
+                    if share and self._async_results is not None:
+                        identifier = self._async_results.add(
+                            self._native, target, source, _ns(source_time), fixed,
+                            _ns(target_time), request.remaining(),
+                        )
+                        if identifier:
+                            request.identifier = identifier
+                            self._async_requests[identifier] = request
+                            return future
+                    self._start_dedicated(request)
+                except Exception:
                     self._pending.pop(future)
-                    self._workers.remove(thread)
                     raise
         except TransformError as error:
             future.set_exception(_EXCEPTIONS.get(error.status, LookupException)(str(error)))
@@ -317,7 +428,7 @@ class Buffer(NativeBuffer, BufferInterface):
             lambda: self._lookup(target_frame, source_frame, time, 0.0),
             lambda ns, token: self._native.lookup_cancellable(
                 target_frame, source_frame, _ns(time), ns, token
-            ), target_frame, source_frame, timeout
+            ), target_frame, source_frame, time, timeout
         )
 
     async def lookup_transform_async(self, target_frame, source_frame, time, timeout=None):
@@ -331,7 +442,7 @@ class Buffer(NativeBuffer, BufferInterface):
             lambda: self._lookup_full(target_frame, target_time, source_frame, source_time, fixed_frame, 0.0),
             lambda ns, token: self._native.lookup_full_cancellable(
                 target_frame, _ns(target_time), source_frame, _ns(source_time), fixed_frame, ns, token
-            ), target_frame, source_frame, timeout
+            ), target_frame, source_frame, source_time, timeout, fixed_frame, target_time
         )
 
     async def lookup_transform_full_async(

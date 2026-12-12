@@ -7,6 +7,7 @@
 
 #include "buffer_internal.hpp"
 #include "registry_internal.hpp"
+#include "tf2_shm_core/async_waiter.hpp"
 
 #include <algorithm>
 #include <cerrno>
@@ -396,6 +397,17 @@ Buffer::LookupObservation Buffer::observeLookup(
   return observation;
 }
 
+std::shared_ptr<AsyncWaiter> Buffer::asyncWaiter() const
+{
+  auto & cache = *impl_->cache;
+  if (!cache.options.use_futex_waitv || !AsyncWaiter::supported()) {return {};}
+  std::lock_guard lock(cache.graph_mutex);
+  if (auto existing = cache.async_waiter.lock()) {return existing;}
+  auto worker = std::make_shared<AsyncWaiter>(cache.discovery_name);
+  cache.async_waiter = worker;
+  return worker;
+}
+
 Buffer::LookupInspection Buffer::inspectLookup(
   std::string_view target, std::string_view source, Timestamp stamp) const
 {
@@ -439,6 +451,17 @@ Result full(Attempt & attempt, const Lookup & query)
   return {Status::ok, to.pose * from.pose, to.timestamp};
 }
 }  // namespace
+
+Buffer::LookupObservation Buffer::observeLookup(std::string_view target, Timestamp target_time,
+  std::string_view source, Timestamp source_time, std::string_view fixed) const
+{
+  LookupObservation observation;
+  observation.result = impl_->run([&](Attempt & attempt) {
+      return full(attempt, {resolve(&attempt.snapshot, target), resolve(&attempt.snapshot, source),
+        target_time, source_time, resolve(&attempt.snapshot, fixed)});
+    }, {}, nullptr, nullptr, &observation);
+  return observation;
+}
 
 Result Buffer::lookupTransform(std::string_view target, Timestamp target_time,
   std::string_view source, Timestamp source_time, std::string_view fixed, Timeout timeout) const

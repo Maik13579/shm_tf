@@ -99,6 +99,8 @@ def add_arguments(parser):
 
     info = commands.add_parser('info', help='Show buffer or per-frame information')
     _add_frame(info, 'frame', 'Frame to inspect (omit for a buffer summary)', nargs='?')
+    info.add_argument('--readers', action='store_true',
+                      help='List visible processes with read-only mappings of this listener')
     info.set_defaults(run=verbs.info)
 
     recommend = commands.add_parser(

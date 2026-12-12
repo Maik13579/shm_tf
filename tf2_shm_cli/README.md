@@ -10,11 +10,18 @@ ros2 tf2_shm tree base_link
 ros2 tf2_shm list
 ros2 tf2_shm info
 ros2 tf2_shm info base_link
+ros2 tf2_shm info --readers
 ```
 
 `tree` shows current parent relationships. `list` includes frames that have been registered and are still waiting for their first transform. Both read the registry without opening transform histories.
 
 `info` shows the listener instance, frame counts, and `/dev/shm` totals. `reserved_shm_size` is the active listener’s footprint, including discovery, the registry, preallocated rings, and page rounding. `published_ring_size` and `registry_size` are logical object sizes. The filesystem totals cover all users of `/dev/shm`. Add a frame name to see just that frame’s capacity and retained time range.
+
+`info --readers` shows the PID, process name, registry attachment, and number
+of distinct rings mapped by each visible reader of the selected listener.
+Clients using lazy mapping can appear with zero rings. The scan counts only
+read-only mappings of the current listener and skips the CLI’s own process.
+Linux permissions and PID namespaces can limit which processes are visible.
 
 ## Size your transform history
 

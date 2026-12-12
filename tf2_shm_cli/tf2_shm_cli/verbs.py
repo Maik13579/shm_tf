@@ -8,6 +8,8 @@ import time
 
 from tf2_shm import Status, TransformError
 
+from . import readers
+
 
 def _frames(buffer):
     frames = buffer.frame_topology()
@@ -79,6 +81,11 @@ def _shm_space():
 
 
 def info(buffer, args):
+    if args.readers:
+        if args.frame is not None:
+            raise ValueError('info --readers expects no frame name')
+        return readers.show(buffer)
+
     if args.frame is None:
         summary = buffer.buffer_info()
         print(f'instance_id {summary.instance_id:016x}')

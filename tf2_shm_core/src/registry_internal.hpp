@@ -3,14 +3,22 @@
 // Maintainer: Maik Knof
 
 /// \file
-/// \brief Declare the private single-writer synchronization for registry updates.
+/// \brief Declare private frame registry helpers and writer synchronization.
 
 #pragma once
 
 #include "tf2_shm_core/graph.hpp"
 
+#include <string_view>
+
 namespace tf2_shm::detail
 {
+inline bool valid_frame_name(std::string_view name)
+{
+  return !name.empty() && name.size() < frame_name_bytes && name.front() != '/' &&
+         name.find('\0') == std::string_view::npos;
+}
+
 class RegistryOwner
 {
 public:

@@ -17,12 +17,6 @@ namespace tf2_shm
 {
 namespace
 {
-bool valid_frame(const std::string & frame)
-{
-  return !frame.empty() && frame.size() < frame_name_bytes && frame.front() != '/' &&
-         frame.find('\0') == std::string::npos;
-}
-
 std::size_t system_page_size()
 {
   const auto size = sysconf(_SC_PAGESIZE);
@@ -41,7 +35,7 @@ WriterOptions checked(WriterOptions options)
     throw std::invalid_argument("buffer.default_capacity must be a nonzero power of two");
   }
   for (const auto & [frame, capacity] : options.capacities) {
-    if (!valid_frame(frame) || !valid_capacity(capacity)) {
+    if (!detail::valid_frame_name(frame) || !valid_capacity(capacity)) {
       throw std::invalid_argument("invalid capacity override for frame " + frame);
     }
   }
@@ -123,7 +117,8 @@ Insertion GraphWriter::insert(const std::string & parent, const std::string & ch
       if (status == InsertStatus::invalid) {++stats_.invalid;}
       return Insertion{status, false, previous};
     };
-  if (!registry_->active() || !valid_frame(parent) || !valid_frame(child) || parent == child)
+  if (!registry_->active() || !detail::valid_frame_name(parent) ||
+    !detail::valid_frame_name(child) || parent == child)
   {
     return reject();
   }

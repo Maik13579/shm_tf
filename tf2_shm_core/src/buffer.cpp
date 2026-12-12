@@ -6,6 +6,7 @@
 /// \brief Attach to the listener and coordinate snapshot lifetimes, waits, and lookups.
 
 #include "buffer_internal.hpp"
+#include "registry_internal.hpp"
 
 #include <algorithm>
 #include <cerrno>
@@ -171,6 +172,11 @@ struct Buffer::Impl
   {
     return run([&](Attempt & attempt) -> Result {
         const auto to = resolve(&attempt.snapshot, target);
+        if (target == source && detail::valid_frame_name(target)) {
+          // A message expressed in the fixed frame needs no TF edge. This lets
+          // RViz display a map while localization is still waiting for a pose.
+          return to ? attempt.lookup(to.id, to.id, stamp) : Result{Status::ok, {}, stamp};
+        }
         const auto from = resolve(&attempt.snapshot, source);
         if (!to || !from) {return {Status::unknown_frame};}
         return attempt.lookup(to.id, from.id, stamp);

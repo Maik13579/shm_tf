@@ -134,6 +134,18 @@ void test_message_filter(tf2_ros::Buffer & buffer)
   executor.add_node(node);
   buffer.setCreateTimerInterface(make_timer(*node));
 
+  // RViz filters maps in their own frame before localization registers that frame.
+  {
+    bool map_delivered = false;
+    Filter map_filter(buffer, "unregistered_map", 4, message_filter_node<Filter>(node, 0), 2s);
+    map_filter.registerCallback([&](const Point::ConstSharedPtr &) {map_delivered = true;});
+    auto point = std::make_shared<Point>();
+    point->header.frame_id = "unregistered_map";
+    point->header.stamp.sec = 1;
+    map_filter.add(point);
+    if (!map_delivered) {throw std::runtime_error("identity filter waited for frame registration");}
+  }
+
   unsigned delivered = 0;
   unsigned retired_callbacks = 0;
   Filter filter(buffer, "world", 4, message_filter_node<Filter>(node, 0), 2s);

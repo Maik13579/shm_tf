@@ -57,6 +57,35 @@ std::size_t reader_ring_mappings(const GraphWriter & writer)
 }
 }  // namespace
 
+TEST(Buffer, IdentityBeforeFrameRegistration)
+{
+  Config config;
+  GraphWriter writer(config.writer);
+  Buffer buffer(config.reader);
+
+  const auto initial = buffer.lookupTransform("map", "map", 17, 1s);
+  ASSERT_TRUE(initial);
+  EXPECT_EQ(initial.timestamp, 17);
+  EXPECT_TRUE(initial.pose.matrix().isIdentity());
+  const auto latest = buffer.observeLookup("map", "map", latest_time);
+  ASSERT_TRUE(latest.result);
+  EXPECT_EQ(latest.result.timestamp, latest_time);
+  EXPECT_FALSE(latest.retryable);
+  EXPECT_FALSE(buffer.getFrameId("map"));
+  EXPECT_EQ(buffer.lookupTransform("map", "odom", 17).status, Status::unknown_frame);
+  for (const auto & invalid : {std::string{}, std::string{"/map"},
+    std::string{"map\0hidden", 10}, std::string(frame_name_bytes, 'x')})
+  {
+    EXPECT_EQ(buffer.lookupTransform(invalid, invalid, 17).status, Status::unknown_frame);
+  }
+
+  ASSERT_EQ(writer.insert("world", "map", 20, x(4)).status, InsertStatus::accepted);
+  const auto registered = buffer.lookupTransform("map", "map", latest_time);
+  ASSERT_TRUE(registered);
+  EXPECT_EQ(registered.timestamp, 20);
+  EXPECT_TRUE(registered.pose.matrix().isIdentity());
+}
+
 TEST(Buffer, CommonTimeAndHistoricalParents)
 {
   Config config;

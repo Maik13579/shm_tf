@@ -122,6 +122,7 @@ public:
 
   /// Return target-from-source at the requested time. Zero selects latest common time.
   /// A positive timeout shares one monotonic deadline across retries and waits.
+  /// With an active listener, matching valid names yield identity before frame registration.
   Result lookupTransform(std::string_view target, std::string_view source, Timestamp stamp,
     Timeout timeout = {}) const;
   /// Interruptible overload used by the optional asynchronous compatibility layers.

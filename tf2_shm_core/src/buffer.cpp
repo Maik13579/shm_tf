@@ -7,10 +7,7 @@
 
 #include "buffer_internal.hpp"
 
-#include <algorithm>
-#include <cerrno>
-#include <system_error>
-#include <limits>
+#include <array>
 #include <stdexcept>
 
 namespace tf2_shm
@@ -19,10 +16,7 @@ namespace
 {
 using detail::Attempt;
 using detail::Snapshot;
-using detail::import_frames;
-using detail::retain_paths;
 constexpr auto acquire = std::memory_order_acquire;
-constexpr auto release = std::memory_order_release;
 
 FrameHandle resolve(const Snapshot * snapshot, std::string_view name)
 {
@@ -60,113 +54,12 @@ Deadline deadline_after(Buffer::Timeout timeout)
 struct Buffer::Impl
 {
   explicit Impl(ClientOptions config)
-  : options(std::move(config)), base(namespace_base(options)), discovery_name(base + "_discovery")
-  {
-    if (options.max_depth == 0 || options.max_depth > 16384 ||
-      options.max_retries == 0 || options.max_retries > 1024 || options.recent_samples > 64)
-    {
-      throw std::invalid_argument("invalid lookup depth, retry count or recent sample limit");
-    }
-  }
+  : cache(detail::make_graph_cache(std::move(config))), options(cache->options)
+  {}
 
-  ClientOptions options;
-  std::string base, discovery_name;
-  mutable std::mutex graph_mutex;
-  mutable std::unique_ptr<SharedMemory> discovery_mapping;
-  mutable std::atomic<const DiscoveryHeader *> discovery{nullptr};
-  mutable std::shared_ptr<const detail::RegistryMapping> registry;
-  mutable std::shared_ptr<const Snapshot> graph;
+  const std::shared_ptr<detail::GraphCache> cache;
+  const ClientOptions & options;
   Cancellation shutdown;
-
-  const DiscoveryHeader * discover() const
-  {
-    if (const auto * mapped = discovery.load(acquire)) {return mapped;}
-    std::lock_guard lock(graph_mutex);
-    if (const auto * mapped = discovery.load(acquire)) {return mapped;}
-    try {
-      auto mapping = SharedMemory::open(discovery_name, sizeof(DiscoveryHeader));
-      const auto * header = static_cast<const DiscoveryHeader *>(mapping.data());
-      if (header->magic.load(acquire) != discovery_magic || header->abi != abi_version) {
-        throw std::runtime_error("incompatible stable discovery object: " + discovery_name);
-      }
-      discovery_mapping = std::make_unique<SharedMemory>(std::move(mapping));
-      discovery.store(header, release);
-      return header;
-    } catch (const std::system_error & error) {
-      if (error.code().value() == ENOENT) {return nullptr;}
-      throw;
-    }
-  }
-
-  void discard(std::uint64_t token) const
-  {
-    std::lock_guard lock(graph_mutex);
-    const auto * mapped = discovery.load(acquire);
-    if (!mapped || mapped->state.load(acquire) != token) {return;}
-    std::atomic_store_explicit(&graph, std::shared_ptr<const Snapshot>{}, release);
-    std::atomic_store_explicit(&registry, std::shared_ptr<const detail::RegistryMapping>{}, release);
-  }
-
-  std::shared_ptr<const detail::RegistryMapping> attach(std::uint64_t token) const
-  {
-    const auto instance = token & ~online_bit;
-    auto current = std::atomic_load_explicit(&registry, acquire);
-    if (current && current->header->instance == instance) {return current;}
-    std::lock_guard lock(graph_mutex);
-    current = std::atomic_load_explicit(&registry, acquire);
-    if (current && current->header->instance == instance) {return current;}
-    if (discovery.load(acquire)->state.load(acquire) != token) {return {};}
-    try {
-      current = std::make_shared<detail::RegistryMapping>(instance_base(base, instance),
-        instance, options.prefault);
-    } catch (const std::runtime_error &) {
-      if (discovery.load(acquire)->state.load(acquire) != token) {return {};}
-      throw;
-    }
-    std::atomic_store_explicit(&registry, current, release);
-    std::atomic_store_explicit(&graph, std::shared_ptr<const Snapshot>{}, release);
-    return current;
-  }
-
-  std::shared_ptr<const Snapshot> refresh(const std::shared_ptr<const detail::RegistryMapping> & map,
-    const DiscoveryHeader & discovery_header, std::uint64_t token) const
-  {
-    const auto & header = *map->header;
-    const auto revision = header.revision.load(acquire);
-    auto previous = std::atomic_load_explicit(&graph, acquire);
-    if (previous && previous->token == token && previous->revision == revision) {return previous;}
-    if (revision & 1U) {return {};}
-    std::lock_guard lock(graph_mutex);
-    previous = std::atomic_load_explicit(&graph, acquire);
-    if (previous && previous->token == token && previous->revision == revision) {return previous;}
-    if (discovery_header.state.load(acquire) != token) {return {};}
-    if (previous && (previous->token != token || previous->revision > revision)) {return {};}
-    auto fresh = std::make_shared<Snapshot>();
-    fresh->registry = map;
-    fresh->token = token;
-    fresh->revision = revision;
-    fresh->generation = token & ~online_bit;
-    const auto count = header.frame_count.load(acquire);
-    const bool imported = import_frames(*fresh, previous.get(), base, count);
-    std::atomic_thread_fence(acquire);
-    if (header.revision.load(std::memory_order_relaxed) != revision ||
-      discovery_header.state.load(acquire) != token)
-    {
-      return {};
-    }
-    if (!imported) {throw std::runtime_error("invalid frame registry descriptors");}
-    if (previous) {retain_paths(*fresh, *previous);}
-    if (options.eager_mapping) {
-      Attempt attempt{*fresh, options};
-      for (FrameId id = 1; id <= count; ++id) {
-        if (fresh->frames[id].info.has_buffer && !attempt.map(id)) {
-          throw std::runtime_error("could not eagerly map frame ring");
-        }
-      }
-    }
-    std::atomic_store_explicit(&graph, std::shared_ptr<const Snapshot>(fresh), release);
-    return fresh;
-  }
 
   template<class Operation>
   Result run(Operation operation, Timeout timeout, const Cancellation * cancellation = nullptr,
@@ -191,20 +84,20 @@ struct Buffer::Impl
       std::shared_ptr<const detail::RegistryMapping> mapped;
       std::shared_ptr<const Snapshot> current;
       try {
-        header = discover();
+        header = cache->discover();
         if (header) {
           if (blocking) {watches[count++] = observe(header->notification);}
           const auto token = header->state.load(acquire);
           if (!(token & online_bit)) {
             if (previously_online) {return {Status::stopped};}
-            if (std::atomic_load_explicit(&registry, acquire)) {discard(token);}
+            if (std::atomic_load_explicit(&cache->registry, acquire)) {cache->discard(token);}
           } else {
-            current = std::atomic_load_explicit(&graph, acquire);
+            current = std::atomic_load_explicit(&cache->graph, acquire);
             if (current && current->token == token) {
               mapped = current->registry;
             } else {
               current.reset();
-              mapped = attach(token);
+              mapped = cache->attach(token);
             }
             if (!mapped) {
               result.status = Status::busy;
@@ -212,7 +105,7 @@ struct Buffer::Impl
               previously_online = true;
               if (blocking) {watches[count++] = observe(mapped->header->notification);}
               if (!current || mapped->header->revision.load(acquire) != current->revision) {
-                current = refresh(mapped, *header, token);
+                current = cache->refresh(mapped, *header, token);
               }
               if (!current) {
                 result.status = Status::busy;
@@ -247,7 +140,7 @@ struct Buffer::Impl
       const int cancel_fd = cancellation ? cancellation->descriptor() : -1;
       auto waited = header ? (options.use_futex_waitv ?
         wait_many(watches.data(), count, deadline) : WaitStatus::unsupported) :
-        detail::wait_for_discovery(discovery_name, deadline, shutdown.descriptor(), cancel_fd);
+        detail::wait_for_discovery(cache->discovery_name, deadline, shutdown.descriptor(), cancel_fd);
       if (waited == WaitStatus::unsupported) {
         waited = wait_single(watches[count - 1], deadline, shutdown.descriptor(), cancel_fd);
       }
@@ -269,16 +162,16 @@ struct Buffer::Impl
     const DiscoveryHeader * discovery_header = nullptr;
     std::shared_ptr<const Snapshot> current;
     try {
-      discovery_header = discover();
+      discovery_header = cache->discover();
       if (!discovery_header) {return {Status::listener_unavailable};}
       const auto token = discovery_header->state.load(acquire);
       if (!(token & online_bit)) {return {Status::listener_unavailable};}
-      const auto mapped = attach(token);
+      const auto mapped = cache->attach(token);
       if (!mapped) {return {Status::busy};}
       if (mapped->header->alive_until_ns.load(acquire) < monotonic_now_ns()) {
         return {Status::listener_unavailable};
       }
-      current = refresh(mapped, *discovery_header, token);
+      current = cache->refresh(mapped, *discovery_header, token);
       if (!current) {return {Status::busy};}
     } catch (const std::runtime_error &) {
       return {Status::mapping_error};
@@ -366,16 +259,12 @@ Status Buffer::prepare(FrameHandle target, FrameHandle source) const
 
 void Buffer::clearCache()
 {
-  std::lock_guard lock(impl_->graph_mutex);
-  std::atomic_store_explicit(&impl_->graph, std::shared_ptr<const Snapshot>{}, release);
-  std::atomic_store_explicit(&impl_->registry, std::shared_ptr<const detail::RegistryMapping>{},
-    release);
+  impl_->cache->clear();
 }
-
 Status Buffer::bufferInfo(BufferInfo & output) const
 {
   const auto result = impl_->run([&](Attempt & attempt) -> Result {
-      return {attempt.buffer_info(impl_->base, output)};
+      return {attempt.buffer_info(impl_->cache->base, output)};
     }, {});
   if (!result) {output = {};}
   return result.status;

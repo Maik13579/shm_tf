@@ -12,11 +12,18 @@
 #include <cerrno>
 #include <algorithm>
 #include <cstring>
+#include <map>
+#include <stdexcept>
+#include <system_error>
+#include <tuple>
 
 namespace tf2_shm::detail
 {
 namespace
 {
+constexpr auto acquire = std::memory_order_acquire;
+constexpr auto release = std::memory_order_release;
+
 bool same_mapping(const FrameInfo & a, const FrameInfo & b)
 {
   return a.name == b.name && a.shm_name == b.shm_name && a.capacity == b.capacity &&
@@ -24,6 +31,136 @@ bool same_mapping(const FrameInfo & a, const FrameInfo & b)
 }
 
 }  // namespace
+
+GraphCache::GraphCache(ClientOptions config, std::string name)
+: options(std::move(config)), base(std::move(name)), discovery_name(base + "_discovery")
+{}
+
+std::shared_ptr<GraphCache> make_graph_cache(ClientOptions options)
+{
+  if (options.max_depth == 0 || options.max_depth > 16384 ||
+    options.max_retries == 0 || options.max_retries > 1024 || options.recent_samples > 64)
+  {
+    throw std::invalid_argument("invalid lookup depth, retry count or recent sample limit");
+  }
+  auto base = namespace_base(options);
+  if (!options.use_shared_backend) {
+    return std::make_shared<GraphCache>(std::move(options), std::move(base));
+  }
+  auto key = std::make_tuple(base, options.eager_mapping, options.prefault,
+      options.max_retries, options.max_depth, options.recent_samples, options.use_futex_waitv);
+  // Construction alone looks in the pool. Lookups use the acquired cache
+  // directly. Weak values let the last handle release its mappings normally.
+  static std::mutex mutex;
+  static std::map<decltype(key), std::weak_ptr<GraphCache>> caches;
+  std::lock_guard lock(mutex);
+  for (auto it = caches.begin(); it != caches.end();) {
+    if (it->second.expired()) {it = caches.erase(it);}
+    else {++it;}
+  }
+  auto & entry = caches[std::move(key)];
+  if (auto existing = entry.lock()) {return existing;}
+  auto cache = std::make_shared<GraphCache>(std::move(options), std::move(base));
+  entry = cache;
+  return cache;
+}
+
+void GraphCache::clear()
+{
+  std::lock_guard lock(graph_mutex);
+  std::atomic_store_explicit(&graph, std::shared_ptr<const Snapshot>{}, release);
+  std::atomic_store_explicit(&registry, std::shared_ptr<const RegistryMapping>{}, release);
+}
+
+const DiscoveryHeader * GraphCache::discover() const
+{
+  if (const auto * mapped = discovery.load(acquire)) {return mapped;}
+  std::lock_guard lock(graph_mutex);
+  if (const auto * mapped = discovery.load(acquire)) {return mapped;}
+  try {
+    auto mapping = SharedMemory::open(discovery_name, sizeof(DiscoveryHeader));
+    const auto * header = static_cast<const DiscoveryHeader *>(mapping.data());
+    if (header->magic.load(acquire) != discovery_magic || header->abi != abi_version) {
+      throw std::runtime_error("incompatible stable discovery object: " + discovery_name);
+    }
+    discovery_mapping = std::make_unique<SharedMemory>(std::move(mapping));
+    discovery.store(header, release);
+    return header;
+  } catch (const std::system_error & error) {
+    if (error.code().value() == ENOENT) {return nullptr;}
+    throw;
+  }
+}
+
+void GraphCache::discard(std::uint64_t token) const
+{
+  std::lock_guard lock(graph_mutex);
+  const auto * mapped = discovery.load(acquire);
+  if (!mapped || mapped->state.load(acquire) != token) {return;}
+  std::atomic_store_explicit(&graph, std::shared_ptr<const Snapshot>{}, release);
+  std::atomic_store_explicit(&registry, std::shared_ptr<const RegistryMapping>{}, release);
+}
+
+std::shared_ptr<const RegistryMapping> GraphCache::attach(std::uint64_t token) const
+{
+  const auto instance = token & ~online_bit;
+  auto current = std::atomic_load_explicit(&registry, acquire);
+  if (current && current->header->instance == instance) {return current;}
+  std::lock_guard lock(graph_mutex);
+  current = std::atomic_load_explicit(&registry, acquire);
+  if (current && current->header->instance == instance) {return current;}
+  if (discovery.load(acquire)->state.load(acquire) != token) {return {};}
+  try {
+    current = std::make_shared<detail::RegistryMapping>(instance_base(base, instance),
+      instance, options.prefault);
+  } catch (const std::runtime_error &) {
+    if (discovery.load(acquire)->state.load(acquire) != token) {return {};}
+    throw;
+  }
+  std::atomic_store_explicit(&registry, current, release);
+  std::atomic_store_explicit(&graph, std::shared_ptr<const Snapshot>{}, release);
+  return current;
+}
+
+std::shared_ptr<const Snapshot> GraphCache::refresh(const std::shared_ptr<const RegistryMapping> & map,
+  const DiscoveryHeader & discovery_header, std::uint64_t token) const
+{
+  const auto & header = *map->header;
+  const auto revision = header.revision.load(acquire);
+  auto previous = std::atomic_load_explicit(&graph, acquire);
+  if (previous && previous->token == token && previous->revision == revision) {return previous;}
+  if (revision & 1U) {return {};}
+  std::lock_guard lock(graph_mutex);
+  previous = std::atomic_load_explicit(&graph, acquire);
+  if (previous && previous->token == token && previous->revision == revision) {return previous;}
+  if (discovery_header.state.load(acquire) != token) {return {};}
+  if (previous && (previous->token != token || previous->revision > revision)) {return {};}
+  auto fresh = std::make_shared<Snapshot>();
+  fresh->registry = map;
+  fresh->token = token;
+  fresh->revision = revision;
+  fresh->generation = token & ~online_bit;
+  const auto count = header.frame_count.load(acquire);
+  const bool imported = import_frames(*fresh, previous.get(), base, count);
+  std::atomic_thread_fence(acquire);
+  if (header.revision.load(std::memory_order_relaxed) != revision ||
+    discovery_header.state.load(acquire) != token)
+  {
+    return {};
+  }
+  if (!imported) {throw std::runtime_error("invalid frame registry descriptors");}
+  if (previous) {retain_paths(*fresh, *previous);}
+  if (options.eager_mapping) {
+    Attempt attempt{*fresh, options};
+    for (FrameId id = 1; id <= count; ++id) {
+      if (fresh->frames[id].info.has_buffer && !attempt.map(id)) {
+        throw std::runtime_error("could not eagerly map frame ring");
+      }
+    }
+  }
+  std::atomic_store_explicit(&graph, std::shared_ptr<const Snapshot>(fresh), release);
+  return fresh;
+}
 
 bool import_frames(Snapshot & fresh, const Snapshot * previous, const std::string & base,
   std::uint32_t count)

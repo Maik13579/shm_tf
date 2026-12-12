@@ -15,6 +15,10 @@ This returns the latest pose that maps `robot/lidar` into `map`. Pass a timestam
 
 The buffer defaults to `ROS_DOMAIN_ID` (or zero) and the `default` shared-memory namespace. A ROS wrapper with a node uses the node’s domain. Set `domain_id` and `shm_namespace` explicitly when needed.
 
+Matching buffers in one process share their local cache by default. Pass
+`use_shared_backend=False` to either Python buffer class to give it its own
+cache while reading the same transform history.
+
 Frame handles and `prepare()` are optional optimizations for repeated lookups. Resolve new handles if the listener restarts.
 
 ## Return a ROS message

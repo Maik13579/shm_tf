@@ -58,6 +58,13 @@ if (map && lidar && buffer.prepare(map, lidar) == tf2_shm::Status::ok) {
 
 `preload(handle)` opens one frame’s ring. `eager_mapping` loads all known rings when the client imports the registry. `prefault` asks Linux to populate pages when the reader maps them. Multiple threads can share a `Buffer` and must finish using it before destruction.
 
+By default, buffers in the same process share their local graph snapshot, cached
+paths, and ring mappings when their effective domain, namespace, prefix, and
+reader options match. Each buffer keeps its own waits and shutdown state.
+`clearCache()` evicts the local cache for all buffers using that backend.
+Set `options.use_shared_backend = false` before constructing a buffer to give
+it its own cache. It still reads the same transform history.
+
 ## Look up two different times
 
 This example maps the `lidar` frame at `source_time_ns` into `base_link` at `target_time_ns`, using `map` as the fixed reference.

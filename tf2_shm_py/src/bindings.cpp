@@ -199,7 +199,8 @@ PYBIND11_MODULE(_native, module)
   auto api = py::class_<Buffer>(module, "Buffer")
     .def(py::init([](std::optional<std::uint64_t> domain, const std::string & name,
       const std::string & prefix,
-      bool eager, bool prefault, unsigned retries, unsigned depth, unsigned recent) {
+      bool eager, bool prefault, unsigned retries, unsigned depth, unsigned recent,
+      bool use_shared_backend) {
       BufferOptions options;
       options.domain_id = domain;
       options.shm_namespace = name;
@@ -209,10 +210,11 @@ PYBIND11_MODULE(_native, module)
       options.max_retries = retries;
       options.max_depth = depth;
       options.recent_samples = recent;
+      options.use_shared_backend = use_shared_backend;
       return std::make_unique<Buffer>(std::move(options));
     }), "domain_id"_a = py::none(), "shm_namespace"_a = "default", "shm_prefix"_a = "tf2_shm",
     "eager_mapping"_a = false, "prefault"_a = false, "max_retries"_a = 8,
-    "max_depth"_a = 1024, "recent_samples"_a = 4)
+    "max_depth"_a = 1024, "recent_samples"_a = 4, "use_shared_backend"_a = true)
     .def("close", &Buffer::close, py::call_guard<py::gil_scoped_release>())
     .def("clear_cache", &Buffer::clearCache, py::call_guard<py::gil_scoped_release>())
     .def("buffer_info", &buffer_info)

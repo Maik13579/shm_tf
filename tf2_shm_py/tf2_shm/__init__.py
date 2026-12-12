@@ -71,15 +71,20 @@ def _validate_names(*frames):
 
 
 class Buffer:
-    """Read-only shared memory TF client. Timeouts are in seconds."""
+    """Read-only shared memory TF client. Timeouts are in seconds.
+
+    Set use_shared_backend=False to give this buffer its own local cache.
+    """
 
     def __init__(
         self, *, domain_id=None, shm_namespace='default', shm_prefix='tf2_shm',
         eager_mapping=False, prefault=False, max_retries=8, max_depth=1024, recent_samples=4,
+        use_shared_backend=True,
     ):
         self._native = _native.Buffer(
             domain_id, shm_namespace, shm_prefix, eager_mapping, prefault,
             max_retries, max_depth, recent_samples,
+            use_shared_backend=use_shared_backend,
         )
 
     def close(self):

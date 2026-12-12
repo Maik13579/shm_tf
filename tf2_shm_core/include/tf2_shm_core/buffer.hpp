@@ -11,6 +11,7 @@
 #include "tf2_shm_core/graph.hpp"
 #include "tf2_shm_core/velocity.hpp"
 
+#include <memory>
 #include <string_view>
 
 namespace tf2_shm
@@ -24,6 +25,8 @@ struct BufferOptions : NamespaceOptions
   unsigned max_depth{1024};
   unsigned recent_samples{4};
   bool use_futex_waitv{true};
+  /// Share the local graph, mappings, and paths with matching buffers in this process.
+  bool use_shared_backend{true};
 };
 
 using ClientOptions = BufferOptions;
@@ -59,6 +62,7 @@ struct BatchResult
 };
 
 /// Read-only shared memory client. Discovery and graph refresh run on demand.
+/// By default, buffers with matching settings share local mappings and graph caches.
 /// A Buffer can be shared across threads. Destroy it after joining its callers.
 class Buffer
 {
@@ -80,7 +84,7 @@ public:
   /// Cache the current path and map its rings. Lookups still check historical parents.
   Status prepare(FrameHandle target, FrameHandle source) const;
 
-  /// Forget client-side mappings. The next lookup reads the listener again.
+  /// Evict the local graph cache. Buffers using the same backend are affected.
   void clearCache();
 
   struct BufferInfo

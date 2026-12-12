@@ -293,6 +293,9 @@ void registry(unsigned rounds)
   const auto root = existing.getFrameId("root");
   const auto leaf = existing.getFrameId("leaf");
   existing.prepare(root, leaf);
+  // Measure attachment and lazy mapping without reusing the prepared reader's cache.
+  auto cold_client_options = config.client;
+  cold_client_options.use_shared_backend = false;
   auto discovery_mapping = tf2_shm::SharedMemory::open(
     tf2_shm::namespace_base(config.writer) + "_discovery", sizeof(tf2_shm::DiscoveryHeader));
   const auto * discovery = static_cast<const tf2_shm::DiscoveryHeader *>(discovery_mapping.data());
@@ -313,7 +316,7 @@ void registry(unsigned rounds)
         tf2_shm::Buffer client(config.client);
         runs.record(begin);
       } else if (workload == "attach_registry" || workload == "lazy_first_lookup") {
-        tf2_shm::Buffer client(config.client);
+        tf2_shm::Buffer client(cold_client_options);
         const auto begin = Clock::now();
         if (workload == "attach_registry") {
           if (!client.getFrameId("leaf")) {++runs.errors;}

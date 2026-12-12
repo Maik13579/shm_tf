@@ -8,7 +8,9 @@
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <fstream>
 #include <future>
+#include <sstream>
 #include <thread>
 #include <unistd.h>
 
@@ -36,6 +38,22 @@ struct Config
 Pose x(double value)
 {
   return {Eigen::Quaterniond::Identity(), Eigen::Vector3d(value, 0, 0)};
+}
+
+// Count the read-only reader mappings while excluding the writable writer mapping.
+std::size_t reader_ring_mappings(const GraphWriter & writer)
+{
+  const auto prefix = "/dev/shm/" + writer.graph().instance_id + "_frame_";
+  std::ifstream maps("/proc/self/maps");
+  std::size_t count = 0;
+  for (std::string line; std::getline(maps, line);) {
+    if (line.find(prefix) == std::string::npos) {continue;}
+    std::istringstream entry(line);
+    std::string address_range, permissions;
+    entry >> address_range >> permissions;
+    if (permissions == "r--s") {++count;}
+  }
+  return count;
 }
 }  // namespace
 
@@ -268,4 +286,76 @@ TEST(Buffer, ReportsPageRoundedSharedMemoryReservations)
   EXPECT_EQ(writer.stats().reserved_bytes, base + page + round(ring_size(1024)));
   ASSERT_EQ(reader.bufferInfo(info), Status::ok);
   EXPECT_EQ(info.reserved_shm_bytes, writer.stats().reserved_bytes);
+}
+
+TEST(Buffer, MatchingHandlesShareRingMappingsAndCloseIndependently)
+{
+  Config config;
+  GraphWriter writer(config.writer);
+  ASSERT_EQ(writer.insert("map", "sensor", 10, x(1)).status, InsertStatus::accepted);
+  Buffer first(config.reader), second(config.reader);
+  auto different_options = config.reader;
+  ++different_options.max_depth;
+  Buffer different(different_options);
+
+  EXPECT_EQ(reader_ring_mappings(writer), 0U);
+  ASSERT_TRUE(first.lookupTransform("map", "sensor", 10));
+  EXPECT_EQ(reader_ring_mappings(writer), 1U);
+  ASSERT_TRUE(second.lookupTransform("map", "sensor", 10));
+  EXPECT_EQ(reader_ring_mappings(writer), 1U);
+  ASSERT_TRUE(different.lookupTransform("map", "sensor", 10));
+  EXPECT_EQ(reader_ring_mappings(writer), 2U);
+
+  auto left_wait = std::async(std::launch::async, [&] {
+      return first.lookupTransform("map", "sensor", 20, 2s);
+    });
+  auto right_wait = std::async(std::launch::async, [&] {
+      return second.lookupTransform("map", "sensor", 20, 2s);
+    });
+  first.close();
+  EXPECT_EQ(left_wait.get().status, Status::stopped);
+  EXPECT_EQ(right_wait.wait_for(20ms), std::future_status::timeout);
+  ASSERT_EQ(writer.insert("map", "sensor", 20, x(2)).status, InsertStatus::accepted);
+  EXPECT_EQ(right_wait.get().status, Status::ok);
+
+  second.clearCache();
+  EXPECT_EQ(reader_ring_mappings(writer), 1U);
+  EXPECT_TRUE(second.lookupTransform("map", "sensor", 20));
+  EXPECT_EQ(reader_ring_mappings(writer), 2U);
+}
+
+TEST(Buffer, PrivateBackendKeepsItsOwnRingMappingAndCacheInvalidation)
+{
+  Config config;
+  GraphWriter writer(config.writer);
+  ASSERT_EQ(writer.insert("map", "sensor", 10, x(1)).status, InsertStatus::accepted);
+  Buffer shared(config.reader), shared_peer(config.reader);
+  auto private_options = config.reader;
+  private_options.use_shared_backend = false;
+  Buffer isolated(private_options), isolated_peer(private_options);
+
+  ASSERT_TRUE(shared.lookupTransform("map", "sensor", 10));
+  ASSERT_TRUE(isolated.lookupTransform("map", "sensor", 10));
+  ASSERT_TRUE(isolated_peer.lookupTransform("map", "sensor", 10));
+  EXPECT_EQ(reader_ring_mappings(writer), 3U);
+
+  shared.clearCache();
+  EXPECT_EQ(reader_ring_mappings(writer), 2U);
+  ASSERT_TRUE(isolated.lookupTransform("map", "sensor", 10));
+  ASSERT_TRUE(isolated_peer.lookupTransform("map", "sensor", 10));
+  EXPECT_EQ(reader_ring_mappings(writer), 2U);
+  ASSERT_TRUE(shared_peer.lookupTransform("map", "sensor", 10));
+  EXPECT_EQ(reader_ring_mappings(writer), 3U);
+
+  isolated.clearCache();
+  EXPECT_EQ(reader_ring_mappings(writer), 2U);
+  ASSERT_TRUE(isolated_peer.lookupTransform("map", "sensor", 10));
+  ASSERT_TRUE(shared.lookupTransform("map", "sensor", 10));
+  EXPECT_EQ(reader_ring_mappings(writer), 2U);
+
+  ASSERT_EQ(writer.insert("map", "sensor", 20, x(2)).status, InsertStatus::accepted);
+  const auto result = isolated.lookupTransform("map", "sensor", 20);
+  ASSERT_TRUE(result);
+  EXPECT_DOUBLE_EQ(result.pose.translation.x(), 2);
+  EXPECT_EQ(reader_ring_mappings(writer), 3U);
 }

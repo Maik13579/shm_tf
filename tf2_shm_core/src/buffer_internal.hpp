@@ -64,6 +64,28 @@ struct Snapshot
   mutable std::array<PathSlot, 128> paths;
 };
 
+/// Share mapping and immutable snapshot ownership between matching readers.
+struct GraphCache
+{
+  GraphCache(ClientOptions config, std::string name);
+  const DiscoveryHeader * discover() const;
+  void discard(std::uint64_t token) const;
+  std::shared_ptr<const RegistryMapping> attach(std::uint64_t token) const;
+  std::shared_ptr<const Snapshot> refresh(const std::shared_ptr<const RegistryMapping> & map,
+    const DiscoveryHeader & discovery_header, std::uint64_t token) const;
+  void clear();
+
+  const ClientOptions options;
+  const std::string base, discovery_name;
+  mutable std::mutex graph_mutex;
+  mutable std::unique_ptr<SharedMemory> discovery_mapping;
+  mutable std::atomic<const DiscoveryHeader *> discovery{nullptr};
+  mutable std::shared_ptr<const RegistryMapping> registry;
+  mutable std::shared_ptr<const Snapshot> graph;
+};
+
+std::shared_ptr<GraphCache> make_graph_cache(ClientOptions options);
+
 bool import_frames(Snapshot & fresh, const Snapshot * previous, const std::string & base,
   std::uint32_t count);
 void retain_paths(Snapshot & fresh, const Snapshot & previous);

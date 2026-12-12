@@ -56,6 +56,12 @@ def test_native_clients_read_independent_listener(monkeypatch):
             assert (history.parent, history.is_static, history.retained_samples) == ('mount', False, 2)
             assert (history.oldest_ns, history.newest_ns) == (10, 30)
             assert len(mapped_rings()) == 1
+            with Buffer(shm_namespace=namespace) as shared:
+                assert shared.frame_info('robot/source') == history
+                assert len(mapped_rings()) == 1
+            with Buffer(shm_namespace=namespace, use_shared_backend=False) as isolated:
+                assert isolated.frame_info('robot/source') == history
+                assert len(mapped_rings()) == 2
             with pytest.raises(TransformError) as unknown:
                 buffer.frame_info('other')
             assert unknown.value.status == Status.UNKNOWN_FRAME
@@ -122,7 +128,7 @@ def test_native_clients_read_independent_listener(monkeypatch):
             assert 'rclpy' not in sys.modules
 
             from tf2_shm.ros import Buffer as RosBuffer
-            with RosBuffer(shm_namespace=namespace) as ros:
+            with RosBuffer(shm_namespace=namespace, use_shared_backend=False) as ros:
                 stamped = ros.lookup_transform_full('target', 25, 'robot/source', 15, 'fixed')
                 assert stamped.transform.translation.x == -31
                 assert stamped.header.stamp.nanosec == 25

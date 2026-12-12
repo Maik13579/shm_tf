@@ -21,6 +21,10 @@ const auto tf = buffer.lookupTransform("map", "robot/lidar", stamp, timeout);
 
 Use `buffer.native()` for frame handles, matrices, or batches. Integrations that require a concrete `tf2_ros::Buffer` need an adapter.
 
+Set `options.use_shared_backend = false` to give this buffer its own local
+cache. With the default settings, `clear()` evicts the cache for all buffers in
+the process that share the same backend.
+
 ## API at a glance
 
 | API                                                        | Result or purpose                                                                                    |

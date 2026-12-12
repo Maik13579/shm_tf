@@ -11,8 +11,9 @@ from . import _native
 
 FrameHandle = _native.FrameHandle
 Status = _native.Status
+futex_waitv_supported = _native.futex_waitv_supported
 __all__ = ['Buffer', 'BufferInfo', 'FrameHandle', 'FrameInfo', 'LookupInspection', 'Status',
-           'TransformError']
+           'TransformError', 'futex_waitv_supported']
 
 
 @dataclass(frozen=True)

@@ -116,6 +116,8 @@ private:
 inline void expose_async(pybind11::module_ & module)
 {
   namespace py = pybind11;
+  module.def("futex_waitv_supported", &tf2_shm::AsyncWaiter::supported,
+    "Check whether futex_waitv is usable in this process without starting a worker.");
   py::class_<AsyncResults>(module, "AsyncResults")
   .def_static("start", [](const tf2_shm::Buffer & buffer) {
       auto waiter = buffer.asyncWaiter();

@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import pytest
 from tf2_shm import LookupInspection, Status, TransformError
 
-from tf2_shm_cli import reader, verbs
+from tf2_shm_cli import doctor, reader, verbs
 from tf2_shm_cli.arguments import add_arguments, complete_frame
 from tf2_shm_cli.command import Tf2ShmCommand
 
@@ -133,6 +133,19 @@ def test_doctor_warns_on_capacity_and_space_without_failing(run_doctor, capsys, 
     output = capsys.readouterr().out
     assert 'WARN  Registry is full (16/16 frames)' in output
     assert 'WARN  /dev/shm has 20.00 KiB free of 400.00 KiB' in output
+
+
+@pytest.mark.parametrize(('supported', 'message'), [
+    (True, 'OK    futex_waitv available. Shared async waiting is supported.'),
+    (False, 'WARN  futex_waitv unavailable. Async requests use individual waits.'),
+])
+def test_doctor_reports_futex_support_without_failing(
+    run_doctor, capsys, monkeypatch, supported, message,
+):
+    summary = SimpleNamespace(instance_id=42, known_frames=3, max_frames=16)
+    monkeypatch.setattr(doctor, 'futex_waitv_supported', lambda: supported)
+    assert run_doctor(SimpleNamespace(buffer_info=lambda: summary), 'doctor') == 0
+    assert message in capsys.readouterr().out
 
 
 @pytest.mark.parametrize(('details', 'line', 'exit_code'), [

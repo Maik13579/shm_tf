@@ -6,7 +6,7 @@
 
 import os
 
-from tf2_shm import Status, TransformError
+from tf2_shm import Status, TransformError, futex_waitv_supported
 
 from .verbs import _format_size, _shm_space
 
@@ -100,6 +100,10 @@ def run(buffer, args):
     print(f'      Domain {domain}, namespace {args.shm_namespace!r}, prefix {args.shm_prefix!r}')
     active = _check_listener(buffer)
     _check_space()
+    if futex_waitv_supported():
+        print('OK    futex_waitv available. Shared async waiting is supported.')
+    else:
+        print('WARN  futex_waitv unavailable. Async requests use individual waits.')
     if not active:
         return 1
     if args.target is None:

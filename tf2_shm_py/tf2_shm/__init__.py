@@ -140,9 +140,13 @@ class Buffer:
             *self._native.inspect_lookup(target_frame, source_frame, _ns(timestamp_ns)),
         )
 
-    def frame_topology(self):
-        """Return frame names mapped to their current parent names or None for roots."""
-        status, parents = self._native.frame_topology()
+    def frame_topology(self, *, include_types=False):
+        """Return each frame's current parent or None for roots.
+
+        With include_types=True, each value is (parent, is_static).
+        is_static is None for frames without a ring. No history is mapped.
+        """
+        status, parents = self._native.frame_topology(include_types)
         _check(status)
         return parents
 

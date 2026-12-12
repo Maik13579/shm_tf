@@ -46,6 +46,10 @@ def test_native_clients_read_independent_listener(monkeypatch):
             assert buffer.frame_topology() == {
                 'fixed': None, 'mount': 'fixed', 'robot/source': 'mount', 'target': 'fixed',
             }
+            assert buffer.frame_topology(include_types=True) == {
+                'fixed': (None, None), 'mount': ('fixed', True),
+                'robot/source': ('mount', False), 'target': ('fixed', False),
+            }
             summary = buffer.buffer_info()
             assert (summary.known_frames, summary.max_frames) == (4, 16)
             assert (summary.dynamic_frames, summary.static_frames) == (2, 1)

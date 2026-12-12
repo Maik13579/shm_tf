@@ -56,6 +56,7 @@ With eight threads doing lookups as fast as possible on an Intel Core i5-12500H,
 | [tf2_shm_py](tf2_shm_py/README.md)                 | Python lookups, NumPy outputs, and an optional ROS message wrapper.      |
 | [tf2_shm_cli](tf2_shm_cli/README.md)               | `ros2 tf2_shm` commands for inspecting frames and looking up transforms. |
 | [tf2_shm_rviz](tf2_shm_rviz/README.md)            | Shared-memory frame transformer for RViz.                              |
+| [tf2_shm_rqt](tf2_shm_rqt/README.md)              | rqt viewer for the shared-memory TF tree and frame histories.          |
 | [tf2_shm_preload](tf2_shm_preload/README.md)       | Experimental runtime adapters for existing C++ and Python TF2 clients.  |
 | [tf2_shm_benchmarks](tf2_shm_benchmarks/README.md) | Comparisons with standard TF2 and the TF2 action server.                 |
 

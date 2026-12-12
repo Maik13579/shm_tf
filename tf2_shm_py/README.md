@@ -39,6 +39,9 @@ with Buffer(domain_id=7, shm_namespace="robot_a") as buffer:
 
 Pass `return_timestamp=True` to `lookup_pose()` or `lookup_pose_full()` to include the resolved time in `(timestamp_ns, position, quaternion_xyzw)`. For inspection, `frame_topology()` lists current parent names, `buffer_info()` shows listener counts and memory use, and `frame_info(name)` opens just that frame’s history with the default lazy mapping.
 
+`frame_topology(include_types=True)` returns `(parent, is_static)` for each frame.
+`is_static` is `None` if the frame has no ring. This option reads registry metadata only.
+
 The native client’s `lookup_transform()` returns a pose tuple, like `lookup_pose()`. The wrapper’s `lookup_transform()` returns the ROS message. [Native C++ library](../tf2_shm_core/README.md)
 
 ## API at a glance

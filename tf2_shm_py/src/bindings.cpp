@@ -116,7 +116,7 @@ py::tuple buffer_info(const Buffer & buffer)
     info.reserved_shm_bytes);
 }
 
-py::tuple frame_topology(const Buffer & buffer)
+py::tuple frame_topology(const Buffer & buffer, bool include_types)
 {
   std::vector<FrameInfo> frames;
   Status status;
@@ -126,8 +126,14 @@ py::tuple frame_topology(const Buffer & buffer)
   }
   py::dict parents;
   for (const auto & frame : frames) {
-    parents[py::str(frame.name)] = frame.parent ? py::cast(frames.at(frame.parent - 1).name) :
-      py::none();
+    const py::object parent = frame.parent ?
+      py::cast(frames.at(frame.parent - 1).name) : py::none();
+    if (include_types) {
+      const py::object is_static = frame.has_buffer ? py::cast(frame.is_static) : py::none();
+      parents[py::str(frame.name)] = py::make_tuple(parent, is_static);
+    } else {
+      parents[py::str(frame.name)] = parent;
+    }
   }
   return py::make_tuple(status, std::move(parents));
 }
@@ -235,7 +241,7 @@ PYBIND11_MODULE(_native, module)
     .def("buffer_info", &buffer_info)
     .def_property_readonly("discovery_name", &Buffer::discoveryName)
     .def("inspect_lookup", &inspect_lookup)
-    .def("frame_topology", &frame_topology)
+    .def("frame_topology", &frame_topology, py::arg("include_types") = false)
     .def("frame_info", &frame_info)
     .def("frame_history", &frame_history)
     .def("lookup_cancellable", [](const Buffer & buffer, const std::string & target,

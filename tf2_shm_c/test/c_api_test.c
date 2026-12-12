@@ -1,0 +1,97 @@
+/* Copyright 2026 Maik Knof
+ * SPDX-License-Identifier: Apache-2.0
+ * Maintainer: Maik Knof
+ */
+
+/** @file
+ *  @brief Check statuses, pose conversion, interpolation, and writer lifecycle from C.
+ */
+
+#include "tf2_shm_c/tf2_shm.h"
+
+#include <stdio.h>
+#include <string.h>
+#include <time.h>
+#include <unistd.h>
+
+#define CHECK(condition) \
+  do { \
+    if (!(condition)) { \
+      fprintf(stderr, "%s:%d: %s\n", __FILE__, __LINE__, #condition); \
+      goto cleanup; \
+    } \
+  } while (0)
+
+static int near(double actual, double expected)
+{
+  return actual > expected - 1e-8 && actual < expected + 1e-8;
+}
+
+int main(void)
+{
+  char namespace_name[48];
+  struct timespec now;
+  if (clock_gettime(CLOCK_MONOTONIC, &now) != 0) {return 1;}
+  snprintf(namespace_name, sizeof(namespace_name), "c_api_%ld_%ld_%ld",
+    (long)getpid(), (long)now.tv_sec, now.tv_nsec);
+  const tf2_shm_namespace_options namespace_options = {
+    .shm_namespace = namespace_name, .use_domain_id = 1
+  };
+  tf2_shm_writer_options writer_options = {
+    .namespace_options = namespace_options, .max_frames = 4, .default_capacity = 8
+  };
+  tf2_shm_buffer *buffer = NULL;
+  tf2_shm_writer *writer = NULL;
+  tf2_shm_writer *other_writer = NULL;
+  const tf2_shm_pose mount = {1, {5.0, 0.0, 0.0}, {0.0, 0.0, 0.0, 1.0}};
+  tf2_shm_pose sample = {10, {1.0, 2.0, 3.0}, {0.0, 0.0, 0.6, 0.8}};
+  tf2_shm_pose result = {.timestamp_ns = -1};
+  int exit_code = 1;
+
+  CHECK(tf2_shm_buffer_open(NULL, NULL) == TF2_SHM_INVALID_ARGUMENT);
+  CHECK(tf2_shm_buffer_open(&namespace_options, &buffer) == TF2_SHM_OK);
+  CHECK(tf2_shm_lookup(buffer, "map", "sensor", 0, -1, &result) == TF2_SHM_INVALID_ARGUMENT);
+  CHECK(tf2_shm_lookup(buffer, "map", NULL, 0, 0, &result) == TF2_SHM_INVALID_ARGUMENT);
+  CHECK(tf2_shm_lookup(buffer, "map", "sensor", 0, 0, &result) == TF2_SHM_LISTENER_UNAVAILABLE);
+  CHECK(tf2_shm_lookup(buffer, "map", "sensor", 0, 10000000, &result) == TF2_SHM_TIMEOUT);
+  CHECK(result.timestamp_ns == -1);
+
+  writer_options.default_capacity = 3;
+  CHECK(tf2_shm_writer_open(&writer_options, &writer) == TF2_SHM_INVALID_ARGUMENT && !writer);
+  writer_options.default_capacity = 8;
+  CHECK(tf2_shm_writer_open(&writer_options, &writer) == TF2_SHM_OK);
+  CHECK(tf2_shm_writer_open(&writer_options, &other_writer) == TF2_SHM_NAMESPACE_IN_USE);
+  CHECK(!other_writer && tf2_shm_writer_heartbeat(writer) == TF2_SHM_OK);
+  CHECK(tf2_shm_writer_insert(writer, "map", "base", &mount, 1) == TF2_SHM_OK);
+  CHECK(tf2_shm_writer_insert(writer, "base", "sensor", &sample, 0) == TF2_SHM_OK);
+  CHECK(tf2_shm_writer_insert(writer, "base", "sensor", &sample, 0) == TF2_SHM_DUPLICATE);
+  sample.timestamp_ns = 30;
+  sample.translation[0] = 3.0;
+  CHECK(tf2_shm_writer_insert(writer, "base", "sensor", &sample, 0) == TF2_SHM_OK);
+  sample.timestamp_ns = 20;
+  CHECK(tf2_shm_writer_insert(writer, "base", "sensor", &sample, 0) == TF2_SHM_OLDER);
+
+  CHECK(tf2_shm_lookup(buffer, "map", "sensor", 20, 0, &result) == TF2_SHM_OK);
+  CHECK(result.timestamp_ns == 20 && near(result.translation[0], 7.0));
+  CHECK(near(result.translation[1], 2.0) && near(result.translation[2], 3.0));
+  CHECK(near(result.quaternion_xyzw[2], 0.6) && near(result.quaternion_xyzw[3], 0.8));
+  CHECK(tf2_shm_lookup(buffer, "map", "sensor", 40, 0, &result) == TF2_SHM_FUTURE);
+  CHECK(result.timestamp_ns == 20);
+
+  CHECK(tf2_shm_writer_reset(writer) == TF2_SHM_OK);
+  CHECK(tf2_shm_lookup(buffer, "map", "base", 0, 0, &result) == TF2_SHM_OK);
+  CHECK(tf2_shm_lookup(buffer, "map", "sensor", 0, 0, &result) == TF2_SHM_EMPTY);
+  tf2_shm_buffer_stop(buffer);
+  CHECK(tf2_shm_lookup(buffer, "map", "base", 0, 0, &result) == TF2_SHM_STOPPED);
+  tf2_shm_writer_destroy(writer);
+  writer = NULL;
+  CHECK(tf2_shm_writer_open(&writer_options, &writer) == TF2_SHM_OK);
+  CHECK(strcmp(tf2_shm_status_string(TF2_SHM_TIMEOUT), "timeout") == 0);
+  exit_code = 0;
+
+cleanup:
+  tf2_shm_writer_destroy(other_writer);
+  tf2_shm_writer_destroy(writer);
+  tf2_shm_buffer_destroy(buffer);
+  return exit_code;
+}

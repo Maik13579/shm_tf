@@ -85,3 +85,18 @@ jobs:
           export PYTHONPATH="$PWD/build/native/install/lib/python3.12/site-packages"
           export LD_LIBRARY_PATH="$PWD/build/native/install/lib"
           python3 tf2_shm_py/test/test_standalone.py
+
+      - name: Build and test the C API and installed example
+        run: |
+          prefix="$PWD/build/native/install"
+          cmake -S tf2_shm_c -B build/native/c -DCMAKE_BUILD_TYPE=Release \
+            -DBUILD_TESTING=ON -DCMAKE_INSTALL_PREFIX="$prefix" \
+            -DCMAKE_PREFIX_PATH="$prefix;$PWD/build/native/deps"
+          cmake --build build/native/c
+          ctest --test-dir build/native/c --output-on-failure --no-tests=error
+          cmake --install build/native/c
+          cmake -S tf2_shm_c/examples -B build/native/c-example -DCMAKE_PREFIX_PATH="$prefix"
+          cmake --build build/native/c-example
+          export PYTHONPATH="$prefix/lib/python3.12/site-packages"
+          export LD_LIBRARY_PATH="$prefix/lib"
+          python3 tf2_shm_c/test/python_interop.py build/native/c-example/read_pose

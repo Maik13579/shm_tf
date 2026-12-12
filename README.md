@@ -1,11 +1,11 @@
 # tf2_shm
 
-`tf2_shm` lets C++ and Python applications on the same Linux host share a ROS 2 transform history. A listener receives `/tf` and `/tf_static`. Clients read transforms directly from shared memory, so each application can skip its own TF subscription and history. Your existing TF publishers work as usual.
+`tf2_shm` lets C, C++, and Python applications on the same Linux host share a transform history. The ROS 2 listener receives `/tf` and `/tf_static`. Clients read transforms directly from shared memory, so each application can skip its own TF subscription and history. Your existing TF publishers work as usual.
 
 [Getting started](docs/getting-started.md) · [Architecture](docs/architecture.md) · [CLI reference](tf2_shm_cli/README.md)
 
 **Working without ROS?** Install the native library and try the standalone
-[C++ examples](docs/standalone-cpp.md) or [Python examples](docs/standalone-python.md).
+[C](docs/standalone-c.md), [C++](docs/standalone-cpp.md), or [Python](docs/standalone-python.md) examples.
 
 > [!IMPORTANT]
 > Publish dynamic TF in timestamp order **for each child frame**. The listener drops
@@ -55,6 +55,7 @@ With eight threads doing lookups as fast as possible on an Intel Core i5-12500H,
 | Package                                            | What it provides                                                         |
 | -------------------------------------------------- | ------------------------------------------------------------------------ |
 | [tf2_shm_core](tf2_shm_core/README.md)             | Native C++ reader, writer, and transform math.                           |
+| [tf2_shm_c](tf2_shm_c/README.md)                   | Native C reader and writer.                                              |
 | [tf2_shm_ros](tf2_shm_ros/README.md)               | ROS 2 listener, diagnostics, and TF2 C++ compatibility.                  |
 | [tf2_shm_py](tf2_shm_py/README.md)                 | Native Python reader and writer, with NumPy outputs for lookups.         |
 | [tf2_shm_ros_py](tf2_shm_ros_py/README.md)         | ROS 2 message, time, and async compatibility for Python.                 |
@@ -66,7 +67,7 @@ With eight threads doing lookups as fast as possible on an Intel Core i5-12500H,
 
 ## Compatibility
 
-- Targets Linux on x86-64 and ARM64. The listener and compatibility wrappers use ROS 2. Native C++ and Python clients can read the buffer without initializing ROS. [CI matrix](.github/workflows/ros2.yml)
+- Targets Linux on x86-64 and ARM64. The listener and compatibility wrappers use ROS 2. Native C, C++, and Python clients can read and write transforms without ROS. [CI matrix](.github/workflows/ros2.yml)
 - The C++ wrapper implements TF2’s buffer interfaces and supports `tf2_ros::MessageFilter`. The Python ROS wrapper supports TF2 lookup, transform, and async methods. Code that writes transforms or requires a concrete `tf2_ros::Buffer` needs an adapter.
 
 [Apache License 2.0](LICENSE)

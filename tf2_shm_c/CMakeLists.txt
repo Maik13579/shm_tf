@@ -1,0 +1,72 @@
+# Copyright 2026 Maik Knof
+# SPDX-License-Identifier: Apache-2.0
+# Maintainer: Maik Knof
+# Build the C API with a private dependency on the native transform library.
+
+cmake_minimum_required(VERSION 3.16)
+project(tf2_shm_c VERSION 0.1.0 LANGUAGES C CXX)
+
+option(TF2_SHM_STANDALONE "Build without ament even if ROS 2 is available" OFF)
+if(NOT TF2_SHM_STANDALONE)
+  find_package(ament_cmake QUIET)
+endif()
+
+if(ament_cmake_FOUND AND NOT TF2_SHM_STANDALONE)
+  set(c_install_libdir lib)
+  set(c_install_includedir include/${PROJECT_NAME})
+else()
+  include(GNUInstallDirs)
+  set(c_install_libdir "${CMAKE_INSTALL_LIBDIR}")
+  set(c_install_includedir "${CMAKE_INSTALL_INCLUDEDIR}")
+  option(BUILD_TESTING "Build the C API tests" OFF)
+endif()
+
+find_package(tf2_shm_core CONFIG REQUIRED)
+add_library(tf2_shm_c SHARED src/tf2_shm.cpp)
+target_link_libraries(tf2_shm_c PRIVATE tf2_shm_core::tf2_shm_core)
+target_compile_options(tf2_shm_c PRIVATE -Wall -Wextra -Wpedantic)
+target_include_directories(tf2_shm_c PUBLIC
+  "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>"
+  "$<INSTALL_INTERFACE:${c_install_includedir}>")
+# Allow a standalone installation to resolve both libraries from one prefix.
+set_target_properties(tf2_shm_c PROPERTIES
+  CXX_VISIBILITY_PRESET hidden
+  VISIBILITY_INLINES_HIDDEN ON
+  VERSION "${PROJECT_VERSION}"
+  SOVERSION "${PROJECT_VERSION_MAJOR}"
+  INSTALL_RPATH "$ORIGIN")
+
+install(TARGETS tf2_shm_c EXPORT export_tf2_shm_c LIBRARY DESTINATION "${c_install_libdir}")
+install(DIRECTORY include/ DESTINATION "${c_install_includedir}")
+
+if(BUILD_TESTING)
+  add_executable(c_api_test test/c_api_test.c)
+  target_compile_features(c_api_test PRIVATE c_std_99)
+  target_compile_options(c_api_test PRIVATE -Wall -Wextra -Wpedantic)
+  target_link_libraries(c_api_test PRIVATE tf2_shm_c)
+  if(ament_cmake_FOUND AND NOT TF2_SHM_STANDALONE)
+    find_package(ament_cmake_test REQUIRED)
+    ament_add_test(c_api_test COMMAND "$<TARGET_FILE:c_api_test>" TIMEOUT 20
+      GENERATE_RESULT_FOR_RETURN_CODE_ZERO)
+  else()
+    enable_testing()
+    add_test(NAME c_api_test COMMAND c_api_test)
+    set_tests_properties(c_api_test PROPERTIES TIMEOUT 20)
+  endif()
+endif()
+
+if(ament_cmake_FOUND AND NOT TF2_SHM_STANDALONE)
+  ament_export_targets(export_tf2_shm_c HAS_LIBRARY_TARGET)
+  ament_package()
+else()
+  include(CMakePackageConfigHelpers)
+  set(c_config_dir "${c_install_libdir}/cmake/${PROJECT_NAME}")
+  configure_package_config_file(cmake/tf2_shm_cConfig.cmake.in
+    "${CMAKE_CURRENT_BINARY_DIR}/tf2_shm_cConfig.cmake" INSTALL_DESTINATION "${c_config_dir}")
+  write_basic_package_version_file("${CMAKE_CURRENT_BINARY_DIR}/tf2_shm_cConfigVersion.cmake"
+    COMPATIBILITY SameMinorVersion)
+  install(EXPORT export_tf2_shm_c FILE tf2_shm_cTargets.cmake NAMESPACE tf2_shm_c::
+    DESTINATION "${c_config_dir}")
+  install(FILES "${CMAKE_CURRENT_BINARY_DIR}/tf2_shm_cConfig.cmake"
+    "${CMAKE_CURRENT_BINARY_DIR}/tf2_shm_cConfigVersion.cmake" DESTINATION "${c_config_dir}")
+endif()

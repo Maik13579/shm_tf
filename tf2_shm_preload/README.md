@@ -62,7 +62,7 @@ domain for both processes.
 
 ```bash
 LD_PRELOAD=libtf2_shm_preload.so ros2 launch nav2_bringup tb3_simulation_launch.py \
-  use_composition:=True use_rviz:=False headless:=True
+  use_composition:=True use_rviz:=True headless:=True
 ```
 
 Send a goal and check that it succeeds. Check `ros2 topic info /tf` and

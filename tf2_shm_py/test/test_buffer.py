@@ -169,6 +169,14 @@ def test_ros_buffer_async_and_introspection():
                 'fixed', 'robot/source', Time(nanoseconds=20), Duration(seconds=0.1)
             )
             assert stamped.transform.translation.x == 24
+            # Inherited TF2 transform helpers pass message stamps to these lookup methods.
+            header_time = Time(nanoseconds=20).to_msg()
+            assert buffer.lookup_transform('fixed', 'robot/source', header_time) == stamped
+            full = buffer.lookup_transform_full(
+                'target', Time(nanoseconds=25).to_msg(), 'robot/source',
+                Time(nanoseconds=15).to_msg(), 'fixed',
+            )
+            assert full.transform.translation.x == -31
             with pytest.raises(InvalidArgumentException):
                 buffer.set_transform(None, 'external')
 

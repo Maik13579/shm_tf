@@ -12,6 +12,7 @@ import threading
 from time import monotonic_ns
 import weakref
 
+from builtin_interfaces.msg import Time as TimeMsg
 from geometry_msgs.msg import TransformStamped
 from rclpy.clock import Clock
 from rclpy.task import Future
@@ -65,6 +66,13 @@ def _message(operation, target, source):
         return _as_message(operation(), target, source)
     except TransformError as error:
         raise _EXCEPTIONS.get(error.status, LookupException)(str(error)) from error
+
+
+def _header_time_ns(stamp):
+    # TF2's transform helpers pass the stamped message's header time directly.
+    if isinstance(stamp, TimeMsg):
+        return stamp.sec * 1_000_000_000 + stamp.nanosec
+    return stamp
 
 
 class _RosFuture(Future):
@@ -273,8 +281,10 @@ class Buffer(NativeBuffer, BufferInterface):
         return linear, angular
 
     def lookup_transform(self, target_frame, source_frame, time, timeout=0.0):
-        return _message(lambda: self._lookup(target_frame, source_frame, time, timeout),
-                        target_frame, source_frame)
+        return _message(
+            lambda: self._lookup(target_frame, source_frame, _header_time_ns(time), timeout),
+            target_frame, source_frame,
+        )
 
     def lookup_transform_core(self, target_frame, source_frame, time):
         return self.lookup_transform(target_frame, source_frame, time)
@@ -282,9 +292,13 @@ class Buffer(NativeBuffer, BufferInterface):
     def lookup_transform_full(
         self, target_frame, target_time, source_frame, source_time, fixed_frame, timeout=0.0
     ):
-        return _message(lambda: self._lookup_full(
-            target_frame, target_time, source_frame, source_time, fixed_frame, timeout
-        ), target_frame, source_frame)
+        return _message(
+            lambda: self._lookup_full(
+                target_frame, _header_time_ns(target_time), source_frame,
+                _header_time_ns(source_time), fixed_frame, timeout,
+            ),
+            target_frame, source_frame,
+        )
 
     def lookup_transform_full_core(self, target_frame, target_time, source_frame, source_time, fixed_frame):
         return self.lookup_transform_full(target_frame, target_time, source_frame, source_time, fixed_frame)

@@ -144,6 +144,20 @@ py::tuple frame_info(const Buffer & buffer, const std::string & name)
     entry.frame.is_static, entry.history.retained, entry.history.oldest, entry.history.newest);
 }
 
+py::tuple inspect_lookup(const Buffer & buffer, const std::string & target,
+  const std::string & source, Timestamp stamp)
+{
+  Buffer::LookupInspection details;
+  {
+    py::gil_scoped_release release;
+    details = buffer.inspectLookup(target, source, stamp);
+  }
+  return py::make_tuple(details.result.status, details.result.timestamp, details.unknown_target,
+    details.unknown_source, details.child, details.current_parent, details.requested,
+    details.history ? py::cast(details.history->oldest) : py::none(),
+    details.history ? py::cast(details.history->newest) : py::none());
+}
+
 py::list frame_history(const Buffer & buffer)
 {
   std::vector<Buffer::FrameHistory> frames;
@@ -218,6 +232,8 @@ PYBIND11_MODULE(_native, module)
     .def("close", &Buffer::close, py::call_guard<py::gil_scoped_release>())
     .def("clear_cache", &Buffer::clearCache, py::call_guard<py::gil_scoped_release>())
     .def("buffer_info", &buffer_info)
+    .def_property_readonly("discovery_name", &Buffer::discoveryName)
+    .def("inspect_lookup", &inspect_lookup)
     .def("frame_topology", &frame_topology)
     .def("frame_info", &frame_info)
     .def("frame_history", &frame_history)

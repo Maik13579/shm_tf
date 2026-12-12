@@ -73,6 +73,11 @@ def _format_size(byte_count):
     return f'{byte_count} B'
 
 
+def _shm_space():
+    fs = os.statvfs('/dev/shm')
+    return fs.f_frsize * fs.f_blocks, fs.f_frsize * fs.f_bavail
+
+
 def info(buffer, args):
     if args.frame is None:
         summary = buffer.buffer_info()
@@ -85,9 +90,9 @@ def info(buffer, args):
         print(f'registry_size {_format_size(summary.registry_bytes)}')
         print(f'published_ring_size {_format_size(summary.published_ring_bytes)}')
         print(f'reserved_shm_size {_format_size(summary.reserved_shm_bytes)}')
-        fs = os.statvfs('/dev/shm')
-        print(f'shm_filesystem_total {_format_size(fs.f_frsize * fs.f_blocks)}')
-        print(f'shm_filesystem_available {_format_size(fs.f_frsize * fs.f_bavail)}')
+        total, available = _shm_space()
+        print(f'shm_filesystem_total {_format_size(total)}')
+        print(f'shm_filesystem_available {_format_size(available)}')
         return
     history = buffer.frame_info(args.frame)
     print(f'frame {args.frame}')

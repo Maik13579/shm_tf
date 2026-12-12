@@ -120,6 +120,50 @@ TEST(Buffer, CommonTimeAndHistoricalParents)
   EXPECT_EQ(buffer.lookupTransform("other", "child", 7).status, Status::unknown_frame);
 }
 
+TEST(Buffer, LookupInspectionFollowsHistoricalParentsAndReportsLimitingRing)
+{
+  Config config;
+  GraphWriter writer(config.writer);
+  Buffer buffer(config.reader);
+  writer.insert("world", "old_parent", 20, x(1));
+  writer.insert("world", "old_parent", 30, x(1));
+  writer.insert("world", "new_parent", 1, x(2), true);
+  writer.insert("old_parent", "child", 10, x(3));
+  writer.insert("new_parent", "child", 40, x(4));
+
+  for (const auto stamp : {15, 35}) {
+    for (const auto reversed : {false, true}) {
+      const auto target = reversed ? "child" : "world";
+      const auto source = reversed ? "world" : "child";
+      const auto inspection = buffer.inspectLookup(target, source, stamp);
+      EXPECT_EQ(inspection.result.status, stamp == 15 ? Status::past : Status::future);
+      EXPECT_EQ(inspection.child, "old_parent");
+      EXPECT_EQ(inspection.current_parent, "world");
+      EXPECT_EQ(inspection.requested, stamp);
+      ASSERT_TRUE(inspection.history);
+      EXPECT_EQ(inspection.history->oldest, 20);
+      EXPECT_EQ(inspection.history->newest, 30);
+    }
+  }
+
+  // An edge above the historical common ancestor cannot block a valid lookup.
+  const auto success = buffer.inspectLookup("old_parent", "child", 15);
+  EXPECT_EQ(success.result.status, Status::ok);
+  EXPECT_TRUE(success.child.empty());
+
+  writer.insert("world", "short_history", 20, x(1));
+  writer.insert("short_history", "slow_child", 10, x(2));
+  const auto latest = buffer.inspectLookup("world", "slow_child", latest_time);
+  EXPECT_EQ(latest.result.status, Status::past);
+  EXPECT_EQ(latest.child, "short_history");
+  EXPECT_EQ(latest.requested, 10);
+
+  const auto unknown = buffer.inspectLookup("missing", "child", latest_time);
+  EXPECT_EQ(unknown.result.status, Status::unknown_frame);
+  EXPECT_TRUE(unknown.unknown_target);
+  EXPECT_FALSE(unknown.unknown_source);
+}
+
 TEST(Buffer, FullAndSortedBatch)
 {
   Config config;

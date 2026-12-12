@@ -76,6 +76,11 @@ def test_native_clients_read_independent_listener(monkeypatch):
             assert buffer.frame_chain('target', 'robot/source', 20) == [
                 'robot/source', 'mount', 'fixed', 'target',
             ]
+            assert buffer.discovery_name == f'/tf2_shm_{domain_id}_{namespace}_discovery'
+            failure = buffer.inspect_lookup('fixed', 'robot/source', 5)
+            assert failure.status == Status.PAST
+            assert (failure.current_parent, failure.child) == ('mount', 'robot/source')
+            assert (failure.requested_ns, failure.oldest_ns, failure.newest_ns) == (5, 10, 30)
             assert buffer.lookup_matrix('fixed', 'robot/source', 20)[0, 3] == 24
             with Buffer(domain_id=0, shm_namespace=namespace) as other_domain:
                 assert not other_domain.can_transform('fixed', 'robot/source', 20)

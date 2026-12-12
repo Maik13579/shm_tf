@@ -16,6 +16,20 @@ ros2 tf2_shm info base_link
 
 `info` shows the listener instance, frame counts, and `/dev/shm` totals. `reserved_shm_size` is the active listener’s footprint, including discovery, the registry, preallocated rings, and page rounding. `published_ring_size` and `registry_size` are logical object sizes. The filesystem totals cover all users of `/dev/shm`. Add a frame name to see just that frame’s capacity and retained time range.
 
+## Diagnose a problem
+
+```bash
+ros2 tf2_shm doctor
+ros2 tf2_shm doctor map base_link
+ros2 tf2_shm doctor map base_link --time-ns 12400000000
+```
+
+`doctor` shows the selected domain, namespace, and prefix, then checks whether the listener is active and the registry is readable. If discovery is missing, it prints the expected `/dev/shm` path. It warns if the registry is empty or full, or if `/dev/shm` has 5% or less space available.
+
+Add a target and source to check a real lookup. `doctor` reports unknown frames, disconnected paths, and lookup times outside retained history. For a history error it names the child ring and shows the available time range when it can verify the bounds. A timestamp is evaluated against stored TF samples, which also works with simulation time and bag replay.
+
+The command runs once without waiting for transforms. It exits with `1` when a check fails and `0` when the checks pass. Warnings alone leave the exit code at `0`.
+
 ## Look up a transform
 
 ```bash

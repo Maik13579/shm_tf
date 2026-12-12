@@ -4,7 +4,7 @@
 from argparse import ArgumentTypeError
 import math
 
-from . import reader, verbs
+from . import doctor, reader, verbs
 
 _MIN_TIME_NS = -(1 << 63)
 _MAX_TIME_NS = (1 << 63) - 1
@@ -51,14 +51,14 @@ def _add_frame(parser, name, help_text, **kwargs):
     argument.completer = complete_frame
 
 
-def _add_frame_pair(parser):
-    _add_frame(parser, 'target', 'Frame to transform into')
-    _add_frame(parser, 'source', 'Frame to transform from')
+def _add_frame_pair(parser, **kwargs):
+    _add_frame(parser, 'target', 'Frame to transform into', **kwargs)
+    _add_frame(parser, 'source', 'Frame to transform from', **kwargs)
 
 
-def _add_time(parser, option, label):
+def _add_time(parser, option, label, default=0):
     parser.add_argument(
-        option, type=_timestamp_ns, default=0, metavar='NS',
+        option, type=_timestamp_ns, default=default, metavar='NS',
         help=f'{label} in integer nanoseconds (0 means latest)',
     )
 
@@ -100,6 +100,11 @@ def add_arguments(parser):
     info = commands.add_parser('info', help='Show buffer or per-frame information')
     _add_frame(info, 'frame', 'Frame to inspect (omit for a buffer summary)', nargs='?')
     info.set_defaults(run=verbs.info)
+
+    health = commands.add_parser('doctor', help='Check listener health and an optional lookup')
+    _add_frame_pair(health, nargs='?')
+    _add_time(health, '--time-ns', 'Lookup time', default=None)
+    health.set_defaults(run=doctor.run)
 
     watch = commands.add_parser('watch', help='Print the latest transform repeatedly')
     _add_frame_pair(watch)

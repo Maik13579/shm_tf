@@ -25,8 +25,7 @@ class Tf2ShmCommand(CommandExtension):
 
         try:
             with open_buffer(args) as buffer:
-                args.run(buffer, args)
+                return args.run(buffer, args) or 0
         except (OSError, RuntimeError, ValueError) as error:
             print(f'tf2_shm: {error}', file=sys.stderr)
             return 1
-        return 0

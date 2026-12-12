@@ -97,9 +97,11 @@ struct Attempt
   Notification missing{};
   std::vector<SearchCursor> * cursors{};
   bool watch{}, needs_common{};
+  Buffer::LookupInspection * inspection{};
 
   const RingView * map(FrameId id) const;
   Status read(const RingView & ring, Timestamp stamp, bool latest, Sample & sample);
+  void inspect_failure(FrameId child, Timestamp stamp, Status status) const;
   const Path * path(FrameId target, FrameId source) const;
   Result lookup(FrameId target, FrameId source, Timestamp stamp);
   Result evaluate(FrameId target, FrameId source, Timestamp stamp, bool latest);

@@ -11,7 +11,8 @@ from . import _native
 
 FrameHandle = _native.FrameHandle
 Status = _native.Status
-__all__ = ['Buffer', 'BufferInfo', 'FrameHandle', 'FrameInfo', 'Status', 'TransformError']
+__all__ = ['Buffer', 'BufferInfo', 'FrameHandle', 'FrameInfo', 'LookupInspection', 'Status',
+           'TransformError']
 
 
 @dataclass(frozen=True)
@@ -37,6 +38,21 @@ class FrameInfo:
     capacity: int
     is_static: bool | None
     retained_samples: int
+    oldest_ns: int | None
+    newest_ns: int | None
+
+
+@dataclass(frozen=True)
+class LookupInspection:
+    """Lookup outcome and optional context for a missing frame or history sample."""
+
+    status: Status
+    timestamp_ns: int
+    unknown_target: bool
+    unknown_source: bool
+    child: str
+    current_parent: str
+    requested_ns: int
     oldest_ns: int | None
     newest_ns: int | None
 
@@ -110,6 +126,18 @@ class Buffer:
         status, *fields = self._native.buffer_info()
         _check(status)
         return BufferInfo(*fields)
+
+    @property
+    def discovery_name(self):
+        """Return the POSIX shared memory name this buffer uses for discovery."""
+        return self._native.discovery_name
+
+    def inspect_lookup(self, target_frame, source_frame, timestamp_ns=0):
+        """Check a lookup without waiting and return its status and diagnostic details."""
+        _validate_names(target_frame, source_frame)
+        return LookupInspection(
+            *self._native.inspect_lookup(target_frame, source_frame, _ns(timestamp_ns)),
+        )
 
     def frame_topology(self):
         """Return frame names mapped to their current parent names or None for roots."""

@@ -5,8 +5,12 @@ from argparse import ArgumentParser
 from contextlib import nullcontext
 from types import SimpleNamespace
 
+import pytest
+from tf2_shm import LookupInspection, Status, TransformError
+
 from tf2_shm_cli import reader, verbs
 from tf2_shm_cli.arguments import add_arguments, complete_frame
+from tf2_shm_cli.command import Tf2ShmCommand
 
 
 def test_forest_and_subtree_include_parentless_frames():
@@ -92,3 +96,69 @@ def test_chain_prints_one_frame_per_line_in_lookup_order(capsys):
     args = parser.parse_args(['chain', 'map', 'lidar', '--time-ns', '42'])
     args.run(SimpleNamespace(frame_chain=frame_chain), args)
     assert capsys.readouterr().out == 'lidar\nbase_link\nmap\n'
+
+
+@pytest.fixture
+def run_doctor(monkeypatch):
+    parser = ArgumentParser()
+    command = Tf2ShmCommand()
+    command.add_arguments(parser, 'ros2 tf2_shm')
+
+    def run(buffer, *arguments):
+        monkeypatch.setattr(reader, 'open_buffer', lambda args: nullcontext(buffer))
+        return command.main(parser=parser, args=parser.parse_args(arguments))
+
+    return run
+
+
+def test_doctor_reports_missing_discovery_path(run_doctor, capsys, monkeypatch):
+    def unavailable():
+        raise TransformError(Status.LISTENER_UNAVAILABLE)
+
+    monkeypatch.setenv('ROS_DOMAIN_ID', '007')
+    path = '/tf2_custom_6_custom_7_missing_doctor_discovery'
+    buffer = SimpleNamespace(buffer_info=unavailable, discovery_name=path)
+    assert run_doctor(buffer, '--shm-prefix', 'custom', '--shm-namespace', 'missing_doctor',
+                      'doctor') == 1
+    output = capsys.readouterr().out
+    assert "Domain 7, namespace 'missing_doctor', prefix 'custom'" in output
+    assert f'Discovery object is missing at /dev/shm{path}' in output
+
+
+def test_doctor_warns_on_capacity_and_space_without_failing(run_doctor, capsys, monkeypatch):
+    summary = SimpleNamespace(instance_id=42, known_frames=16, max_frames=16)
+    filesystem = SimpleNamespace(f_frsize=4096, f_blocks=100, f_bavail=5)
+    monkeypatch.setattr(verbs.os, 'statvfs', lambda path: filesystem)
+    assert run_doctor(SimpleNamespace(buffer_info=lambda: summary), 'doctor') == 0
+    output = capsys.readouterr().out
+    assert 'WARN  Registry is full (16/16 frames)' in output
+    assert 'WARN  /dev/shm has 20.00 KiB free of 400.00 KiB' in output
+
+
+@pytest.mark.parametrize(('details', 'line', 'exit_code'), [
+    (LookupInspection(Status.OK, 12_400_000_000, False, False, '', '', 0, None, None),
+     'OK    map <- base is available', 0),
+    (LookupInspection(Status.UNKNOWN_FRAME, 0, False, True, '', '', 0, None, None),
+     "Unknown source frame 'base'", 1),
+    (LookupInspection(Status.DISCONNECTED, 0, False, False, '', '', 0, None, None),
+     'disconnected frames', 1),
+    (LookupInspection(Status.PAST, 0, False, False, 'base', 'odom',
+                      12_400_000_000, 12_450_000_000, 13_020_000_000),
+     'Requested time is 50 ms older than the oldest sample', 1),
+])
+def test_doctor_reports_lookup_result(run_doctor, capsys, details, line, exit_code):
+    summary = SimpleNamespace(instance_id=42, known_frames=3, max_frames=16)
+
+    def inspect(target, source, timestamp):
+        assert (target, source, timestamp) == ('map', 'base', 12_400_000_000)
+        return details
+
+    buffer = SimpleNamespace(buffer_info=lambda: summary, inspect_lookup=inspect)
+    assert run_doctor(buffer, 'doctor', 'map', 'base', '--time-ns', '12400000000') == exit_code
+    assert line in capsys.readouterr().out
+
+
+@pytest.mark.parametrize('arguments', [('map',), ('--time-ns', '0')])
+def test_doctor_rejects_incomplete_lookups(run_doctor, capsys, arguments):
+    assert run_doctor(None, 'doctor', *arguments) == 1
+    assert 'TARGET and SOURCE' in capsys.readouterr().err

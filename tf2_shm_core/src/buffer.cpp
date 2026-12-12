@@ -168,9 +168,10 @@ struct Buffer::Impl
 
   Result lookup_names(std::string_view target, std::string_view source, Timestamp stamp,
     Timeout timeout, const Cancellation * cancellation, CheckInterrupt check,
-    LookupObservation * observation = nullptr) const
+    LookupObservation * observation = nullptr, LookupInspection * inspection = nullptr) const
   {
     return run([&](Attempt & attempt) -> Result {
+        if (inspection) {*inspection = {};}
         const auto to = resolve(&attempt.snapshot, target);
         if (target == source && detail::valid_frame_name(target)) {
           // A message expressed in the fixed frame needs no TF edge. This lets
@@ -178,7 +179,14 @@ struct Buffer::Impl
           return to ? attempt.lookup(to.id, to.id, stamp) : Result{Status::ok, {}, stamp};
         }
         const auto from = resolve(&attempt.snapshot, source);
-        if (!to || !from) {return {Status::unknown_frame};}
+        if (!to || !from) {
+          if (inspection) {
+            inspection->unknown_target = !to;
+            inspection->unknown_source = !from;
+          }
+          return {Status::unknown_frame};
+        }
+        attempt.inspection = inspection;
         return attempt.lookup(to.id, from.id, stamp);
       }, timeout, cancellation, check, observation);
   }
@@ -299,6 +307,11 @@ Status Buffer::bufferInfo(BufferInfo & output) const
   return result.status;
 }
 
+const std::string & Buffer::discoveryName() const noexcept
+{
+  return impl_->cache->discovery_name;
+}
+
 Status Buffer::frameTopology(std::vector<FrameInfo> & output) const
 {
   const auto result = impl_->run([&](Attempt & attempt) -> Result {
@@ -381,6 +394,22 @@ Buffer::LookupObservation Buffer::observeLookup(
   LookupObservation observation;
   observation.result = impl_->lookup_names(target, source, stamp, {}, nullptr, nullptr, &observation);
   return observation;
+}
+
+Buffer::LookupInspection Buffer::inspectLookup(
+  std::string_view target, std::string_view source, Timestamp stamp) const
+{
+  LookupInspection inspection;
+  const auto result = impl_->lookup_names(target, source, stamp, {}, nullptr, nullptr,
+      nullptr, &inspection);
+  // A retry can leave the attempted snapshot behind before another is available.
+  if (result.status != Status::unknown_frame && result.status != Status::past &&
+    result.status != Status::future && result.status != Status::empty)
+  {
+    inspection = {};
+  }
+  inspection.result = result;
+  return inspection;
 }
 
 Result Buffer::lookupTransform(FrameHandle target, FrameHandle source, Timestamp stamp,

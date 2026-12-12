@@ -235,6 +235,7 @@ Result Attempt::evaluate(FrameId target, FrameId source, Timestamp stamp, bool l
     child = sample.parent;
   }
   const auto source_missing = missing;
+  const auto source_child = child;
   missing = {};
   Leg target_leg;
   child = target;
@@ -247,11 +248,15 @@ Result Attempt::evaluate(FrameId target, FrameId source, Timestamp stamp, bool l
     if (!ring) {return {Status::mapping_error};}
     Sample sample;
     const auto status = read(*ring, stamp, latest, sample);
-    if (status != Status::ok) {return {status};}
+    if (status != Status::ok) {
+      if (inspection) {inspect_failure(child, stamp, status);}
+      return {status};
+    }
     add(target_leg, sample, *ring, latest);
     child = sample.parent;
   }
   missing = source_missing;
+  if (inspection) {inspect_failure(source_child, stamp, source_error);}
   return {source_error};
 }
 

@@ -282,4 +282,21 @@ Status Attempt::history(FrameId id, Buffer::FrameHistory & entry) const
   entry.history.retained = latest - oldest + 1;
   return Status::ok;
 }
+
+void Attempt::inspect_failure(FrameId child, Timestamp stamp, Status status) const
+{
+  if (status != Status::past && status != Status::future && status != Status::empty) {return;}
+  const auto & frame = snapshot.frames[child].info;
+  inspection->child = frame.name;
+  inspection->current_parent = snapshot.frames[frame.parent].info.name;
+  inspection->requested = stamp;
+  Buffer::FrameHistory entry;
+  if (history(child, entry) != Status::ok || !entry.history.retained) {return;}
+  // The writer can advance the ring between the failed read and this inspection.
+  if ((status == Status::past && stamp < entry.history.oldest) ||
+    (status == Status::future && stamp > entry.history.newest))
+  {
+    inspection->history = entry.history;
+  }
+}
 }  // namespace tf2_shm::detail

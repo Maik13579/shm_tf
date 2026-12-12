@@ -13,6 +13,7 @@
 
 #include <array>
 #include <memory>
+#include <optional>
 #include <string_view>
 
 namespace tf2_shm
@@ -98,6 +99,9 @@ public:
   /// Summarize the registry and measure backing pages without mapping rings.
   Status bufferInfo(BufferInfo & output) const;
 
+  /// POSIX shared memory name this client uses to discover the listener.
+  const std::string & discoveryName() const noexcept;
+
   /// Copy registered frames in ID order. A lazy reader does not open any rings.
   Status frameTopology(std::vector<FrameInfo> & output) const;
 
@@ -140,6 +144,20 @@ public:
   /// The parent Buffer must stay alive while a caller waits on these counters.
   LookupObservation observeLookup(std::string_view target, std::string_view source,
     Timestamp stamp) const;
+
+  /// Outcome of a diagnostic lookup, with details from the same graph snapshot.
+  struct LookupInspection
+  {
+    Result result;
+    bool unknown_target{}, unknown_source{};
+    std::string child, current_parent;
+    Timestamp requested{};
+    std::optional<FrameStats> history;
+  };
+  /// Inspect a nonblocking lookup. Retained bounds are reported if they still explain the failure.
+  LookupInspection inspectLookup(std::string_view target, std::string_view source,
+    Timestamp stamp) const;
+
   /// Use already resolved frame handles. Handles expire when the listener is replaced.
   Result lookupTransform(FrameHandle target, FrameHandle source, Timestamp stamp,
     Timeout timeout = {}, CheckInterrupt check = nullptr) const;

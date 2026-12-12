@@ -239,10 +239,13 @@ void Buffer::clear() {native_->clearCache();}
 
 std::vector<std::string> Buffer::getAllFrameNames() const
 {
-  const auto entries = native_->frameHistory();
+  // RViz enumerates names for its frame selectors. The registry already has
+  // the names, so this should not map the individual histories.
+  std::vector<tf2_shm::FrameInfo> frames;
+  if (native_->frameTopology(frames) != Status::ok) {return {};}
   std::vector<std::string> names;
-  names.reserve(entries.size());
-  for (const auto & entry : entries) {names.push_back(entry.frame.name);}
+  names.reserve(frames.size());
+  for (auto & frame : frames) {names.push_back(std::move(frame.name));}
   return names;
 }
 

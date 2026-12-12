@@ -14,6 +14,7 @@
 #include "tf2_shm_core/buffer.hpp"
 #include "tf2_shm_core/ring.hpp"
 #include "async_results.hpp"
+#include "writer_bindings.hpp"
 
 namespace py = pybind11;
 using namespace tf2_shm;
@@ -185,7 +186,8 @@ py::list frame_history(const Buffer & buffer)
 
 PYBIND11_MODULE(_native, module)
 {
-  module.doc() = "Read-only native shared memory TF client";
+  module.doc() = "Native shared memory TF readers and writers";
+  bind_writer(module);
   py::enum_<Status>(module, "Status")
   .value("OK", Status::ok)
   .value("UNKNOWN_FRAME", Status::unknown_frame)

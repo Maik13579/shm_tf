@@ -1,0 +1,85 @@
+# Copyright 2026 Maik Knof
+# SPDX-License-Identifier: Apache-2.0
+# Maintainer: Maik Knof
+
+"""Test the installed Python writer and reader in independent processes."""
+
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from select import select
+import subprocess
+import sys
+import time
+import unittest
+
+from tf2_shm import Buffer, GraphWriter, InsertStatus
+
+IDENTITY = (0, 0, 0, 1)
+
+
+def publish(namespace):
+    assert 'rclpy' not in sys.modules
+    with GraphWriter(domain_id=0, shm_namespace=namespace) as writer:
+        assert writer.insert('map', 'sensor', 10, (1, 0, 0), IDENTITY).status == InsertStatus.ACCEPTED
+        print('ready', flush=True)
+        assert sys.stdin.readline().strip() == 'advance'
+        assert writer.insert('map', 'sensor', 20, (2, 0, 0), IDENTITY).status == InsertStatus.ACCEPTED
+        assert sys.stdin.readline().strip() == 'stop'
+
+
+class StandaloneTest(unittest.TestCase):
+    def test_waits_for_an_independent_python_writer(self):
+        namespace = f'python_writer_{time.monotonic_ns()}'
+        command = [sys.executable, str(Path(__file__).resolve()), '--writer', namespace]
+        with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                              text=True) as writer, Buffer(domain_id=0, shm_namespace=namespace) as reader:
+            try:
+                self.assertTrue(select([writer.stdout], [], [], 5)[0])
+                self.assertEqual(writer.stdout.readline().strip(), 'ready')
+                self.assertTrue(reader.can_transform('map', 'sensor', 10))
+                with ThreadPoolExecutor(max_workers=1) as pool:
+                    waiting = pool.submit(reader.can_transform, 'map', 'sensor', 20, 2.0)
+                    self.assertFalse(waiting.done())
+                    writer.stdin.write('advance\n')
+                    writer.stdin.flush()
+                    self.assertTrue(waiting.result(timeout=3))
+                self.assertEqual(reader.frame_info('sensor').newest_ns, 20)
+                self.assertEqual(writer.communicate('stop\n', timeout=2)[0], '')
+                self.assertEqual(writer.returncode, 0)
+            finally:
+                if writer.poll() is None:
+                    writer.kill()
+                    writer.wait(timeout=2)
+
+    def test_preserves_native_insertion_and_close_semantics(self):
+        namespace = f'python_writer_reset_{time.monotonic_ns()}'
+        with GraphWriter(domain_id=0, shm_namespace=namespace, capacities={'lidar': 8},
+                         preallocate_configured=True) as writer:
+            with self.assertRaises(RuntimeError):
+                GraphWriter(domain_id=0, shm_namespace=namespace)
+            writer.heartbeat()
+            first = writer.insert('map', 'lidar', 10, (1, 0, 0), IDENTITY)
+            self.assertEqual(first.status, InsertStatus.ACCEPTED)
+            self.assertTrue(first.topology_changed)
+            older = writer.insert('map', 'lidar', 9, (1, 0, 0), IDENTITY)
+            self.assertEqual(older.status, InsertStatus.OLDER)
+            self.assertEqual(older.previous_timestamp_ns, 10)
+            mount = writer.insert('map', 'mount', 1, (0, 0, 0), IDENTITY, is_static=True)
+            self.assertEqual(mount.status, InsertStatus.ACCEPTED)
+            with Buffer(domain_id=0, shm_namespace=namespace) as reader:
+                self.assertTrue(reader.can_transform('map', 'lidar', 10))
+                writer.reset()
+                self.assertFalse(reader.can_transform('map', 'lidar', 10))
+                self.assertTrue(reader.can_transform('map', 'mount', 10))
+        writer.close()
+        with self.assertRaisesRegex(RuntimeError, 'closed'):
+            writer.heartbeat()
+        with GraphWriter(domain_id=0, shm_namespace=namespace):
+            pass
+
+
+if __name__ == '__main__':
+    if len(sys.argv) == 3 and sys.argv[1] == '--writer':
+        publish(sys.argv[2])
+    else:
+        unittest.main()

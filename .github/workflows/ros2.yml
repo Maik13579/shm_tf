@@ -103,7 +103,7 @@ jobs:
         run: |
           source "/opt/ros/$ROS_DISTRO/setup.bash"
           source install/setup.bash
-          python3 src/tf2_shm/tf2_shm_py/test/ros_smoke.py
+          python3 src/tf2_shm/tf2_shm_ros_py/test/ros_smoke.py
 
       - name: Smoke-test the TF2 action benchmark
         working-directory: /root/ros2_ws

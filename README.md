@@ -4,6 +4,9 @@
 
 [Getting started](docs/getting-started.md) · [Architecture](docs/architecture.md) · [CLI reference](tf2_shm_cli/README.md)
 
+**Working without ROS?** Install the native library and try the standalone
+[C++ examples](docs/standalone-cpp.md) or [Python examples](docs/standalone-python.md).
+
 > [!IMPORTANT]
 > Publish dynamic TF in timestamp order **for each child frame**. The listener drops
 > samples older than that child’s latest sample and keeps the first transform it
@@ -53,11 +56,12 @@ With eight threads doing lookups as fast as possible on an Intel Core i5-12500H,
 | -------------------------------------------------- | ------------------------------------------------------------------------ |
 | [tf2_shm_core](tf2_shm_core/README.md)             | Native C++ reader, writer, and transform math.                           |
 | [tf2_shm_ros](tf2_shm_ros/README.md)               | ROS 2 listener, diagnostics, and TF2 C++ compatibility.                  |
-| [tf2_shm_py](tf2_shm_py/README.md)                 | Python lookups, NumPy outputs, and an optional ROS message wrapper.      |
+| [tf2_shm_py](tf2_shm_py/README.md)                 | Native Python reader and writer, with NumPy outputs for lookups.         |
+| [tf2_shm_ros_py](tf2_shm_ros_py/README.md)         | ROS 2 message, time, and async compatibility for Python.                 |
 | [tf2_shm_cli](tf2_shm_cli/README.md)               | `ros2 tf2_shm` commands for inspecting frames and looking up transforms. |
-| [tf2_shm_rviz](tf2_shm_rviz/README.md)            | Shared-memory frame transformer for RViz.                              |
-| [tf2_shm_rqt](tf2_shm_rqt/README.md)              | rqt viewer for the shared-memory TF tree and frame histories.          |
-| [tf2_shm_preload](tf2_shm_preload/README.md)       | Experimental runtime adapters for existing C++ and Python TF2 clients.  |
+| [tf2_shm_rviz](tf2_shm_rviz/README.md)             | Shared-memory frame transformer for RViz.                                |
+| [tf2_shm_rqt](tf2_shm_rqt/README.md)               | rqt viewer for the shared-memory TF tree and frame histories.            |
+| [tf2_shm_preload](tf2_shm_preload/README.md)       | Experimental runtime adapters for existing C++ and Python TF2 clients.   |
 | [tf2_shm_benchmarks](tf2_shm_benchmarks/README.md) | Comparisons with standard TF2 and the TF2 action server.                 |
 
 ## Compatibility

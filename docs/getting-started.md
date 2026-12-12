@@ -8,7 +8,7 @@ Place the checkout under `src/` in your ROS 2 workspace. Source your ROS 2 distr
 
 ```bash
 rosdep install --from-paths src -riy
-colcon build --packages-up-to tf2_shm_ros tf2_shm_py --cmake-args -DCMAKE_BUILD_TYPE=Release
+colcon build --packages-up-to tf2_shm_ros tf2_shm_ros_py --cmake-args -DCMAKE_BUILD_TYPE=Release
 source install/setup.bash
 ```
 

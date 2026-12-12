@@ -2,12 +2,12 @@
 <!-- Copyright 2026 Maik Knof
      SPDX-License-Identifier: Apache-2.0
      Maintainer: Maik Knof
-     Declare dependencies for native Python and optional ROS message support. -->
+     Declare dependencies for the native Python bindings. -->
 
 <package format="3">
   <name>tf2_shm_py</name>
   <version>0.1.0</version>
-  <description>Native Python bindings and rclpy shared memory TF client.</description>
+  <description>Native Python bindings for reading and writing shared-memory transforms.</description>
   <maintainer email="knofm@rwu.de">Maik Knof</maintainer>
   <license>Apache-2.0</license>
   <buildtool_depend>ament_cmake</buildtool_depend>
@@ -15,19 +15,7 @@
   <build_depend>pybind11_vendor</build_depend>
   <build_depend>python3-dev</build_depend>
   <depend>tf2_shm_core</depend>
-  <exec_depend>builtin_interfaces</exec_depend>
-  <exec_depend>geometry_msgs</exec_depend>
-  <exec_depend>tf2_ros_py</exec_depend>
-  <exec_depend>rclpy</exec_depend>
-  <exec_depend>tf2_msgs</exec_depend>
   <exec_depend>python3-numpy</exec_depend>
   <test_depend>ament_cmake_pytest</test_depend>
-  <test_depend>ament_index_python</test_depend>
-  <test_depend>composition_interfaces</test_depend>
-  <test_depend>diagnostic_msgs</test_depend>
-  <test_depend>rosgraph_msgs</test_depend>
-  <test_depend>sensor_msgs</test_depend>
-  <test_depend>tf2_sensor_msgs</test_depend>
-  <test_depend>tf2_shm_ros</test_depend>
   <export><build_type>ament_cmake</build_type></export>
 </package>

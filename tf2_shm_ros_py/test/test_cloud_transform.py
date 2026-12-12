@@ -10,6 +10,7 @@ import os
 from select import select
 import struct
 import subprocess
+import sys
 from threading import Event
 import time
 
@@ -51,7 +52,7 @@ def reader(request):
 
     namespace = f'cloud_wait_{os.getpid()}_{time.monotonic_ns()}'
     with subprocess.Popen(
-        [os.environ['TF2_SHM_TEST_WRITER'], namespace],
+        [sys.executable, os.environ['TF2_SHM_TEST_WRITER'], namespace],
         stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
     ) as writer, SharedBuffer(shm_namespace=namespace) as buffer:
         def publish_late_sample():

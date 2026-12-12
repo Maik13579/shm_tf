@@ -2,6 +2,8 @@
 
 Use `tf2_shm::Buffer` to read transforms from shared memory in C++. The library also provides `GraphWriter` for applications that publish transforms directly. Both work without a ROS node or context.
 
+[Standalone C++ installation and examples](../docs/standalone-cpp.md)
+
 ## Read a transform
 
 A lookup takes the **target** frame first and the **source** frame second. The returned pose maps a point from the source into the target. Times are signed nanoseconds. Use zero for the latest time shared by the frames in the path.

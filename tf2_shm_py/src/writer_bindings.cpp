@@ -1,0 +1,113 @@
+// Copyright 2026 Maik Knof
+// SPDX-License-Identifier: Apache-2.0
+// Maintainer: Maik Knof
+
+/// \file
+/// \brief Expose the native writer and serialize its use by Python threads.
+
+#include "writer_bindings.hpp"
+
+#include <array>
+#include <mutex>
+#include <stdexcept>
+#include <utility>
+
+#include <pybind11/stl.h>
+
+#include "tf2_shm_core/graph.hpp"
+
+namespace py = pybind11;
+using namespace pybind11::literals;
+using namespace tf2_shm;
+
+namespace
+{
+class Writer
+{
+public:
+  explicit Writer(WriterOptions options)
+  : writer_(std::make_unique<GraphWriter>(std::move(options))) {}
+
+  Insertion insert(const std::string & parent, const std::string & child, Timestamp stamp,
+    const std::array<double, 3> & position, const std::array<double, 4> & xyzw, bool is_static)
+  {
+    const Pose pose{{xyzw[3], xyzw[0], xyzw[1], xyzw[2]},
+      {position[0], position[1], position[2]}};
+    return use([&](GraphWriter & writer) {
+      return writer.insert(parent, child, stamp, pose, is_static);
+    });
+  }
+
+  void heartbeat() {use([](GraphWriter & writer) {writer.heartbeat();});}
+  void reset() {use([](GraphWriter & writer) {writer.reset();});}
+
+  void close()
+  {
+    py::gil_scoped_release release;
+    std::lock_guard lock(mutex_);
+    writer_.reset();
+  }
+
+private:
+  template<typename Operation>
+  auto use(Operation operation) -> decltype(operation(std::declval<GraphWriter &>()))
+  {
+    // Drop the GIL before taking the writer lock so another Python thread can close it.
+    py::gil_scoped_release release;
+    std::lock_guard lock(mutex_);
+    if (!writer_) {throw std::runtime_error("graph writer is closed");}
+    return operation(*writer_);
+  }
+
+  std::mutex mutex_;
+  std::unique_ptr<GraphWriter> writer_;
+};
+}  // namespace
+
+void bind_writer(py::module_ & module)
+{
+  py::enum_<InsertStatus>(module, "InsertStatus")
+  .value("ACCEPTED", InsertStatus::accepted)
+  .value("OLDER", InsertStatus::older)
+  .value("DUPLICATE", InsertStatus::duplicate)
+  .value("CONFLICT", InsertStatus::conflict)
+  .value("INVALID", InsertStatus::invalid)
+  .value("EXHAUSTED", InsertStatus::exhausted)
+  .value("REGISTRY_FULL", InsertStatus::registry_full)
+  .value("SHM_BUDGET_EXCEEDED", InsertStatus::shm_budget_exceeded);
+
+  py::class_<Insertion>(module, "Insertion", "Result of attempting to publish one transform.")
+  .def_readonly("status", &Insertion::status)
+  .def_readonly("topology_changed", &Insertion::topology_changed)
+  .def_readonly("previous_timestamp_ns", &Insertion::previous);
+
+  py::class_<Writer>(module, "GraphWriter", "Native writer for one shared-memory namespace.")
+  .def(py::init([](std::optional<std::uint64_t> domain, std::string name, std::string prefix,
+    std::uint32_t max_frames, std::uint32_t default_capacity,
+    std::unordered_map<std::string, std::uint32_t> capacities, bool preallocate_configured,
+    std::uint64_t max_shm_bytes, std::uint32_t liveness_lease_ms) {
+      WriterOptions options;
+      options.domain_id = domain;
+      options.shm_namespace = std::move(name);
+      options.shm_prefix = std::move(prefix);
+      options.max_frames = max_frames;
+      options.default_capacity = default_capacity;
+      options.capacities = std::move(capacities);
+      options.preallocate_configured = preallocate_configured;
+      options.max_shm_bytes = max_shm_bytes;
+      options.liveness_lease = std::chrono::milliseconds(liveness_lease_ms);
+      py::gil_scoped_release release;
+      return std::make_unique<Writer>(std::move(options));
+    }), py::kw_only(), "domain_id"_a = py::none(), "shm_namespace"_a = "default",
+    "shm_prefix"_a = "tf2_shm", "max_frames"_a = 4096, "default_capacity"_a = 1024,
+    "capacities"_a = std::unordered_map<std::string, std::uint32_t>{},
+    "preallocate_configured"_a = false, "max_shm_bytes"_a = 0, "liveness_lease_ms"_a = 3000)
+  .def("insert", &Writer::insert, "parent"_a, "child"_a, "timestamp_ns"_a,
+    "translation"_a, "quaternion_xyzw"_a, py::kw_only(), "is_static"_a = false,
+    "Publish a pose mapping points from child to parent.")
+  .def("heartbeat", &Writer::heartbeat, "Refresh the listener lease.")
+  .def("reset", &Writer::reset, "Clear dynamic history and advance the clock epoch.")
+  .def("close", &Writer::close, "Stop the writer, wake readers, and release the namespace.")
+  .def("__enter__", [](Writer & self) -> Writer & {return self;}, py::return_value_policy::reference)
+  .def("__exit__", [](Writer & self, py::object, py::object, py::object) {self.close();});
+}

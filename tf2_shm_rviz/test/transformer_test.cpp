@@ -14,6 +14,9 @@
 
 #include <gtest/gtest.h>
 #include <pluginlib/class_loader.hpp>
+#include <rclcpp/executors/single_threaded_executor.hpp>
+#include <rclcpp/utilities.hpp>
+#include <rviz_common/ros_integration/ros_node_abstraction.hpp>
 #include <rviz_common/transformation/frame_transformer.hpp>
 #include <tf2/exceptions.hpp>
 #include <unistd.h>

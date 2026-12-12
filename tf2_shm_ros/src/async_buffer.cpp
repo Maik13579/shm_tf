@@ -156,8 +156,25 @@ struct Buffer::AsyncState : std::enable_shared_from_this<AsyncState>
   Timer::SharedPtr executor_timer;
   std::shared_ptr<tf2_shm::AsyncWaiter> waiter;
   std::size_t workers{};
-  std::size_t callbacks{};
+  std::size_t dispatches{};
   bool closing{};
+
+  // The pending check and dispatch count update share the same lock as stop().
+  // Keep the count until the timer is published or cleaned up, or the callback returns.
+  struct ActiveDispatch
+  {
+    AsyncState & state;
+    const AsyncScope scope{&state};
+
+    ~ActiveDispatch()
+    {
+      {
+        std::lock_guard lock(state.mutex);
+        --state.dispatches;
+      }
+      state.done.notify_all();
+    }
+  };
 
   void deliver(Handle handle)
   {
@@ -169,9 +186,9 @@ struct Buffer::AsyncState : std::enable_shared_from_this<AsyncState>
       request = std::move(found->second);
       pending.erase(found);
       if (!request->callback) {return;}
-      ++callbacks;
+      ++dispatches;
     }
-    const AsyncScope scope(this);
+    const ActiveDispatch dispatch{*this};
     try {
       request->callback(request->future);
     } catch (const std::exception & error) {
@@ -179,11 +196,6 @@ struct Buffer::AsyncState : std::enable_shared_from_this<AsyncState>
     } catch (...) {
       RCLCPP_ERROR(rclcpp::get_logger("tf2_shm_ros"), "TF callback threw an unknown exception");
     }
-    {
-      std::lock_guard lock(mutex);
-      --callbacks;
-    }
-    done.notify_all();
   }
 
   void schedule(Handle handle)
@@ -195,11 +207,13 @@ struct Buffer::AsyncState : std::enable_shared_from_this<AsyncState>
       if (found == pending.end()) {return;}
       // Futures without a callback need no executor dispatch.
       timer = found->second->callback ? found->second->executor : nullptr;
+      if (timer) {++dispatches;}
     }
     if (!timer) {
       deliver(handle);
       return;
     }
+    const ActiveDispatch dispatch{*this};
     const auto weak_state = weak_from_this();
     const std::weak_ptr<Timer> weak_timer = timer;
     tf2_ros::TimerHandle timer_handle;
@@ -316,7 +330,7 @@ struct Buffer::AsyncState : std::enable_shared_from_this<AsyncState>
     }
     if (!AsyncScope::contains(this)) {
       std::unique_lock lock(mutex);
-      done.wait(lock, [&] {return workers == 0 && callbacks == 0;});
+      done.wait(lock, [&] {return workers == 0 && dispatches == 0;});
     }
   }
 };

@@ -65,12 +65,14 @@ struct DeferredTimer : tf2_ros::CreateTimerInterface
 {
   static constexpr tf2_ros::TimerHandle id = 1;
   std::promise<tf2_ros::TimerCallbackType> scheduled;
+  std::shared_future<void> finish_creation;
   std::atomic<bool> removed{false};
 
   tf2_ros::TimerHandle createTimer(
     rclcpp::Clock::SharedPtr, const tf2::Duration &, tf2_ros::TimerCallbackType callback) override
   {
     scheduled.set_value(std::move(callback));
+    if (finish_creation.valid()) {finish_creation.wait();}
     return id;
   }
 
@@ -221,13 +223,27 @@ TEST(AsyncBuffer, DeferredFuturesWithManyDistinctRingNotifications)
 
 TEST_F(AsyncTeardown, DropsQueuedCallbackOnDestruction)
 {
+  std::promise<void> finish_creation, destroying;
+  timer->finish_creation = finish_creation.get_future().share();
+  auto destruction_started = destroying.get_future();
   std::atomic<bool> delivered{false};
   const auto pending = buffer->waitForTransform("map", "sensor", stamp(20), 5s,
       [&](const auto &) {delivered.store(true);});
   insert(writer, 20, 2);
-  ASSERT_EQ(scheduled.wait_for(2s), std::future_status::ready);
+  const auto scheduled_status = scheduled.wait_for(2s);
+  if (scheduled_status != std::future_status::ready) {finish_creation.set_value();}
+  ASSERT_EQ(scheduled_status, std::future_status::ready);
   auto dispatch = scheduled.get();
-  buffer.reset();
+  // Destroy the buffer after the timer callback is queued but before its handle is published.
+  auto destructor = std::async(std::launch::async, [&, owner = std::move(buffer)]() mutable {
+      destroying.set_value();
+      owner.reset();
+    });
+  EXPECT_EQ(destruction_started.wait_for(2s), std::future_status::ready);
+  EXPECT_EQ(destructor.wait_for(50ms), std::future_status::timeout);
+  finish_creation.set_value();
+  ASSERT_EQ(destructor.wait_for(2s), std::future_status::ready);
+  destructor.get();
   EXPECT_TRUE(timer->removed.load());
   dispatch(DeferredTimer::id);
   EXPECT_FALSE(delivered.load());

@@ -44,6 +44,8 @@ if(BUILD_TESTING)
   find_package(ament_cmake_gtest REQUIRED)
   ament_add_gtest(compatibility_test test/compatibility_test.cpp)
   target_link_libraries(compatibility_test tf2_shm_ros tf2::tf2)
+  ament_add_gtest(timed_lookup_test test/timed_lookup_test.cpp)
+  target_link_libraries(timed_lookup_test tf2_shm_ros tf2::tf2)
   ament_add_gtest(listener_config_test test/listener_config_test.cpp)
   target_link_libraries(listener_config_test tf2_shm_ros)
   target_compile_definitions(listener_config_test PRIVATE

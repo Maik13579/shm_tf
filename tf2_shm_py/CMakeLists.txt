@@ -26,5 +26,7 @@ if(BUILD_TESTING)
   target_link_libraries(tf2_shm_test_writer PRIVATE tf2_shm_core::tf2_shm_core)
   ament_add_pytest_test(python_buffer test/test_buffer.py TIMEOUT 40
     ENV "TF2_SHM_TEST_WRITER=$<TARGET_FILE:tf2_shm_test_writer>")
+  ament_add_pytest_test(python_cloud_transform test/test_cloud_transform.py TIMEOUT 30
+    ENV "TF2_SHM_TEST_WRITER=$<TARGET_FILE:tf2_shm_test_writer>")
 endif()
 ament_package()

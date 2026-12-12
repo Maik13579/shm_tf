@@ -62,6 +62,9 @@ shutdown or buffer closure raises `TransformError`. To cancel a single wait
 from another thread, pass `cancellation=Cancellation()` and call `cancel()`
 on that same token.
 
+Ctrl+C interrupts synchronous waits in the Python main thread. Blocking waits
+check for pending Python signals between sleep intervals of up to 200 ms.
+
 ## Transform a scan at one reference time
 
 Use the timestamps recorded by the sensor. This example transforms each point from the moving lidar frame at its own timestamp into the lidar’s coordinates at the end of the scan, through the fixed frame `map`.

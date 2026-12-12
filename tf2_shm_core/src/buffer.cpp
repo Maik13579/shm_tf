@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <cerrno>
+#include <chrono>
 #include <system_error>
 #include <limits>
 #include <stdexcept>
@@ -24,6 +25,7 @@ namespace
 using detail::Attempt;
 using detail::Snapshot;
 constexpr auto acquire = std::memory_order_acquire;
+constexpr std::chrono::milliseconds interrupt_check_interval{200};
 
 enum class WaitKind {lookup, graph_change, transform_change};
 
@@ -59,6 +61,25 @@ Deadline deadline_after(Buffer::Timeout timeout)
   return timeout >= Deadline::max() - now ? Deadline::max() : now + timeout;
 }
 
+template<class Sleep>
+WaitStatus wait_with_interrupt_check(Deadline deadline, Buffer::CheckInterrupt check, Sleep sleep)
+{
+  if (!check) {return sleep(deadline);}
+  for (;;) {
+    check();
+    // A runtime can queue an interrupt without waking the thread in the syscall.
+    // Recheck the runtime on the same captured notifications and keep the original deadline.
+    const auto sleep_deadline = std::min(deadline, deadline_after(interrupt_check_interval));
+    const auto waited = sleep(sleep_deadline);
+    if (waited == WaitStatus::interrupted) {check();}
+    if (waited != WaitStatus::timeout) {return waited;}
+    if (sleep_deadline == deadline) {
+      check();
+      return waited;
+    }
+  }
+}
+
 bool same_transform(const Result & lhs, const Result & rhs)
 {
   const auto & a = lhs.pose.rotation.coeffs();
@@ -82,37 +103,47 @@ struct Buffer::Impl
   template<WaitKind kind>
   [[gnu::noinline]] WaitStatus wait_for_update(bool discovered, const Notification * watches,
     std::size_t count, Deadline deadline, const Cancellation * cancellation,
-    [[maybe_unused]] Status reason) const
+    CheckInterrupt check, [[maybe_unused]] Status reason) const
   {
     const int cancel_fd = cancellation ? cancellation->descriptor() : -1;
-    if constexpr (kind == WaitKind::lookup) {
-      TF2_SHM_TRACE(lookup_wait_begin, static_cast<int>(reason), count);
-    }
-    auto waited = discovered ? (options.use_futex_waitv ?
-      wait_many(watches, count, deadline) : WaitStatus::unsupported) :
-      detail::wait_for_discovery(cache->discovery_name, deadline, shutdown.descriptor(), cancel_fd);
-    if (waited == WaitStatus::unsupported) {
-      waited = wait_single(watches[count - 1], deadline, shutdown.descriptor(), cancel_fd);
-    }
-    if constexpr (kind == WaitKind::lookup) {TF2_SHM_TRACE(lookup_wait_end, static_cast<int>(waited));}
-    return waited;
+    return wait_with_interrupt_check(deadline, check, [&](Deadline sleep_deadline) {
+        if constexpr (kind == WaitKind::lookup) {
+          TF2_SHM_TRACE(lookup_wait_begin, static_cast<int>(reason), count);
+        }
+        auto waited = discovered ? (options.use_futex_waitv ?
+          wait_many(watches, count, sleep_deadline) : WaitStatus::unsupported) :
+          detail::wait_for_discovery(cache->discovery_name, sleep_deadline, shutdown.descriptor(),
+            cancel_fd);
+        if (waited == WaitStatus::unsupported) {
+          waited = wait_single(watches[count - 1], sleep_deadline, shutdown.descriptor(), cancel_fd);
+        }
+        if constexpr (kind == WaitKind::lookup) {
+          TF2_SHM_TRACE(lookup_wait_end, static_cast<int>(waited));
+        }
+        return waited;
+      });
   }
 
   WaitStatus wait_for_transform_update(std::vector<Notification> & ring_watches,
     const Notification * watches, std::size_t count, Deadline deadline,
-    const Cancellation * cancellation) const
+    const Cancellation * cancellation, CheckInterrupt check) const
   {
     // Keep shared counters first. The fallback handles local cancellation using poll.
     const std::size_t local_count = cancellation ? 2 : 1;
     ring_watches.insert(ring_watches.end(), watches + local_count, watches + count);
     const auto shared_count = ring_watches.size();
-    if (options.use_futex_waitv && shared_count + local_count <= 128) {
+    const bool use_waitv = options.use_futex_waitv && shared_count + local_count <= 128;
+    if (use_waitv) {
       ring_watches.insert(ring_watches.end(), watches, watches + local_count);
-      const auto waited = wait_many(ring_watches.data(), ring_watches.size(), deadline);
-      if (waited != WaitStatus::unsupported) {return waited;}
     }
-    return wait_many_fallback(ring_watches.data(), shared_count, deadline, shutdown.descriptor(),
-      cancellation ? cancellation->descriptor() : -1);
+    return wait_with_interrupt_check(deadline, check, [&](Deadline sleep_deadline) {
+        if (use_waitv) {
+          const auto waited = wait_many(ring_watches.data(), ring_watches.size(), sleep_deadline);
+          if (waited != WaitStatus::unsupported) {return waited;}
+        }
+        return wait_many_fallback(ring_watches.data(), shared_count, sleep_deadline,
+          shutdown.descriptor(), cancellation ? cancellation->descriptor() : -1);
+      });
   }
 
   template<WaitKind kind = WaitKind::lookup, class Operation>
@@ -211,17 +242,15 @@ struct Buffer::Impl
         observation->needs_discovery = !header;
       }
       if (!blocking || !detail::retryable(result.status)) {return result;}
-      if (check) {check();}
       WaitStatus waited;
       if constexpr (transform_watch) {
         waited = header ? wait_for_transform_update(transform_watches, watches.data(), count,
-            deadline, cancellation) : wait_for_update<kind>(false, watches.data(), count,
-            deadline, cancellation, result.status);
+            deadline, cancellation, check) : wait_for_update<kind>(false, watches.data(), count,
+            deadline, cancellation, check, result.status);
       } else {
         waited = wait_for_update<kind>(header != nullptr, watches.data(), count, deadline,
-            cancellation, result.status);
+            cancellation, check, result.status);
       }
-      if (waited == WaitStatus::interrupted && check) {check();}
       if (waited == WaitStatus::error) {return {Status::wait_error};}
       if (waited == WaitStatus::timeout) {
         const auto final = run<kind>(operation, Timeout::zero(), cancellation, nullptr, nullptr,

@@ -123,7 +123,7 @@ public:
   FrameHandle getParent(FrameHandle child, Timestamp stamp = 0) const;
 
   using Timeout = std::chrono::nanoseconds;
-  /// Optional caller callback before sleeping and after EINTR. It may throw.
+  /// Optional caller callback checked before and during blocking waits. It may throw.
   using CheckInterrupt = void (*)();
 
   /// Registry version scoped to one shared-memory namespace.

@@ -147,7 +147,9 @@ def test_wait_for_graph_change_from_an_independent_writer():
                 assert writer.stdout.readline().strip() == 'ready'
                 version = buffer.wait_for_graph_change(timeout=1)
                 assert version is not None
-                assert buffer.wait_for_graph_change(version, timeout=0.01) is None
+                start = time.monotonic()
+                assert buffer.wait_for_graph_change(version, timeout=0.45) is None
+                assert time.monotonic() - start >= 0.4
 
                 with ThreadPoolExecutor(max_workers=1) as pool:
                     changed = pool.submit(buffer.wait_for_graph_change, version, 1)
@@ -172,20 +174,32 @@ def test_wait_for_graph_change_from_an_independent_writer():
 
 @pytest.mark.parametrize('listener_running', [False, True])
 @pytest.mark.parametrize('operation', ['lookup', 'graph', 'watch'])
-def test_ctrl_c_interrupts_synchronous_wait(listener_running, operation):
+@pytest.mark.parametrize('delivery', ['process', 'worker'])
+def test_ctrl_c_interrupts_synchronous_wait(listener_running, operation, delivery):
     namespace = f'python_sigint_{os.getpid()}_{time.monotonic_ns()}'
     writer = None
     if listener_running:
         writer = subprocess.Popen([os.environ['TF2_SHM_TEST_WRITER'], namespace],
                                   stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
     code = """
+import signal
 import sys
+import threading
 from tf2_shm import Buffer
+
+def signal_worker():
+    if sys.stdin.readline():
+        # Set CPython's pending SIGINT without interrupting the main thread's syscall.
+        signal.pthread_kill(threading.get_ident(), signal.SIGINT)
+
+if sys.argv[3] == 'worker':
+    threading.Thread(target=signal_worker, daemon=True).start()
+
 with Buffer(shm_namespace=sys.argv[1]) as buffer:
     version = buffer.wait_for_graph_change() if sys.argv[2] == 'graph' else None
     poses = buffer.watch_pose('fixed', 'missing') if sys.argv[2] == 'watch' else None
-    print('waiting', flush=True)
     try:
+        print('waiting', flush=True)
         if sys.argv[2] == 'graph':
             buffer.wait_for_graph_change(version, timeout=5.0)
         elif poses is not None:
@@ -199,12 +213,18 @@ with Buffer(shm_namespace=sys.argv[1]) as buffer:
     try:
         if writer is not None:
             assert writer.stdout.readline().strip() == 'ready'
-        with subprocess.Popen([sys.executable, '-c', code, namespace, operation],
-                              stdout=subprocess.PIPE, text=True) as process:
+        with subprocess.Popen(
+            [sys.executable, '-c', code, namespace, operation, delivery],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
+        ) as process:
             try:
                 assert process.stdout.readline().strip() == 'waiting'
                 time.sleep(0.1)
-                process.send_signal(signal.SIGINT)
+                if delivery == 'worker':
+                    process.stdin.write('interrupt\n')
+                    process.stdin.flush()
+                else:
+                    process.send_signal(signal.SIGINT)
                 assert process.wait(timeout=2) == 0
             finally:
                 if process.poll() is None:

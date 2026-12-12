@@ -51,4 +51,4 @@ After waking, the reader checks the request again with the same deadline. A two-
 
 Each result uses one listener instance and one clock epoch. Samples from different rings can have been committed at different moments.
 
-[Why these design choices were made](decisions.md) · [Memory layout, atomic ordering, and futex fallback](shared-memory-protocol.md)
+[Why these design choices were made](decisions.md) · [Memory layout, atomic ordering, and futex fallback](shared-memory-protocol.md) · [Tracing TF publication and waits](tracing.md)

@@ -39,7 +39,7 @@ else()
 endif()
 target_link_libraries(tf2_shm_contention PRIVATE rclcpp::rclcpp tf2_ros::tf2_ros)
 install(PROGRAMS scripts/run_system.py scripts/python_bench.py scripts/python_async.py
-  scripts/cloud_bench.py scripts/plot.py
+  scripts/cloud_bench.py scripts/plot.py scripts/trace_summary.py
   DESTINATION lib/${PROJECT_NAME})
 install(DIRECTORY config launch DESTINATION share/${PROJECT_NAME})
 ament_package()

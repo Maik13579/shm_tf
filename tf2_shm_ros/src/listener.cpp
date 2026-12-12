@@ -18,6 +18,7 @@
 #include <tf2_ros/qos.hpp>
 
 #include "tf2_shm_core/graph.hpp"
+#include "tf2_shm_core/detail/trace.hpp"
 
 namespace tf2_shm_ros
 {
@@ -170,6 +171,7 @@ struct Listener::State
       const auto & q = transform.transform.rotation;
       const auto stamp = static_cast<std::int64_t>(timestamp.sec) * 1000000000 +
         timestamp.nanosec;
+      TF2_SHM_TRACE(tf_received, stamp, parent.c_str(), child.c_str(), is_static);
       if (stamp > future_limit) {
         ++future_rejected;
         RCLCPP_WARN_THROTTLE(logger, warning_clock, throttle_ms,

@@ -23,6 +23,7 @@
 #include <tf2_ros/create_timer_ros.hpp>
 
 #include "tf2_shm_core/async_waiter.hpp"
+#include "tf2_shm_core/detail/trace.hpp"
 
 namespace tf2_shm_ros
 {
@@ -189,6 +190,7 @@ struct Buffer::AsyncState : std::enable_shared_from_this<AsyncState>
       ++dispatches;
     }
     const ActiveDispatch dispatch{*this};
+    TF2_SHM_TRACE(async_callback_begin, handle);
     try {
       request->callback(request->future);
     } catch (const std::exception & error) {
@@ -196,6 +198,7 @@ struct Buffer::AsyncState : std::enable_shared_from_this<AsyncState>
     } catch (...) {
       RCLCPP_ERROR(rclcpp::get_logger("tf2_shm_ros"), "TF callback threw an unknown exception");
     }
+    TF2_SHM_TRACE(async_callback_end, handle);
   }
 
   void schedule(Handle handle)
@@ -208,6 +211,7 @@ struct Buffer::AsyncState : std::enable_shared_from_this<AsyncState>
       // Futures without a callback need no executor dispatch.
       timer = found->second->callback ? found->second->executor : nullptr;
       if (timer) {++dispatches;}
+      TF2_SHM_TRACE(async_ready, handle);
     }
     if (!timer) {
       deliver(handle);
@@ -253,6 +257,7 @@ struct Buffer::AsyncState : std::enable_shared_from_this<AsyncState>
       pending.erase(found);
       if (waiter) {waiter->erase(handle);}
     }
+    TF2_SHM_TRACE(async_cancelled, handle);
     request->cancel();
     if (request->timer_handle) {remove_timer(request->timer, *request->timer_handle);}
   }
@@ -319,6 +324,7 @@ struct Buffer::AsyncState : std::enable_shared_from_this<AsyncState>
     }
     for (const auto & [handle, request] : cancelled) {
       (void)handle;
+      TF2_SHM_TRACE(async_cancelled, handle);
       request->cancel();
     }
     // Close native waits after settling pending futures. Closing also lets a
@@ -449,6 +455,7 @@ Future Buffer::waitForTransform(const std::string & target, const std::string & 
     }
     request->executor = state->executor_timer;
     state->pending.emplace(handle, request);
+    TF2_SHM_TRACE(async_request, handle, stamp, target.c_str(), source.c_str());
     try {
       // A direct application callback may block or wait on another future. Keep it
       // on its own thread so it cannot stall lookups for the shared backend.

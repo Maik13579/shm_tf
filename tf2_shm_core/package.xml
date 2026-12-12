@@ -11,7 +11,11 @@
   <maintainer email="knofm@rwu.de">Maik Knof</maintainer>
   <license>Apache-2.0</license>
   <buildtool_depend>ament_cmake</buildtool_depend>
+  <buildtool_depend condition="$TF2_SHM_ENABLE_TRACING == 1">pkg-config</buildtool_depend>
   <depend>eigen</depend>
+  <build_depend condition="$TF2_SHM_ENABLE_TRACING == 1">liblttng-ust-dev</build_depend>
+  <build_export_depend condition="$TF2_SHM_ENABLE_TRACING == 1">liblttng-ust-dev</build_export_depend>
+  <exec_depend condition="$TF2_SHM_ENABLE_TRACING == 1">liblttng-ust</exec_depend>
   <test_depend>ament_cmake_gtest</test_depend>
   <export><build_type>ament_cmake</build_type></export>
 </package>

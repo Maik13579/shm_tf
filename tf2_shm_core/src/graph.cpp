@@ -6,6 +6,7 @@
 /// \brief Assign frame IDs and publish topology changes with transform insertions.
 
 #include "tf2_shm_core/graph.hpp"
+#include "tf2_shm_core/detail/trace.hpp"
 
 #include "registry_internal.hpp"
 
@@ -236,6 +237,8 @@ Insertion GraphWriter::insert(const std::string & parent, const std::string & ch
     registry_->publish(frame.info);
     commit_graph_change();
   }
+  TF2_SHM_TRACE(sample_published, timestamp, child.c_str(), registry_->instance_name().c_str(),
+    id, changed);
   return {status, changed, previous};
 }
 

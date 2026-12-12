@@ -8,6 +8,7 @@
 #include "buffer_internal.hpp"
 #include "registry_internal.hpp"
 #include "tf2_shm_core/async_waiter.hpp"
+#include "tf2_shm_core/detail/trace.hpp"
 
 #include <algorithm>
 #include <cerrno>
@@ -65,6 +66,23 @@ struct Buffer::Impl
   const std::shared_ptr<detail::GraphCache> cache;
   const ClientOptions & options;
   Cancellation shutdown;
+
+  // Keep the OS wait and its instrumentation out of the fast lookup instantiations.
+  [[gnu::noinline]] WaitStatus wait_for_update(bool discovered, const Notification * watches,
+    std::size_t count, Deadline deadline, const Cancellation * cancellation,
+    [[maybe_unused]] Status reason) const
+  {
+    const int cancel_fd = cancellation ? cancellation->descriptor() : -1;
+    TF2_SHM_TRACE(lookup_wait_begin, static_cast<int>(reason), count);
+    auto waited = discovered ? (options.use_futex_waitv ?
+      wait_many(watches, count, deadline) : WaitStatus::unsupported) :
+      detail::wait_for_discovery(cache->discovery_name, deadline, shutdown.descriptor(), cancel_fd);
+    if (waited == WaitStatus::unsupported) {
+      waited = wait_single(watches[count - 1], deadline, shutdown.descriptor(), cancel_fd);
+    }
+    TF2_SHM_TRACE(lookup_wait_end, static_cast<int>(waited));
+    return waited;
+  }
 
   template<class Operation>
   Result run(Operation operation, Timeout timeout, const Cancellation * cancellation = nullptr,
@@ -150,13 +168,8 @@ struct Buffer::Impl
       }
       if (!blocking || !detail::retryable(result.status)) {return result;}
       if (check) {check();}
-      const int cancel_fd = cancellation ? cancellation->descriptor() : -1;
-      auto waited = header ? (options.use_futex_waitv ?
-        wait_many(watches.data(), count, deadline) : WaitStatus::unsupported) :
-        detail::wait_for_discovery(cache->discovery_name, deadline, shutdown.descriptor(), cancel_fd);
-      if (waited == WaitStatus::unsupported) {
-        waited = wait_single(watches[count - 1], deadline, shutdown.descriptor(), cancel_fd);
-      }
+      const auto waited = wait_for_update(header != nullptr, watches.data(), count, deadline,
+          cancellation, result.status);
       if (waited == WaitStatus::interrupted && check) {check();}
       if (waited == WaitStatus::error) {return {Status::wait_error};}
       if (waited == WaitStatus::timeout) {

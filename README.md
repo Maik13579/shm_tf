@@ -33,7 +33,7 @@ programs can also write and read transforms without ROS.
 | [tf2_shm_py](tf2_shm_py/README.md)                 | Native Python reader and writer, with NumPy outputs for lookups.         |
 | [tf2_shm_ros_py](tf2_shm_ros_py/README.md)         | ROS 2 message, time, and async compatibility for Python.                 |
 | [tf2_shm_cli](tf2_shm_cli/README.md)               | `ros2 tf2_shm` commands for inspecting frames and looking up transforms. |
-| [tf2_shm_rviz](tf2_shm_rviz/README.md)             | Shared-memory frame transformer for RViz.                                |
+| [tf2_shm_rviz](tf2_shm_rviz/README.md)             | Shared-memory frame transformer and compatible displays for RViz.         |
 | [tf2_shm_rqt](tf2_shm_rqt/README.md)               | rqt viewer for the shared-memory TF tree and frame histories.            |
 | [tf2_shm_preload](tf2_shm_preload/README.md)       | Experimental runtime adapters for C++ and Python TF2 readers and C++ broadcasters. |
 | [tf2_shm_benchmarks](tf2_shm_benchmarks/README.md) | Comparisons with standard TF2 and the TF2 action server.                 |

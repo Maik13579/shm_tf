@@ -39,9 +39,43 @@ The transformer supports frame discovery, single-time and advanced temporal
 lookups, pose transforms, and asynchronous waits for stamped messages. Displays
 using RViz’s generic transformer interface can use those operations.
 
-The built-in **TF**, **RobotModel**, and **LaserScan** displays in stock RViz
-currently require RViz’s standard TF transformer. They need upstream changes
-to work with the shared-memory transformer.
+Stock RViz's **TF**, **RobotModel**, and **LaserScan** displays check for the
+concrete standard TF transformer. TF also reads parents and timestamps through
+its concrete buffer, and LaserScan uses that buffer for motion compensation.
+This package ships adapted versions that run with either **TF** or
+**Shared Memory TF** while keeping the stock controls, icons, and rendering.
+
+| Display in the `tf2_shm_rviz` group | Class ID for `.rviz` files |
+| --- | --- |
+| **TF (tf2_shm)** | `tf2_shm_rviz/TF (tf2_shm)` |
+| **RobotModel (tf2_shm)** | `tf2_shm_rviz/RobotModel (tf2_shm)` |
+| **LaserScan (tf2_shm)** | `tf2_shm_rviz/LaserScan (tf2_shm)` |
+
+When adding a scan display through **Add → By topic**, expand the scan topic
+and select **LaserScan (tf2_shm)**. RViz lists both the stock and adapted displays
+for the same message type.
+
+The [starter configuration for all three displays](config/default_displays.rviz)
+selects **Shared Memory TF** at startup. Existing configurations can use the
+class IDs above and keep the rest of each display's properties. To use these
+displays with the standard buffer, select `rviz_default_plugins/TF` under
+`Visualization Manager → Transformation → Current → Class` before starting RViz.
+
+The stock display source and icons come from
+[`ros2/rviz`, tag `14.1.24`](https://github.com/ros2/rviz/tree/14.1.24/rviz_default_plugins).
+The adaptations are in [`src/displays`](src/displays). Source files retain their
+original notices, and the package installs the [RViz licenses](licenses).
+The stock rendering libraries still draw the robot, frames, and point cloud.
+
+The Humble, Jazzy, Lyrical, and Rolling default-plugin source inventories were
+checked for references to the concrete TF transformer, buffer, or connector.
+These three displays were the only consumers outside RViz's own TF transformer
+implementation. Use the other displays, tools, and view controllers from stock RViz.
+
+RViz's standard `TransformationManager` still owns the active transformer.
+Displays that call `FrameManagerIface` or use `FrameTransformer` for lookups and
+message filters can work with either backend. Plugins that call the concrete
+`TFWrapper` or `tf2::BufferCore` need an adapter for Shared Memory TF.
 
 ## Known issues
 

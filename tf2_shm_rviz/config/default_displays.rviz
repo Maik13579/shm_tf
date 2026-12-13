@@ -1,0 +1,39 @@
+# Copyright 2026 Maik Knof
+# SPDX-License-Identifier: Apache-2.0
+# Maintainer: Maik Knof
+
+Panels:
+  - Class: rviz_common/Displays
+    Name: Displays
+  - Class: rviz_common/Transformation
+    Name: Transformation
+Visualization Manager:
+  Class: ""
+  Displays:
+    - Class: tf2_shm_rviz/TF (tf2_shm)
+      Enabled: true
+      Name: TF
+    - Class: tf2_shm_rviz/RobotModel (tf2_shm)
+      Description Source: Topic
+      Description Topic:
+        Depth: 1
+        Durability Policy: Transient Local
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+        Value: /robot_description
+      Enabled: true
+      Name: RobotModel
+    - Class: tf2_shm_rviz/LaserScan (tf2_shm)
+      Enabled: true
+      Name: LaserScan
+      Topic:
+        Depth: 5
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Reliability Policy: Best Effort
+        Value: /scan
+  Global Options:
+    Fixed Frame: map
+  Transformation:
+    Current:
+      Class: tf2_shm_rviz/Shared Memory TF

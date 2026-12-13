@@ -303,8 +303,11 @@ RegistryMapping::RegistryMapping(const std::string & base, std::uint64_t instanc
     static_cast<const std::byte *>(mapping.data()) + sizeof(RegistryHeader))),
   page_size(system_page_size())
 {
-  if (header->magic.load(acquire) != registry_magic || header->abi != registry_abi_version ||
-    header->instance != instance || !header->max_frames || header->max_frames > max_registry_frames ||
+  if (header->magic.load(acquire) != registry_magic) {
+    throw std::runtime_error("invalid frame registry");
+  }
+  if (header->abi != registry_abi_version) {throw RegistryAbiError(header->abi);}
+  if (header->instance != instance || !header->max_frames || header->max_frames > max_registry_frames ||
     registry_file_size(base + "_registry") != registry_size(header->max_frames))
   {
     throw std::runtime_error("invalid frame registry");

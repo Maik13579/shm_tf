@@ -75,6 +75,33 @@ TEST(Registry, OwnershipCapacityAndReadOnlyMappings)
     buffer.getFrameId("leaf"), 11).status, Status::stale_handle);
 }
 
+TEST(Registry, ReportsIncompatibleAbiWithoutChangingLookupStatus)
+{
+  Namespace ns;
+  GraphWriter writer(ns.writer);
+  auto mapping = SharedMemory::open_writer("/" + writer.graph().instance_id + "_registry",
+    registry_size(ns.writer.max_frames));
+  auto & registry = *static_cast<RegistryHeader *>(mapping.writable());
+  constexpr auto old_abi = registry_abi_version - 1;
+  registry.abi = old_abi;
+
+  Buffer reader(ns.reader);
+  Buffer::BufferInfo info;
+  std::optional<std::uint32_t> incompatible_abi;
+  EXPECT_EQ(reader.bufferInfo(info, &incompatible_abi), Status::mapping_error);
+  EXPECT_EQ(incompatible_abi, old_abi);
+  EXPECT_EQ(reader.bufferInfo(info), Status::mapping_error);
+  EXPECT_EQ(reader.lookupTransform("map", "sensor", 0).status, Status::mapping_error);
+
+  registry.magic.store(0);
+  EXPECT_EQ(reader.bufferInfo(info, &incompatible_abi), Status::mapping_error);
+  EXPECT_FALSE(incompatible_abi);
+  registry.abi = registry_abi_version;
+  registry.magic.store(registry_magic);
+  EXPECT_EQ(reader.bufferInfo(info, &incompatible_abi), Status::ok);
+  EXPECT_FALSE(incompatible_abi);
+}
+
 TEST(Registry, BatchPublishesMixedTopologyOnceAndPreservesInputOrder)
 {
   Namespace ns;

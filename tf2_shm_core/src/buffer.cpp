@@ -149,7 +149,7 @@ struct Buffer::Impl
   template<WaitKind kind = WaitKind::lookup, class Operation>
   Result run(Operation operation, Timeout timeout, const Cancellation * cancellation = nullptr,
     CheckInterrupt check = nullptr, LookupObservation * observation = nullptr,
-    bool previously_online = false) const
+    bool previously_online = false, std::optional<std::uint32_t> * incompatible_abi = nullptr) const
   {
     const bool blocking = timeout > Timeout::zero();
     const bool watching = blocking || observation;
@@ -222,7 +222,12 @@ struct Buffer::Impl
             }
           }
         }
-      } catch (const std::runtime_error &) {
+      } catch (const std::runtime_error & error) {
+        if (incompatible_abi) {
+          if (const auto * abi_error = dynamic_cast<const detail::RegistryAbiError *>(&error)) {
+            *incompatible_abi = abi_error->found;
+          }
+        }
         return {Status::mapping_error};
       }
 
@@ -395,9 +400,15 @@ void Buffer::clearCache()
 }
 Status Buffer::bufferInfo(BufferInfo & output) const
 {
+  return bufferInfo(output, nullptr);
+}
+
+Status Buffer::bufferInfo(BufferInfo & output, std::optional<std::uint32_t> * incompatible_abi) const
+{
+  if (incompatible_abi) {incompatible_abi->reset();}
   const auto result = impl_->run([&](Attempt & attempt) -> Result {
       return {attempt.buffer_info(impl_->cache->base, output)};
-    }, {});
+    }, {}, nullptr, nullptr, nullptr, false, incompatible_abi);
   if (!result) {output = {};}
   return result.status;
 }

@@ -9,6 +9,7 @@
 
 #include "tf2_shm_core/graph.hpp"
 
+#include <stdexcept>
 #include <string_view>
 
 namespace tf2_shm::detail
@@ -18,6 +19,14 @@ inline bool valid_frame_name(std::string_view name)
   return !name.empty() && name.size() < frame_name_bytes && name.front() != '/' &&
          name.find('\0') == std::string_view::npos;
 }
+
+struct RegistryAbiError : std::runtime_error
+{
+  explicit RegistryAbiError(std::uint32_t version)
+  : std::runtime_error("incompatible frame registry ABI"), found(version) {}
+
+  std::uint32_t found;
+};
 
 class RegistryOwner
 {

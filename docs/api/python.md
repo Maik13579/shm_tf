@@ -79,7 +79,7 @@ Map each point at its corresponding source time through `fixed_frame` into one t
 
 ### `Buffer.buffer_info()`
 
-Return a `BufferInfo` with instance, revision, frame counts, and shared-memory sizes for the active writer.
+Return a `BufferInfo` with instance, revision, frame counts, and shared-memory sizes for the active writer. Raises `RegistryAbiMismatch`, a `TransformError` with `listener_abi` and `expected_abi`, when the listener uses a different registry ABI.
 
 ### `Buffer.discovery_name`
 

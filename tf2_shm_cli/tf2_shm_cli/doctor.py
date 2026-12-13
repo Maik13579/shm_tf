@@ -6,7 +6,7 @@
 
 import os
 
-from tf2_shm import Status, TransformError, futex_waitv_supported
+from tf2_shm import RegistryAbiMismatch, Status, TransformError, futex_waitv_supported
 
 from .verbs import _format_size, _shm_space
 
@@ -24,6 +24,10 @@ def _check_space():
 def _check_listener(buffer):
     try:
         summary = buffer.buffer_info()
+    except RegistryAbiMismatch as error:
+        print(f'FAIL  {error}')
+        print('      Use matching tf2_shm versions for the listener, clients, and direct writers.')
+        return False
     except TransformError as error:
         print(f'FAIL  {error}')
         path = f'/dev/shm{buffer.discovery_name}'
@@ -37,7 +41,7 @@ def _check_listener(buffer):
         else:
             print(f'      Discovery object exists at {path}')
             if error.status == Status.MAPPING_ERROR:
-                print('      Check shared-memory permissions and listener/client ABI versions.')
+                print('      Check shared-memory permissions and the listener registry.')
             elif error.status == Status.LISTENER_UNAVAILABLE:
                 print('      The listener may be starting, stopped, or its lease may have expired.')
         return False

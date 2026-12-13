@@ -68,7 +68,7 @@ Write the frame names along a historical two-leg lookup. Returns a status. For a
 
 ### `Buffer::bufferInfo(output)`
 
-Return instance, revision, frame counts, and shared-memory sizes in `BufferInfo`. A lazy reader does not open rings for this operation.
+Return instance, revision, frame counts, and shared-memory sizes in `BufferInfo`. A lazy reader does not open rings for this operation. An overload accepts an `std::optional<std::uint32_t> *` to report the listener's ABI when it differs from `registry_abi_version`.
 
 ### `Buffer::discoveryName()`
 

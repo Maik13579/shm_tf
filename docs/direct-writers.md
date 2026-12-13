@@ -38,8 +38,8 @@ updating.
    domain, shared-memory prefix, and namespace. Continue passing stamped
    transforms to `sendTransform()`. [ROS 2 C++](../tf2_shm_ros/README.md#broadcast-dynamic-transforms) · [ROS 2 Python](../tf2_shm_ros_py/README.md#broadcast-dynamic-transforms)
 
-To try this with an existing AMCL binary, see the example in the experimental
-broadcaster preload package. [AMCL example](../tf2_shm_broadcaster_preload/README.md)
+To try this with an existing AMCL binary, use the experimental broadcaster
+shim from `tf2_shm_preload`. [AMCL example](../tf2_shm_preload/README.md#c-broadcaster-preload)
 
 The broadcaster defaults to `shm_then_tf`. It appends to shared memory first
 and publishes the original message on `/tf`, so standard TF2 consumers still

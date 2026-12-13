@@ -2,8 +2,20 @@
 
 > [!WARNING]
 > **Use this package for short-term testing and evaluation only.** The C++ shim
-> depends on the target ROS 2 build's TF2 ABI. For long-term use, integrate the
-> direct `tf2_shm` buffer APIs into your application.
+> libraries depend on the target ROS 2 build's TF2 ABI. For long-term use,
+> integrate the `tf2_shm` buffer or broadcaster API into your application.
+
+This package installs two independent C++ preload libraries and a Python
+launcher. Select the adapter for each application process.
+
+| Tool | Purpose |
+| --- | --- |
+| `libtf2_shm_preload.so` | Route C++ TF2 reads to shared memory. |
+| `libtf2_shm_broadcaster_preload.so` | Route selected C++ dynamic broadcasts directly to shared memory. |
+| `tf2_shm_python` | Route Python TF2 reads to shared memory. |
+
+After sourcing the workspace, `ros2 pkg prefix tf2_shm_preload` gives the
+install prefix for both libraries.
 
 ## C++ preload
 
@@ -73,6 +85,39 @@ In a composed Nav2 smoke test with a simulated planar robot, the goal
 succeeded and eight subscriptions per TF topic moved off the live topics.
 Clean teardown remains unverified in this setup. Nav2 lifecycle requests
 timed out in both the stock TF2 and preload runs.
+
+## C++ broadcaster preload
+
+Load `libtf2_shm_broadcaster_preload.so` in the process that owns the dynamic
+broadcaster. The shared-memory listener stays in its own process and reserves
+the selected edges at startup. TF consumers can keep using their existing
+buffers when `/tf` mirroring is enabled.
+[Configure fixed edges](../docs/listener-configuration.md#write-a-fixed-edge-directly)
+
+For example, after reserving `odom: map` in the listener, start AMCL with
+the shim and the appropriate localization parameters.
+
+```bash
+ros2 run --prefix 'env LD_PRELOAD=libtf2_shm_broadcaster_preload.so TF2_SHM_BROADCAST_EDGES=map:odom TF2_SHM_BROADCAST_CALLER=libamcl_core.so' nav2_amcl amcl
+```
+
+| Environment variable | Purpose |
+| --- | --- |
+| `TF2_SHM_BROADCAST_EDGES` | Comma-separated exact `parent:child` pairs. An empty list passes all sends through to TF2. |
+| `TF2_SHM_BROADCAST_MODE` | `shm_then_tf` by default, `tf_then_shm`, or `shm_only`. |
+| `TF2_SHM_BROADCAST_CALLER` | Optional exact basename of the calling shared library or executable. Use this to narrow selection in a component container. |
+| `TF2_SHM_NAMESPACE`, `TF2_SHM_PREFIX` | Match the listener, with defaults of `default` and `tf2_shm`. |
+| `TF2_SHM_BROADCAST_DOMAIN_ID` | Override the shared-memory domain when the producer uses a different domain from `ROS_DOMAIN_ID`. |
+
+Both mirroring modes forward the original batch through the stock publisher,
+with its QoS and remapping. `shm_only` removes selected samples from the ROS
+message and forwards the remaining samples. Failed direct writes emit a
+throttled message. In `shm_only`, failed selected samples are dropped. A
+malformed configuration reports the error and passes sends through to TF2.
+
+The shim exports only the two dynamic broadcaster send methods. The caller
+filter names the immediate compiled caller, so it cannot distinguish two
+nodes that send the same edge from the same library.
 
 ## Python launcher
 

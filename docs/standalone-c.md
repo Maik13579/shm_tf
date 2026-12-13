@@ -3,72 +3,76 @@
 A C program can read and write shared-memory transforms on Linux. The C
 library uses the same history and lookup code as the C++ and Python clients.
 
-## Install the C library
-
-[Install the C++ core](standalone-cpp.md#install-the-library) first. From the
-repository root, install the C library into the same local prefix.
-
-```bash
-prefix="$PWD/build/standalone/install"
-cmake -S tf2_shm_c -B build/standalone/c \
-  -DTF2_SHM_STANDALONE=ON -DCMAKE_BUILD_TYPE=Release \
-  -DCMAKE_PREFIX_PATH="$prefix" -DCMAKE_INSTALL_PREFIX="$prefix" \
-  -DCMAKE_INSTALL_LIBDIR=lib
-cmake --build build/standalone/c --parallel
-cmake --install build/standalone/c
-```
-
-The library uses the C++ runtime. A program that links against the installed
-library can use a C compiler and the public C header.
-
-## Read a transform from a Python writer
-
-[Install the native Python bindings](standalone-python.md#install-the-bindings)
-and set their environment variables in the writer terminal. Start the
-[Python example](../tf2_shm_c/examples/write_pose.py), which holds a static
-`map` to `sensor` transform until you stop it.
-
-```bash
-python3 tf2_shm_c/examples/write_pose.py
-```
-
-In another terminal, build and run the [C reader](../tf2_shm_c/examples/read_pose.c).
-It links against the installed `tf2_shm_c::tf2_shm_c` CMake target.
-
-```bash
-cmake -S tf2_shm_c/examples -B build/standalone/c-example \
-  -DCMAKE_PREFIX_PATH="$PWD/build/standalone/install"
-cmake --build build/standalone/c-example
-build/standalone/c-example/read_pose
-```
-
-The reader prints the translation `1.500000 0.000000 0.000000`. The two
-examples use domain 0 and the `standalone_demo` namespace. The reader can
-also wait up to two seconds if it starts first.
+[Install the library](install.md#c-library) first.
 
 ## Publish from C
 
-Open the graph writer in the namespace your clients use. Each namespace has
-one graph writer and can delegate individual rings. Pass the child pose
-expressed in its parent frame.
+Save this as `writer.c` at the repository root. It stores a static transform
+from `map` to `sensor` and keeps the writer alive for 30 seconds. The sensor
+is 1.5 metres along the map frame’s X axis.
 
 ```c
-tf2_shm_writer_options options = {0};
-options.namespace_options.shm_namespace = "standalone_demo";
-options.namespace_options.use_domain_id = 1;
-tf2_shm_writer *writer = NULL;
-tf2_shm_status status = tf2_shm_writer_open(&options, &writer);
-if (status == TF2_SHM_OK) {
+#include <stdio.h>
+#include <unistd.h>
+
+#include <tf2_shm_c/tf2_shm.h>
+
+int main(void)
+{
+    const tf2_shm_writer_options options = {
+        .namespace_options = {
+            .shm_namespace = "standalone_demo",
+            .domain_id = 0,
+            .use_domain_id = 1,
+        },
+    };
     const tf2_shm_pose mount = {1, {1.5, 0.0, 0.0}, {0.0, 0.0, 0.0, 1.0}};
-    status = tf2_shm_writer_insert(writer, "map", "sensor", &mount, 1);
+    tf2_shm_writer *writer = NULL;
+    tf2_shm_status status = tf2_shm_writer_open(&options, &writer);
+    if (status == TF2_SHM_OK) {
+        status = tf2_shm_writer_insert(writer, "map", "sensor", &mount, 1);
+        for (int i = 0; i < 30 && status == TF2_SHM_OK; ++i) {
+            status = tf2_shm_writer_heartbeat(writer);
+            sleep(1);
+        }
+        tf2_shm_writer_destroy(writer);
+    }
+    if (status != TF2_SHM_OK) {
+        fprintf(stderr, "%s\n", tf2_shm_status_string(status));
+        return 1;
+    }
+    return 0;
 }
 ```
 
-While serving readers, call `tf2_shm_writer_heartbeat()` before the lease
-expires, including when input is idle. Call `tf2_shm_writer_reset()` after
-a backward clock jump and `tf2_shm_writer_destroy()` when shutting down.
-Zero-initialized options select the native defaults. Use a matching domain,
-prefix, and namespace when reading from an existing ROS listener.
+## Build and run the writer and reader
+
+Build the writer and the supplied [C reader](../tf2_shm_c/examples/read_pose.c)
+from the repository root. The C library uses the C++ runtime. A C compiler can
+link against its public C interface.
+
+```bash
+prefix="$PWD/build/standalone/install"
+cc -std=c99 -I"$prefix/include" writer.c -L"$prefix/lib" -Wl,-rpath-link,"$prefix/lib" -ltf2_shm_c \
+  -o build/standalone/write_pose
+cmake -S tf2_shm_c/examples -B build/standalone/c-example -DCMAKE_PREFIX_PATH="$prefix"
+cmake --build build/standalone/c-example
+```
+
+Set the library path in both terminals. In the first, run the writer.
+
+```bash
+export LD_LIBRARY_PATH="$PWD/build/standalone/install/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+./build/standalone/write_pose
+```
+
+In the second, run `./build/standalone/c-example/read_pose`. It prints
+`1.500000 0.000000 0.000000`. Both use domain 0 and the `standalone_demo`
+namespace. You can also use the supplied [Python writer](../tf2_shm_c/examples/write_pose.py)
+with this reader.
+
+Call `tf2_shm_writer_heartbeat()` before the writer’s lease expires, including
+when input is idle. Call `tf2_shm_writer_reset()` after a backward clock jump.
 [C API](../tf2_shm_c/README.md)
 
 ## Write one configured edge

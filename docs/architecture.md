@@ -13,7 +13,7 @@ One ROS 2 listener subscribes to `/tf` and `/tf_static`. It keeps a transform hi
 The listener owns the graph and creates the rings. It normally appends every
 sample and can reserve fixed edges whose producers append directly. Native
 readers can discover frames and look up transforms without a ROS node or an
-executor. [Configure direct writers](getting-started.md#write-a-fixed-edge-directly)
+executor. [Configure direct writers](listener-configuration.md#write-a-fixed-edge-directly)
 
 ## Follow a lookup
 
@@ -34,7 +34,7 @@ Each ring has a fixed capacity. Once it fills, a new sample reuses the oldest sl
 
 The reader searches timestamps first and reads the positions and rotations of only the samples it needs. It checks each slot’s version before and after the read so it can retry if the writer overwrote the slot. Dynamic timestamps advance in order. When two dynamic samples have the same timestamp, the first value wins.
 
-Capacity is measured in samples. At the same capacity, a faster publisher leaves a shorter history in seconds. [Choosing ring sizes](getting-started.md#choose-a-ring-size)
+Capacity is measured in samples. At the same capacity, a faster publisher leaves a shorter history in seconds. [Choosing ring sizes](listener-configuration.md#choose-a-ring-size)
 
 ## What happens while waiting
 

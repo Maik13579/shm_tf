@@ -1,5 +1,7 @@
 # tf2_shm_c
 
+[Getting started with native C](../docs/standalone-c.md)
+
 Read and publish transforms from a C program on Linux. A C reader can use
 history produced by the ROS listener or by a standalone C, C++, or Python writer.
 The installed public header is `<tf2_shm_c/tf2_shm.h>`.

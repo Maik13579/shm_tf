@@ -96,3 +96,33 @@ In a separate Python deskew benchmark, 100,000 sorted points took 35.7 ms in one
 ## Benchmark conditions
 
 The runs used an Intel Core i5-12500H, Linux 6.8.0-155-generic, ROS 2 Jazzy, Cyclone DDS, GCC 13.3.0 with `-O3 -DNDEBUG`, and Python 3.12.3. The ROS scaling rerun used 64 participant indices on loopback so all 32 action and standard clients could start. Resource samples for the scaling results covered 1.5 to 3.8 seconds after starting the clients. These are short, single-host measurements.
+
+## Additional benchmark runs
+
+### C++ client scaling and history
+
+In a four-second test, 32 C++ client processes each requested 100 latest transforms per second. The test graph had six dynamic links publishing at 100 Hz and two static links. The configured history was about 1.27 seconds per dynamic link.
+
+| Metric               |      `tf2_shm` | Standard TF2 |
+| -------------------- | -------------: | -----------: |
+| Completed lookups/s  |      **3,200** |    **3,200** |
+| Median latest lookup |     **8.6 µs** |      10.2 µs |
+| Total CPU use        | **0.13 cores** |   0.63 cores |
+| Total memory (PSS)   |     **88 MiB** |      223 MiB |
+
+Memory includes the clients, publisher, and any separate listener. It is measured as proportional set size (PSS), which divides the cost of shared pages such as libraries among the processes that use them. With one or two clients in this test, standard TF2 used less total memory.
+
+History size matters. In a separate single-link test with 65,536 samples, median random lookup took **592 ns** with a shared-memory frame handle and **74.8 µs** with `tf2::BufferCore`.
+
+### Python client scaling and lookup latency
+
+- **Latest `TransformStamped` lookup.** Median latency was **8.7 µs** with `tf2_shm`, **10.2 µs** with standard TF2, and **7.32 ms** through the TF2 action server.
+- **Eight Python client processes.** Both local buffers completed 400 lookups/s. Total CPU use was **0.16 cores** with `tf2_shm` and **0.86 cores** with standard TF2.
+
+[Benchmark tools](../README.md) · [Python benchmark methodology and earlier results](python-benchmarks.md)
+
+### Sharing a backend within one process
+
+`use_shared_backend` defaults to `true`. Buffers with matching settings in the same process reuse their local frame graph, mappings, and cached paths. With 32 buffers and 500 frames, sharing reduced local cache heap from **7.35 MiB to 238 KiB**.
+
+With eight threads doing lookups as fast as possible on an Intel Core i5-12500H, peak throughput was **4.2 million lookups/s** with sharing and **32.5 million lookups/s** with private backends. At 8,000 lookups/s, both had about **6.7 µs p99**. If several buffers in one process need more than about 4 million lookups/s, try private backends with `options.use_shared_backend = false` in C++ or `Buffer(use_shared_backend=False)` in Python.

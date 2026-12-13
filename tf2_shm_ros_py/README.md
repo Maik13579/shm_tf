@@ -1,11 +1,13 @@
 # tf2_shm_ros_py
 
+[Getting started with ROS 2 Python](../docs/ros-python.md)
+
 ## Broadcast dynamic transforms
 
 `TransformBroadcaster(node, qos=None)` accepts the same stamped transform,
 list, or iterable in `sendTransform()` as the stock Python broadcaster.
 Configure direct edges in the listener before starting the producer.
-[Listener configuration](../docs/getting-started.md#write-a-fixed-edge-directly)
+[Listener configuration](../docs/listener-configuration.md#write-a-fixed-edge-directly)
 
 ```python
 from tf2_shm_ros_py import BroadcastMode, TransformBroadcaster

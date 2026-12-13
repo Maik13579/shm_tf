@@ -1,5 +1,7 @@
 # tf2_shm_py
 
+[Getting started with native Python](../docs/standalone-python.md)
+
 Use `tf2_shm.Buffer` to look up transforms as NumPy arrays and `tf2_shm.GraphWriter`
 to publish them. Both work without ROS. [Standalone installation and examples](../docs/standalone-python.md)
 

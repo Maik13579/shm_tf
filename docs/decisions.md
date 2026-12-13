@@ -6,7 +6,7 @@ This page explains the choices behind the current design. The [architecture guid
 
 The listener handles ROS subscriptions, transform history and diagnostics once per graph. Clients can read the same histories directly. This saves CPU and memory when many local processes need the same data. The native C++ library handles discovery and lookup, and Python calls it through bindings. ROS message conversion and async integration live in optional wrappers.
 
-The listener adds a fixed cost, and readers need access to the same host’s shared memory. A standard TF2 buffer can be a better fit for a few clients or for an application that writes transforms directly. The TF2 action server can share a history across hosts. [Benchmark comparisons](benchmarks.md)
+The listener adds a fixed cost, and readers need access to the same host’s shared memory. A standard TF2 buffer can be a better fit for a few clients or for an application that writes transforms directly. The TF2 action server can share a history across hosts. [Benchmark comparisons](../tf2_shm_benchmarks/docs/benchmarks.md)
 
 ## A stable discovery name and a registry per instance
 

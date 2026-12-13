@@ -4,7 +4,7 @@ This experimental Linux shim evaluates direct writes from existing C++
 `tf2_ros::TransformBroadcaster` applications. Load it in the process that owns
 the dynamic broadcaster. The shared-memory listener stays in its own process
 and reserves the selected edges at startup.
-[Configure fixed edges](../docs/getting-started.md#write-a-fixed-edge-directly)
+[Configure fixed edges](../docs/listener-configuration.md#write-a-fixed-edge-directly)
 
 For example, after reserving `odom: map` in the listener, start AMCL with
 the shim and the appropriate localization parameters.

@@ -1,5 +1,7 @@
 # tf2_shm_ros
 
+[Getting started with ROS 2 C++](../docs/ros-cpp.md) · [Listener configuration](../docs/listener-configuration.md)
+
 Use this package to ingest `/tf` and `/tf_static` from ROS 2 or to read the shared history through the C++ TF2 API. The listener is available as the `tf2_shm_listener` executable and the `tf2_shm_ros::Listener` component.
 
 ## Broadcast dynamic transforms
@@ -7,7 +9,7 @@ Use this package to ingest `/tf` and `/tf_static` from ROS 2 or to read the shar
 `tf2_shm_ros::TransformBroadcaster` accepts the same node, QoS, publisher options,
 and `sendTransform()` calls as the stock dynamic broadcaster. Configure your
 fixed edges in the listener first. The broadcaster finds and claims each
-configured ring on its first send. [Listener configuration](../docs/getting-started.md#write-a-fixed-edge-directly)
+configured ring on its first send. [Listener configuration](../docs/listener-configuration.md#write-a-fixed-edge-directly)
 
 ```cpp
 #include <tf2_shm_ros/transform_broadcaster.hpp>
@@ -70,44 +72,9 @@ Lookup, availability, async waiting, and velocity accept both `tf2::TimePoint` w
 
 ## Listener configuration
 
-The listener takes its domain ID from the ROS context. Clients must use that domain ID, plus the same shared-memory namespace and prefix. Frame names such as `robot/lidar` can be used in per-frame capacity overrides.
-
-```yaml
-tf2_shm_listener:
-  ros__parameters:
-    use_sim_time: false
-    common:
-      tf_topic: /tf
-      tf_static_topic: /tf_static
-      shm_namespace: robot_a
-    registry:
-      max_frames: 512
-    buffer:
-      default_capacity: 1024
-      max_shm_bytes: 0
-      preallocate_configured: false
-      capacities:
-        odom: 256
-        robot/lidar: 512
-    diagnostics:
-      publish_rate: 1.0
-```
-
-`registry.max_frames` includes root frames. Dynamic capacities are powers of two. A 512-sample ring at a steady 100 Hz holds about 5.1 seconds between its oldest and newest samples. Static frames use a single sample. Capacity and namespace settings are read at startup. [Full parameter example](config/listener.yaml)
-
-Keys under `buffer.capacities` are child frame names. Set `buffer.preallocate_configured: true` to reserve shared memory for those frames when the listener starts. They count toward `registry.max_frames` immediately. A frame's ring becomes available to clients when its first transform arrives. See `reserved_rings` in the listener diagnostics for the number of reservations still waiting for a transform.
-
-`buffer.max_shm_bytes` caps the page-rounded discovery, registry, and ring
-allocations for the current listener. The default `0` leaves the budget
-unlimited. Startup fails if the discovery, registry, and any preallocated rings
-exceed the budget. A new frame that would exceed it is rejected while existing
-rings continue accepting samples. The listener logs the affected child frame
-and reports the rejection count as `shm_budget_rejected` in diagnostics.
-
-`ros2 tf2_shm recommend-capacities 10` generates per-frame capacity settings
-for about ten seconds of history at the measured rate. [Capacity recommendations](../tf2_shm_cli/README.md#size-your-transform-history)
-
-The listener uses TF2’s standard subscriber QoS, including retained `/tf_static` messages. With simulation time enabled, a backward clock jump clears dynamic histories and preserves static transforms. `buffer.sim_time_future_tolerance` controls how far a transform may lead the simulation clock. The default is one second. [Choosing ring sizes and settings](../docs/getting-started.md#choose-a-ring-size)
+The listener and its clients use the same domain ID, shared-memory prefix,
+and namespace. See the [listener configuration guide](../docs/listener-configuration.md)
+for topics, simulation time, capacities, and memory limits.
 
 ## Use a MessageFilter
 

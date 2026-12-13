@@ -30,6 +30,7 @@ public:
   std::vector<std::string> getAllFrameNames() const override;
   bool frameHasProblems(const std::string & frame, std::string & error) const override;
   rviz_common::transformation::TransformationLibraryConnector::WeakPtr getConnector() override;
+  bool getParent(const std::string & frame, std::string & parent) const;
 
   geometry_msgs::msg::PoseStamped transform(
     const geometry_msgs::msg::PoseStamped & pose, const std::string & target) override;

@@ -67,6 +67,11 @@ void SharedMemoryTransformer::clear()
   buffer_->clear();
 }
 
+bool SharedMemoryTransformer::getParent(const std::string & frame, std::string & parent) const
+{
+  return buffer_->_getParent(frame, tf2::TimePointZero, parent);
+}
+
 std::vector<std::string> SharedMemoryTransformer::getAllFrameNames() const
 {
   return buffer_->getAllFrameNames();

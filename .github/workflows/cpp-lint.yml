@@ -32,7 +32,7 @@ jobs:
           # Analyze the default build, where the optional LTTng provider is disabled.
           # Cppcheck 2.13 misreads pybind11 keyword defaults written with the _a literal.
           git ls-files -- '*.c' '*.cc' '*.cpp' '*.cxx' |
-            cppcheck --enable=warning,portability --library=googletest --std=c++17 \
+            cppcheck --enable=warning,portability --library=googletest --library=qt --std=c++17 \
               --error-exitcode=1 --quiet \
               -I tf2_shm_core/include -I tf2_shm_c/include -I tf2_shm_ros/include \
               -UTF2_SHM_ENABLE_TRACING -i tf2_shm_core/src/trace_provider.cpp \

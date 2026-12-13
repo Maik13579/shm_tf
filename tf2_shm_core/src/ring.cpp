@@ -6,6 +6,7 @@
 /// \brief Commit versions and payloads and search retained timestamps.
 
 #include "tf2_shm_core/ring.hpp"
+#include "ring_internal.hpp"
 
 #include <algorithm>
 #include <limits>
@@ -102,7 +103,7 @@ RingWriter::~RingWriter()
 int RingWriter::signal() noexcept
 {
   ++wake_calls_;
-  const int count = notify(header_->notification);
+  const int count = delegated_ ? notify_shared(header_->notification) : notify(header_->notification);
   if (count > 0) {woken_ += static_cast<unsigned>(count);}
   return count;
 }
@@ -118,23 +119,32 @@ InsertStatus RingWriter::insert(Sample sample, bool * overwritten)
 
 InsertStatus RingWriter::insert_normalized(const Sample & sample, bool * overwritten)
 {
+  const auto status = detail::append_sample(
+    {header_, metadata_, payload_}, sequence_, latest_sample_, sample, overwritten);
+  if (status == InsertStatus::accepted) {signal();}
+  return status;
+}
+
+InsertStatus detail::append_sample(WritableRing ring, std::uint64_t & sequence, Sample & previous,
+  const Sample & sample, bool * overwritten)
+{
   if (overwritten) {*overwritten = false;}
-  const auto first = header_->first.load(relaxed);
-  if (sequence_ >= first) {
-    if (!header_->is_static && sample.timestamp < latest_sample_.timestamp) {
+  const auto first = ring.header->first.load(relaxed);
+  if (sequence >= first) {
+    if (!ring.header->is_static && sample.timestamp < previous.timestamp) {
       return InsertStatus::older;
     }
-    if (header_->is_static || sample.timestamp == latest_sample_.timestamp) {
-      if (identical(sample, latest_sample_)) {return InsertStatus::duplicate;}
-      if (!header_->is_static) {return InsertStatus::conflict;}
+    if (ring.header->is_static || sample.timestamp == previous.timestamp) {
+      if (identical(sample, previous)) {return InsertStatus::duplicate;}
+      if (!ring.header->is_static) {return InsertStatus::conflict;}
     }
-    if (overwritten) {*overwritten = sequence_ - first + 1 >= header_->capacity;}
+    if (overwritten) {*overwritten = sequence - first + 1 >= ring.header->capacity;}
   }
-  if (sequence_ == max_sequence) {return InsertStatus::exhausted;}
-  const auto index = slot(++sequence_, *header_);
-  const auto version = sequence_ << 1;
-  auto & metadata = metadata_[index];
-  auto & payload = payload_[index];
+  if (sequence == max_sequence) {return InsertStatus::exhausted;}
+  const auto index = slot(++sequence, *ring.header);
+  const auto version = sequence << 1;
+  auto & metadata = ring.metadata[index];
+  auto & payload = ring.payload[index];
 
   // If a reader sees any new field, these fences force its final version
   // check to see this busy store or a later version in modification order.
@@ -145,16 +155,16 @@ InsertStatus RingWriter::insert_normalized(const Sample & sample, bool * overwri
   for (int i = 0; i < 4; ++i) {payload.rotation[i].store(sample.pose.rotation.coeffs()[i], relaxed);}
   payload.parent.store(sample.parent, relaxed);
   metadata.version.store(version, release);
-  latest_sample_ = sample;
-  header_->latest.store(sequence_, release);
-  signal();
+  previous = sample;
+  ring.header->latest.store(sequence, release);
   return InsertStatus::accepted;
 }
 
 void RingWriter::reset()
 {
   if (header_->is_static) {return;}
-  header_->first.store(sequence_ + 1, release);
+  const auto latest = delegated_ ? header_->latest.load(acquire) : sequence_;
+  header_->first.store(latest + 1, release);
   signal();
 }
 

@@ -56,6 +56,26 @@ when input is idle. Set `is_static=True` when publishing a fixed transform.
 Call `reset()` after a backward clock jump to clear dynamic history and
 preserve static transforms.
 
+## Write one configured edge
+
+Start the namespace owner with `GraphWriter(..., direct_writers={"sensor": "map"})`
+and keep its heartbeat running. In another process, attach a writer to that
+edge and append poses with the same timestamp source as the rest of the graph.
+
+```python
+from time import monotonic_ns
+
+from tf2_shm import DirectRingWriter, InsertStatus
+
+with DirectRingWriter("map", "sensor", domain_id=0, shm_namespace="standalone_demo") as writer:
+    status = writer.insert(monotonic_ns(), (1.5, 0.0, 0.0), (0.0, 0.0, 0.0, 1.0))
+    if status != InsertStatus.ACCEPTED:
+        raise RuntimeError(status)
+```
+
+Closing the producer releases the claim and leaves its history available.
+Reopen the handle when the namespace owner restarts.
+
 ## Read from another process
 
 In the reader terminal, set the same two environment variables from the

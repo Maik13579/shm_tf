@@ -48,8 +48,9 @@ also wait up to two seconds if it starts first.
 
 ## Publish from C
 
-Open a writer in the namespace your clients use. Each namespace has a
-single writer. Pass the child pose expressed in its parent frame.
+Open the graph writer in the namespace your clients use. Each namespace has
+one graph writer and can delegate individual rings. Pass the child pose
+expressed in its parent frame.
 
 ```c
 tf2_shm_writer_options options = {0};
@@ -69,3 +70,26 @@ a backward clock jump and `tf2_shm_writer_destroy()` when shutting down.
 Zero-initialized options select the native defaults. Use a matching domain,
 prefix, and namespace when reading from an existing ROS listener.
 [C API](../tf2_shm_c/README.md)
+
+## Write one configured edge
+
+In the owner process, open the namespace with
+`tf2_shm_writer_open_with_direct_edges()`, passing an array of edges such as
+`{{.parent = "map", .child = "sensor", .capacity = 64}}`. Keep renewing the
+owner's heartbeat. In the producer process, claim the edge before appending.
+
+```c
+tf2_shm_namespace_options space = {
+    .shm_namespace = "standalone_demo", .use_domain_id = 1,
+};
+tf2_shm_ring_writer *writer = NULL;
+tf2_shm_status status = tf2_shm_ring_writer_open(&space, "map", "sensor", &writer);
+if (status == TF2_SHM_OK) {
+    const tf2_shm_pose pose = {1, {1.5, 0.0, 0.0}, {0.0, 0.0, 0.0, 1.0}};
+    status = tf2_shm_ring_writer_insert(writer, &pose);
+    tf2_shm_ring_writer_destroy(writer);
+}
+```
+
+Use your application's timestamp in nanoseconds in place of `1`. Reopen a
+stale handle after a namespace restart.

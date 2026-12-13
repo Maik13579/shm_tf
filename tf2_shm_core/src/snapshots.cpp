@@ -6,6 +6,7 @@
 /// \brief Import changed registry descriptors while preserving usable local mappings.
 
 #include "buffer_internal.hpp"
+#include "direct_internal.hpp"
 
 #include <sys/stat.h>
 
@@ -246,7 +247,9 @@ Status Attempt::buffer_info(const std::string & base, Buffer::BufferInfo & outpu
       output.reserved_shm_bytes += 512U * static_cast<std::uint64_t>(info.st_blocks);
       return true;
     };
-  if (!count_blocks(base + "_discovery", true) || !count_blocks(instance + "_registry", true)) {
+  if (!count_blocks(base + "_discovery", true) || !count_blocks(instance + "_registry", true) ||
+    !count_blocks(detail::direct_control_object(instance), false))
+  {
     return Status::mapping_error;
   }
   for (std::size_t i = 1; i < snapshot.frames.size(); ++i) {

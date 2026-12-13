@@ -2,7 +2,8 @@
 
 Use the native C++ library to read and write transforms on Linux. A writer can
 be a ROS listener, a simulator, or any C++ program with timestamped poses.
-Each shared-memory namespace has one writer and can have many readers.
+Each shared-memory namespace has one graph owner and can have many readers.
+The owner may delegate appends to individual rings.
 
 ## Install the library
 
@@ -73,6 +74,33 @@ A long-running writer must call `heartbeat()` before its lease expires,
 including during gaps in input. The default lease is 3 seconds. Call
 `reset()` if your timestamp source jumps backward to clear dynamic history
 and preserve static transforms.
+
+## Write one configured edge
+
+In the owner process, set `options.direct_writers = {{"sensor", "map"}};`
+before constructing the `GraphWriter`. Keep the owner running and renew its
+heartbeat. From the producer process, open the matching edge once before
+publishing.
+
+```cpp
+#include <tf2_shm_core/direct_ring_writer.hpp>
+
+int main()
+{
+  tf2_shm::NamespaceOptions space;
+  space.domain_id = 0;
+  space.shm_namespace = "standalone_demo";
+  tf2_shm::DirectRingWriter writer(space, "map", "sensor");
+  tf2_shm::Pose pose;
+  pose.translation.x() = 1.5;
+  return writer.insert(tf2_shm::monotonic_now_ns(), pose) ==
+    tf2_shm::InsertStatus::accepted ? 0 : 1;
+}
+```
+
+Opening a claimed ring or one undergoing a reset can report `EBUSY`. An
+append can return `busy` during a reset. If the owner restarts, open a fresh
+handle after its replacement comes online.
 
 ## Read from another process
 

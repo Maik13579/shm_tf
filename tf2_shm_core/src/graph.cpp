@@ -9,9 +9,13 @@
 #include "tf2_shm_core/detail/trace.hpp"
 
 #include "registry_internal.hpp"
+#include "direct_internal.hpp"
 
+#include <cerrno>
 #include <limits>
 #include <stdexcept>
+#include <system_error>
+#include <unordered_set>
 #include <unistd.h>
 
 namespace tf2_shm
@@ -36,6 +40,12 @@ std::size_t registry_backing(std::uint32_t frames, std::size_t page_size)
          reserved_size(registry_size(frames), page_size);
 }
 
+std::uint32_t child_capacity(const WriterOptions & options, const std::string & child)
+{
+  const auto found = options.capacities.find(child);
+  return found == options.capacities.end() ? options.default_capacity : found->second;
+}
+
 WriterOptions checked(WriterOptions options, std::size_t page_size)
 {
   if (!valid_capacity(options.default_capacity)) {
@@ -46,15 +56,46 @@ WriterOptions checked(WriterOptions options, std::size_t page_size)
       throw std::invalid_argument("invalid capacity override for frame " + frame);
     }
   }
-  if (options.preallocate_configured && options.capacities.size() > options.max_frames) {
+  std::unordered_set<std::string> names;
+  for (const auto & [child, parent] : options.direct_writers) {
+    if (!detail::valid_frame_name(child) || !detail::valid_frame_name(parent) || child == parent) {
+      throw std::invalid_argument("invalid configured direct edge for " + child);
+    }
+    names.insert(child);
+    names.insert(parent);
+  }
+  std::unordered_set<std::string> checked_children;
+  for (const auto & edge : options.direct_writers) {
+    std::unordered_set<std::string> path;
+    for (auto current = options.direct_writers.find(edge.first);
+      current != options.direct_writers.end() && !checked_children.count(current->first);
+      current = options.direct_writers.find(current->second))
+    {
+      if (!path.insert(current->first).second) {
+        throw std::invalid_argument("cycle in configured direct edges");
+      }
+    }
+    checked_children.merge(path);
+  }
+  if (options.preallocate_configured) {
+    for (const auto & entry : options.capacities) {names.insert(entry.first);}
+  }
+  if (names.size() > options.max_frames) {
     throw std::invalid_argument("configured rings exceed registry.max_frames");
   }
   if (options.max_shm_bytes) {
     std::uint64_t bytes = registry_backing(options.max_frames, page_size);
     if (options.preallocate_configured) {
-      for (const auto & [frame, capacity] : options.capacities) {
-        (void)frame;
-        bytes += reserved_size(ring_size(capacity), page_size);
+      for (const auto & [child, capacity] : options.capacities) {
+        if (!options.direct_writers.count(child)) {
+          bytes += reserved_size(ring_size(capacity), page_size);
+        }
+      }
+    }
+    if (!options.direct_writers.empty()) {
+      bytes += reserved_size(detail::DirectControls::size(options.direct_writers.size()), page_size);
+      for (const auto & edge : options.direct_writers) {
+        bytes += reserved_size(ring_size(child_capacity(options, edge.first)), page_size);
       }
     }
     if (bytes > options.max_shm_bytes) {
@@ -69,6 +110,7 @@ struct GraphWriter::Frame
 {
   FrameInfo info;
   std::unique_ptr<RingWriter> ring;
+  detail::DirectGate * direct{};
   std::uint64_t out_of_order{};
 };
 
@@ -81,16 +123,48 @@ GraphWriter::GraphWriter(WriterOptions options)
   frames_.emplace_back();
   stats_.allocated = sizeof(DiscoveryHeader) + registry_size(options_.max_frames);
   stats_.reserved_bytes = registry_backing(options_.max_frames, page_size_);
-  if (options_.preallocate_configured && !options_.capacities.empty()) {
-    for (const auto & [name, capacity] : options_.capacities) {
-      const auto id = intern(name);
+  auto reserve_ring = [&](FrameId id, std::uint32_t capacity) {
       frames_[id].ring = std::make_unique<RingWriter>(
         frame_object(registry_->instance_name(), id), id, capacity, false);
       stats_.allocated += ring_size(capacity);
       stats_.reserved_bytes += reserved_size(ring_size(capacity), page_size_);
+    };
+  if (!options_.direct_writers.empty()) {
+    const auto count = static_cast<std::uint32_t>(options_.direct_writers.size());
+    direct_ = std::make_unique<detail::DirectControls>(
+      detail::DirectControls::create(registry_->instance_name(), count));
+    stats_.allocated += detail::DirectControls::size(count);
+    stats_.reserved_bytes += reserved_size(detail::DirectControls::size(count), page_size_);
+    auto * entry = direct_->entries();
+    for (const auto & [child, parent] : options_.direct_writers) {
+      const auto parent_id = intern(parent);
+      const auto child_id = intern(child);
+      const auto capacity = child_capacity(options_, child);
+      reserve_ring(child_id, capacity);
+      auto & frame = frames_[child_id];
+      frame.info.parent = parent_id;
+      frame.info.capacity = capacity;
+      frame.info.shm_name = frame_object(registry_->instance_name(), child_id);
+      frame.info.shm_size = ring_size(capacity);
+      frame.info.has_buffer = true;
+      frame.ring->delegated_ = true;
+      entry->child = child_id;
+      entry->parent = parent_id;
+      frame.direct = entry++;
+      ++stats_.dynamic_frames;
+    }
+    direct_->publish();
+  }
+  if (options_.preallocate_configured) {
+    for (const auto & [name, capacity] : options_.capacities) {
+      if (options_.direct_writers.count(name)) {continue;}
+      const auto id = intern(name);
+      reserve_ring(id, capacity);
       ++stats_.reserved_rings;
     }
-    // Expose the frame names, but keep the rings private until the first accepted TF.
+  }
+  if (frames_.size() > 1) {
+    // Expose delegated edges and the names of frames reserved for ordinary TF.
     registry_->begin();
     for (std::size_t i = 1; i < frames_.size(); ++i) {registry_->publish(frames_[i].info);}
     registry_->commit(static_cast<std::uint32_t>(frames_.size() - 1));
@@ -126,9 +200,23 @@ FrameId GraphWriter::intern(const std::string & name)
   return id;
 }
 
+bool GraphWriter::is_delegated(const std::string & child) const noexcept
+{
+  return options_.direct_writers.count(child) != 0;
+}
+
 Insertion GraphWriter::insert(const std::string & parent, const std::string & child,
   Timestamp timestamp, const Pose & pose, bool is_static)
 {
+  if (is_delegated(child)) {
+    if (is_static) {
+      ++stats_.received;
+      ++stats_.rejected;
+      ++stats_.invalid;
+      return {InsertStatus::conflict};
+    }
+    return {InsertStatus::delegated};
+  }
   ++stats_.received;
   auto reject = [&](InsertStatus status = InsertStatus::invalid, Timestamp previous = 0) {
       ++stats_.rejected;
@@ -183,9 +271,7 @@ Insertion GraphWriter::insert(const std::string & parent, const std::string & ch
   if (existing && existing->sequence_ == max_sequence) {return reject(InsertStatus::exhausted);}
   std::uint32_t capacity = 0;
   if (!existing) {
-    const auto override = options_.capacities.find(child);
-    capacity = is_static ? 1U :
-      (override == options_.capacities.end() ? options_.default_capacity : override->second);
+    capacity = is_static ? 1U : child_capacity(options_, child);
     const auto * reserved = known_child == ids_.end() ? nullptr :
       frames_[known_child->second].ring.get();
     const auto new_bytes = reserved_size(ring_size(capacity), page_size_);
@@ -285,6 +371,19 @@ void GraphWriter::commit_graph_change() noexcept
 void GraphWriter::reset()
 {
   if (!registry_->active()) {return;}
+  if (direct_) {
+    const auto deadline = std::chrono::steady_clock::now() + options_.liveness_lease;
+    for (auto & frame : frames_) {
+      if (frame.direct) {frame.direct->pause();}
+    }
+    for (auto & frame : frames_) {
+      if (frame.direct && !frame.direct->drain(frame.info.shm_name, deadline)) {
+        stop();
+        throw std::system_error(ETIMEDOUT, std::generic_category(),
+                "could not drain direct writer for " + frame.info.name);
+      }
+    }
+  }
   registry_->begin();
   registry_->advance_epoch();
   for (auto & frame : frames_) {
@@ -292,6 +391,11 @@ void GraphWriter::reset()
   }
   ++stats_.resets;
   commit_graph_change();
+  if (direct_) {
+    for (auto & frame : frames_) {
+      if (frame.direct) {frame.direct->resume();}
+    }
+  }
 }
 
 void GraphWriter::heartbeat() noexcept

@@ -15,6 +15,10 @@ The installed public header is `<tf2_shm_c/tf2_shm.h>`.
 | `tf2_shm_buffer_destroy`       | Release the client after its callers finish.       |
 | `tf2_shm_writer_open`          | Acquire exclusive writer ownership of a namespace. |
 | `tf2_shm_writer_insert`        | Publish a static or dynamic pose.                  |
+| `tf2_shm_writer_open_with_direct_edges` | Own a namespace and reserve fixed dynamic edges. |
+| `tf2_shm_ring_writer_open`     | Claim a reserved edge.                             |
+| `tf2_shm_ring_writer_insert`   | Append a pose to a claimed ring.                   |
+| `tf2_shm_ring_writer_destroy`  | Release a ring claim.                             |
 | `tf2_shm_writer_heartbeat`     | Renew the writer's lease, including while idle.    |
 | `tf2_shm_writer_reset`         | Clear dynamic history and preserve static poses.   |
 | `tf2_shm_writer_destroy`       | Release writer ownership and wake readers.         |

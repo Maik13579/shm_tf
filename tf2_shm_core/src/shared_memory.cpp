@@ -149,14 +149,19 @@ SharedMemory SharedMemory::open_writer(const std::string & name, std::size_t siz
 {
   const File file{shm_open(name.c_str(), O_RDWR | O_CLOEXEC, 0)};
   if (file.fd < 0) {fail("shm_open", name);}
+  return map_writer(file.fd, name, size);
+}
+
+SharedMemory SharedMemory::map_writer(int fd, const std::string & name, std::size_t size)
+{
   struct stat info {};
-  if (fstat(file.fd, &info) < 0) {fail("fstat", name);}
+  if (fstat(fd, &info) < 0) {fail("fstat", name);}
   if (!S_ISREG(info.st_mode) || info.st_size < 0 ||
     static_cast<std::uintmax_t>(info.st_size) != size)
   {
     throw std::runtime_error("shared memory size mismatch: " + name);
   }
-  void * address = mmap(nullptr, size, PROT_READ | PROT_WRITE, MAP_SHARED, file.fd, 0);
+  void * address = mmap(nullptr, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
   if (address == MAP_FAILED) {fail("mmap", name);}
   return SharedMemory(address, size, {}, true);
 }
@@ -171,7 +176,18 @@ void SharedMemory::link_as(const std::string & stable_name) const
 int notify(std::atomic<std::uint32_t> & counter) noexcept
 {
   counter.store(counter.load(std::memory_order_relaxed) + 1U, std::memory_order_release);
-  return static_cast<int>(syscall(SYS_futex, &counter, FUTEX_WAKE, INT_MAX, nullptr, nullptr, 0));
+  return wake_all(counter);
+}
+
+int notify_shared(std::atomic<std::uint32_t> & counter) noexcept
+{
+  counter.fetch_add(1, std::memory_order_release);
+  return wake_all(counter);
+}
+
+int wake_all(std::atomic<std::uint32_t> & word) noexcept
+{
+  return static_cast<int>(syscall(SYS_futex, &word, FUTEX_WAKE, INT_MAX, nullptr, nullptr, 0));
 }
 
 WaitStatus wait(Notification notification, Deadline deadline) noexcept

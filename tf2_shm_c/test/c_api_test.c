@@ -43,6 +43,8 @@ int main(void)
   tf2_shm_buffer *buffer = NULL;
   tf2_shm_writer *writer = NULL;
   tf2_shm_writer *other_writer = NULL;
+  tf2_shm_ring_writer *direct = NULL;
+  tf2_shm_ring_writer *other_direct = NULL;
   const tf2_shm_pose mount = {1, {5.0, 0.0, 0.0}, {0.0, 0.0, 0.0, 1.0}};
   tf2_shm_pose sample = {10, {1.0, 2.0, 3.0}, {0.0, 0.0, 0.6, 0.8}};
   tf2_shm_pose result = {.timestamp_ns = -1};
@@ -85,11 +87,35 @@ int main(void)
   CHECK(tf2_shm_lookup(buffer, "map", "base", 0, 0, &result) == TF2_SHM_STOPPED);
   tf2_shm_writer_destroy(writer);
   writer = NULL;
-  CHECK(tf2_shm_writer_open(&writer_options, &writer) == TF2_SHM_OK);
+  const tf2_shm_direct_edge edges[] = {{.parent = "base", .child = "sensor", .capacity = 4}};
+  CHECK(tf2_shm_ring_writer_open(&namespace_options, "base", "sensor", &direct) ==
+    TF2_SHM_LISTENER_UNAVAILABLE);
+  CHECK(!direct);
+  CHECK(tf2_shm_writer_open_with_direct_edges(&writer_options, edges, 1, &writer) == TF2_SHM_OK);
+  CHECK(tf2_shm_writer_insert(writer, "base", "sensor", &sample, 0) == TF2_SHM_DELEGATED);
+  CHECK(tf2_shm_writer_insert(writer, "base", "sensor", &sample, 1) == TF2_SHM_CONFLICT);
+  CHECK(tf2_shm_ring_writer_open(&namespace_options, "other", "sensor", &direct) ==
+    TF2_SHM_INVALID_ARGUMENT);
+  CHECK(tf2_shm_ring_writer_open(&namespace_options, "base", "sensor", &direct) == TF2_SHM_OK);
+  CHECK(tf2_shm_ring_writer_open(&namespace_options, "base", "sensor", &other_direct) ==
+    TF2_SHM_BUSY);
+  CHECK(!other_direct);
+  CHECK(tf2_shm_ring_writer_insert(direct, &sample) == TF2_SHM_OK);
+  tf2_shm_buffer_destroy(buffer);
+  buffer = NULL;
+  CHECK(tf2_shm_buffer_open(&namespace_options, &buffer) == TF2_SHM_OK);
+  CHECK(tf2_shm_lookup(buffer, "base", "sensor", 20, 0, &result) == TF2_SHM_OK);
+  CHECK(near(result.translation[0], 3.0));
+  tf2_shm_ring_writer_destroy(direct);
+  direct = NULL;
+  CHECK(tf2_shm_ring_writer_open(&namespace_options, "base", "sensor", &direct) == TF2_SHM_OK);
+  CHECK(tf2_shm_ring_writer_insert(direct, &sample) == TF2_SHM_DUPLICATE);
   CHECK(strcmp(tf2_shm_status_string(TF2_SHM_TIMEOUT), "timeout") == 0);
   exit_code = 0;
 
 cleanup:
+  tf2_shm_ring_writer_destroy(other_direct);
+  tf2_shm_ring_writer_destroy(direct);
   tf2_shm_writer_destroy(other_writer);
   tf2_shm_writer_destroy(writer);
   tf2_shm_buffer_destroy(buffer);

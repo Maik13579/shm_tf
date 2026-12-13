@@ -25,6 +25,8 @@ public:
   static SharedMemory open(const std::string & name, std::size_t size, bool prefault = false);
 
   static SharedMemory open_writer(const std::string & name, std::size_t size);
+  /// Map the same object whose descriptor the caller holds for an ownership lock.
+  static SharedMemory map_writer(int fd, const std::string & name, std::size_t size);
   /// Publish an initialized object by linking its inode into the stable namespace.
   void link_as(const std::string & stable_name) const;
 
@@ -55,6 +57,9 @@ enum class WaitStatus {changed, interrupted, timeout, unsupported, error};
 
 /// Single-writer notification. The return value is the Linux wake count.
 int notify(std::atomic<std::uint32_t> & counter) noexcept;
+/// Increment and wake when more than one process can notify on the same word.
+int notify_shared(std::atomic<std::uint32_t> & counter) noexcept;
+int wake_all(std::atomic<std::uint32_t> & word) noexcept;
 /// Sleep until the counter changes, the wait is interrupted, or the deadline passes.
 WaitStatus wait(Notification notification, Deadline deadline) noexcept;
 /// Bridge multiple shared counters into a single interruptible wait without futex_waitv.

@@ -15,6 +15,7 @@
 #include <utility>
 
 #include "tf2_shm_core/buffer.hpp"
+#include "tf2_shm_core/direct_ring_writer.hpp"
 
 struct tf2_shm_buffer
 {
@@ -24,6 +25,11 @@ struct tf2_shm_buffer
 struct tf2_shm_writer
 {
   tf2_shm::GraphWriter impl;
+};
+
+struct tf2_shm_ring_writer
+{
+  tf2_shm::DirectRingWriter impl;
 };
 
 namespace
@@ -72,8 +78,19 @@ tf2_shm_status status_code(tf2_shm::InsertStatus status) noexcept
     case InsertStatus::exhausted: return TF2_SHM_EXHAUSTED;
     case InsertStatus::registry_full: return TF2_SHM_REGISTRY_FULL;
     case InsertStatus::shm_budget_exceeded: return TF2_SHM_SHM_BUDGET_EXCEEDED;
+    case InsertStatus::delegated: return TF2_SHM_DELEGATED;
+    case InsertStatus::busy: return TF2_SHM_BUSY;
+    case InsertStatus::listener_unavailable: return TF2_SHM_LISTENER_UNAVAILABLE;
+    case InsertStatus::stale_handle: return TF2_SHM_STALE_HANDLE;
   }
   return TF2_SHM_INTERNAL_ERROR;
+}
+
+tf2_shm::Pose native_pose(const tf2_shm_pose & pose)
+{
+  const auto & t = pose.translation;
+  const auto & q = pose.quaternion_xyzw;
+  return {{q[3], q[0], q[1], q[2]}, {t[0], t[1], t[2]}};
 }
 
 // Keep native error exceptions inside the library. Thread cancellation must still unwind.
@@ -90,6 +107,7 @@ tf2_shm_status call_native(Operation operation, bool acquiring_writer = false)
     if (acquiring_writer && error.code() == std::errc::resource_unavailable_try_again) {
       return TF2_SHM_NAMESPACE_IN_USE;
     }
+    if (error.code() == std::errc::timed_out) {return TF2_SHM_TIMEOUT;}
     return TF2_SHM_SYSTEM_ERROR;
   } catch (const std::exception &) {
     return TF2_SHM_INTERNAL_ERROR;
@@ -106,9 +124,9 @@ const char * tf2_shm_status_string(tf2_shm_status status)
     "invalid argument", "wait error", "cancelled", "older transform", "duplicate transform",
     "conflicting transform", "ring sequence exhausted", "registry full",
     "shared memory budget exceeded", "writer namespace in use", "out of memory",
-    "system error", "internal error"
+    "system error", "internal error", "child reserved for a direct writer"
   };
-  static_assert(std::size(messages) == TF2_SHM_INTERNAL_ERROR + 1);
+  static_assert(std::size(messages) == TF2_SHM_DELEGATED + 1);
   return status >= 0 && static_cast<std::size_t>(status) < std::size(messages) ?
          messages[status] : "unknown status";
 }
@@ -153,9 +171,19 @@ tf2_shm_status tf2_shm_lookup(const tf2_shm_buffer * buffer, const char * target
 
 tf2_shm_status tf2_shm_writer_open(const tf2_shm_writer_options * options, tf2_shm_writer ** out)
 {
+  return tf2_shm_writer_open_with_direct_edges(options, nullptr, 0, out);
+}
+
+tf2_shm_status tf2_shm_writer_open_with_direct_edges(
+  const tf2_shm_writer_options * options, const tf2_shm_direct_edge * edges,
+  size_t edge_count, tf2_shm_writer ** out)
+{
   if (!out) {return TF2_SHM_INVALID_ARGUMENT;}
   *out = nullptr;
-  return call_native([&] {
+  if ((!edges && edge_count) || edge_count > tf2_shm::max_registry_frames) {
+    return TF2_SHM_INVALID_ARGUMENT;
+  }
+  return call_native([&]() -> tf2_shm_status {
     tf2_shm::WriterOptions native;
     if (options) {
       configure_namespace(native, &options->namespace_options);
@@ -166,20 +194,58 @@ tf2_shm_status tf2_shm_writer_open(const tf2_shm_writer_options * options, tf2_s
       }
       native.max_shm_bytes = options->max_shm_bytes;
     }
+    for (size_t i = 0; i < edge_count; ++i) {
+      const auto & edge = edges[i];
+      if (!edge.parent || !edge.child ||
+        !native.direct_writers.emplace(edge.child, edge.parent).second)
+      {
+        return TF2_SHM_INVALID_ARGUMENT;
+      }
+      if (edge.capacity) {native.capacities.emplace(edge.child, edge.capacity);}
+    }
     *out = new tf2_shm_writer{tf2_shm::GraphWriter(std::move(native))};
     return TF2_SHM_OK;
   }, true);
 }
+
+tf2_shm_status tf2_shm_ring_writer_open(const tf2_shm_namespace_options * options,
+  const char * parent, const char * child, tf2_shm_ring_writer ** out)
+{
+  if (!out) {return TF2_SHM_INVALID_ARGUMENT;}
+  *out = nullptr;
+  if (!parent || !child) {return TF2_SHM_INVALID_ARGUMENT;}
+  return call_native([&]() -> tf2_shm_status {
+    tf2_shm::NamespaceOptions native;
+    configure_namespace(native, options);
+    try {
+      *out = new tf2_shm_ring_writer{tf2_shm::DirectRingWriter(native, parent, child)};
+    } catch (const std::system_error & error) {
+      if (error.code() == std::errc::device_or_resource_busy) {return TF2_SHM_BUSY;}
+      if (error.code() == std::errc::no_such_file_or_directory) {
+        return TF2_SHM_LISTENER_UNAVAILABLE;
+      }
+      throw;
+    }
+    return TF2_SHM_OK;
+  });
+}
+
+tf2_shm_status tf2_shm_ring_writer_insert(tf2_shm_ring_writer * writer, const tf2_shm_pose * pose)
+{
+  if (!writer || !pose) {return TF2_SHM_INVALID_ARGUMENT;}
+  return call_native([&] {
+    return status_code(writer->impl.insert(pose->timestamp_ns, native_pose(*pose)));
+  });
+}
+
+void tf2_shm_ring_writer_destroy(tf2_shm_ring_writer * writer) {delete writer;}
 
 tf2_shm_status tf2_shm_writer_insert(tf2_shm_writer * writer, const char * parent,
   const char * child, const tf2_shm_pose * pose, uint8_t is_static)
 {
   if (!writer || !parent || !child || !pose) {return TF2_SHM_INVALID_ARGUMENT;}
   return call_native([&] {
-    const auto & t = pose->translation;
-    const auto & q = pose->quaternion_xyzw;
-    const tf2_shm::Pose native{{q[3], q[0], q[1], q[2]}, {t[0], t[1], t[2]}};
-    const auto insertion = writer->impl.insert(parent, child, pose->timestamp_ns, native,
+    const auto insertion = writer->impl.insert(parent, child, pose->timestamp_ns, native_pose(*pose),
         is_static != 0);
     return status_code(insertion.status);
   });

@@ -21,7 +21,7 @@ from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from rosgraph_msgs.msg import Clock
 from tf2_msgs.msg import TFMessage
 
-from tf2_shm import Buffer, Status, TransformError
+from tf2_shm import Buffer, DirectRingWriter, InsertStatus, Status, TransformError
 
 
 def until(node, operation, limit=8.0):
@@ -69,6 +69,7 @@ def exercise(node, composed):
         'common.tf_static_topic': static_topic,
         'use_sim_time': True,
         'diagnostics.publish_rate': 20.0,
+        'buffer.direct_writers.odom': 'world',
     }
     remap = f'/diagnostics:={diagnostics_topic}'
     container_name = f'{namespace}_container'
@@ -81,6 +82,7 @@ def exercise(node, composed):
         for name, value in parameters.items():
             arguments.extend(('-p', f'{name}:={value}'))
         process = subprocess.Popen(arguments)
+    direct = None
     try:
         if composed:
             # Use this test's ROS context so component discovery follows the same RMW and domain.
@@ -106,29 +108,39 @@ def exercise(node, composed):
             message.clock.sec = second
             clock.publish(message)
 
-        def send(publisher, stamp, parent, child, distance):
+        def transform_at(stamp, parent, child, distance):
             transform = TransformStamped()
             transform.header.stamp.sec = stamp
             transform.header.frame_id = parent
             transform.child_frame_id = child
             transform.transform.translation.x = float(distance)
             transform.transform.rotation.w = 1.0
-            publisher.publish(TFMessage(transforms=[transform]))
+            return transform
+
+        def send(publisher, stamp, parent, child, distance):
+            publisher.publish(TFMessage(transforms=[transform_at(stamp, parent, child, distance)]))
 
         def synchronize_clock():
             clock_tick(100)
             return listener_second == 100
 
         until(node, synchronize_clock)
+        direct = DirectRingWriter('world', 'odom', shm_namespace=namespace)
         # Send once so a later lookup proves the listener kept this transform.
         send(static_tf, 100, 'world', 'mount', 3)
 
         def populate():
-            send(dynamic_tf, 100, 'mount', 'laser', 8)
+            dynamic_tf.publish(TFMessage(transforms=[
+                transform_at(100, 'world', 'odom', 999),
+                transform_at(100, 'mount', 'laser', 8),
+            ]))
             return graph.can_transform('world', 'laser', 100_000_000_000)
 
         until(node, populate)
         assert graph.lookup_matrix('world', 'laser', 100_000_000_000)[0, 3] == 11
+        assert not graph.can_transform('world', 'odom', 100_000_000_000)
+        assert direct.insert(100_000_000_000, (2, 0, 0), (0, 0, 0, 1)) == InsertStatus.ACCEPTED
+        assert graph.lookup_matrix('world', 'odom', 100_000_000_000)[0, 3] == 2
 
         def reset():
             clock_tick(10)
@@ -140,6 +152,8 @@ def exercise(node, composed):
 
         until(node, reset)
         assert graph.lookup_matrix('world', 'mount', 10_000_000_000)[0, 3] == 3
+        assert not graph.can_transform('world', 'odom', 100_000_000_000)
+        assert direct.insert(10_000_000_000, (3, 0, 0), (0, 0, 0, 1)) == InsertStatus.ACCEPTED
 
         # Observe the rejected packet in diagnostics before allowing new-epoch TF.
         late_rejected = False
@@ -163,13 +177,15 @@ def exercise(node, composed):
             node.destroy_subscription(rejection_sub)
 
         def new_time():
-            send(dynamic_tf, 10, 'mount', 'laser', 4)
+            send(dynamic_tf, 10, 'odom', 'laser', 4)
             return graph.can_transform('world', 'laser', 10_000_000_000)
 
         until(node, new_time)
         assert graph.lookup_matrix('world', 'laser', 10_000_000_000)[0, 3] == 7
         print(f'Validated {"component" if composed else "standalone"} listener and ROS clock reset')
     finally:
+        if direct:
+            direct.close()
         graph.close()
         node.destroy_subscription(diagnostics)
         node.destroy_publisher(dynamic_tf)

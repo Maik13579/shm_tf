@@ -36,6 +36,15 @@ A reader loads the expected committed version with acquire semantics, copies the
 
 A writer crash during insertion can leave one slot odd. Readers reject that slot. Other committed slots are safe to read while the lease remains live and the surrounding registry transaction is stable. A crash with an odd registry revision prevents lookups until a new instance is seen or the lease expires.
 
+For a delegated edge, the graph owner publishes the descriptor and empty ring
+together at startup. An instance-scoped control object records which rings can
+be claimed and guards appends during resets. The producer holds an exclusive
+`flock` on its ring descriptor, restores the append position from the shared
+head, and uses an atomic increment to notify readers because the owner can
+also signal the ring. On reset, the owner closes the append gates and drains
+in-flight writes before advancing the epoch. A closed gate causes appends to
+return busy while the instance remains online.
+
 ## Lookup and waiting
 
 The graph cheaply validates cached paths using the parent ID in each sample. Historical reparenting falls back to bounded ancestor traversal. Static chain aggregates validate all participating sequences. Pose composition uses quaternions and vector rotation. A two-time query evaluates source-to-fixed followed by fixed-to-target, carries the second leg's timestamp, and retries both legs together after a relevant wake. Batches compute a constant second leg once and use direct vector transformations for deskew.

@@ -111,7 +111,7 @@ bool instance_file(std::string_view suffix)
     return false;
   }
   suffix.remove_prefix(17);
-  if (suffix == "registry" || suffix == "pending") {return true;}
+  if (suffix == "registry" || suffix == "pending" || suffix == "direct") {return true;}
   if (suffix.substr(0, 6) != "frame_") {return false;}
   suffix.remove_prefix(6);
   return !suffix.empty() && suffix.find_first_not_of("0123456789") == std::string_view::npos;

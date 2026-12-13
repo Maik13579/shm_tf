@@ -44,6 +44,8 @@ struct WriterOptions : NamespaceOptions
   bool preallocate_configured{false};
   /// Maximum page-rounded backing for this instance. Zero means unlimited.
   std::uint64_t max_shm_bytes{0};
+  /// Child to fixed parent. Reserve these dynamic rings for direct writers at startup.
+  std::unordered_map<std::string, std::string> direct_writers;
 };
 
 struct FrameStats
@@ -69,7 +71,7 @@ struct Insertion
   Timestamp previous{};
 };
 
-namespace detail {class RegistryOwner;}
+namespace detail {class RegistryOwner; class DirectControls;}
 
 /// Owns the graph and its objects. Serialize all access to a GraphWriter.
 class GraphWriter
@@ -84,7 +86,9 @@ public:
   /// Dynamic history accepts increasing times. Equal dynamic times keep the first pose.
   Insertion insert(const std::string & parent, const std::string & child,
     Timestamp timestamp, const Pose & pose, bool is_static = false);
+  bool is_delegated(const std::string & child) const noexcept;
   /// Clear dynamic histories and advance the clock epoch. Static poses stay available.
+  /// If a direct append cannot drain, stop the instance and throw a timeout.
   void reset();
   /// Refresh the listener lease periodically, including when TF input is idle.
   void heartbeat() noexcept;
@@ -103,6 +107,7 @@ private:
   std::size_t page_size_;
   WriterOptions options_;
   std::unique_ptr<detail::RegistryOwner> registry_;
+  std::unique_ptr<detail::DirectControls> direct_;
   std::unordered_map<std::string, FrameId> ids_;
   std::vector<Frame> frames_;
   WriterStats stats_;

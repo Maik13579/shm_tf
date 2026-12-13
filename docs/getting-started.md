@@ -68,6 +68,30 @@ ros2 run tf2_shm_ros tf2_shm_listener --ros-args --params-file listener.yaml
 - Set `buffer.max_shm_bytes` to cap the listener’s shared-memory allocations. For example, `16777216` allows 16 MiB including the registry and any preallocated rings. The default is unlimited.
 - Ring capacities, registry size, and shared-memory naming are set at listener startup. Restart the listener to apply changes. Dynamic histories then fill with new samples.
 
+### Write a fixed edge directly
+
+If a local producer uses the native writer API, reserve its edge under
+`buffer.direct_writers`. The key is the **child** and the value is its fixed
+parent.
+
+```yaml
+    buffer:
+      direct_writers:
+        odom: map
+        base_link: odom
+```
+
+The listener creates these rings at startup using the same capacity settings.
+One process at a time can claim each ring. A claimed ring accepts timestamped
+poses directly, and waiting readers wake when a sample arrives. The listener
+ignores `/tf` for the reserved children, including while their writer is offline.
+Use ordinary TF for children that can change parent. Choose a timestamp source
+consistent with the rest of the graph. Producers supply timestamps for direct
+appends, including when using simulation time. Reopen the handle after a
+listener restart. [C](standalone-c.md#write-one-configured-edge) ·
+[C++](standalone-cpp.md#write-one-configured-edge) ·
+[Python](standalone-python.md#write-one-configured-edge)
+
 ## Choose a ring size
 
 A dynamic child frame normally gets one ring when its first transform arrives. Use `buffer.default_capacity` for most frames and add child frame names and their capacities under `buffer.capacities`. A static frame uses one sample.

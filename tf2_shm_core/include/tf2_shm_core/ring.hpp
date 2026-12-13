@@ -71,7 +71,8 @@ struct SearchCursor
 
 enum class InsertStatus
 {
-  accepted, older, duplicate, conflict, invalid, exhausted, registry_full, shm_budget_exceeded
+  accepted, older, duplicate, conflict, invalid, exhausted, registry_full, shm_budget_exceeded,
+  delegated, busy, listener_unavailable, stale_handle
 };
 
 /// Borrowed view of a mapped ring. The owning mapping must outlive the view.
@@ -139,5 +140,6 @@ private:
   std::uint64_t sequence_{0};
   std::uint64_t wake_calls_{0};
   std::uint64_t woken_{0};
+  bool delegated_{false};
 };
 }  // namespace tf2_shm

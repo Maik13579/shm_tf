@@ -13,7 +13,7 @@ One ROS 2 listener collects `/tf` and `/tf_static`, and clients look up the
 latest or historical transforms directly in shared memory. C, C++, and Python
 programs can also write and read transforms without ROS.
 
-[Overview](docs/overview.md) · [Build and install](docs/install.md) · [Getting started](docs/getting-started.md)
+[Overview](docs/overview.md) · [Build and install](docs/install.md) · [Getting started](docs/getting-started.md) · [Direct writers](docs/direct-writers.md)
 
 [Architecture](docs/architecture.md) · [Tracing](docs/tracing.md) · [Benchmarks](tf2_shm_benchmarks/README.md)
 

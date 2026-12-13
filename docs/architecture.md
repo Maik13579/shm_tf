@@ -13,7 +13,7 @@ One ROS 2 listener subscribes to `/tf` and `/tf_static`. It keeps a transform hi
 The listener owns the graph and creates the rings. It normally appends every
 sample and can reserve fixed edges whose producers append directly. Native
 readers can discover frames and look up transforms without a ROS node or an
-executor. [Configure direct writers](listener-configuration.md#write-a-fixed-edge-directly)
+executor. [Direct writers](direct-writers.md)
 
 ## Follow a lookup
 

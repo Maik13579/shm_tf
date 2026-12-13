@@ -7,7 +7,7 @@
 `TransformBroadcaster(node, qos=None)` accepts the same stamped transform,
 list, or iterable in `sendTransform()` as the stock Python broadcaster.
 Configure direct edges in the listener before starting the producer.
-[Listener configuration](../docs/listener-configuration.md#write-a-fixed-edge-directly)
+[Direct writers and listener setup](../docs/direct-writers.md)
 
 ```python
 from tf2_shm_ros_py import BroadcastMode, TransformBroadcaster

@@ -9,7 +9,7 @@ Use this package to ingest `/tf` and `/tf_static` from ROS 2 or to read the shar
 `tf2_shm_ros::TransformBroadcaster` accepts the same node, QoS, publisher options,
 and `sendTransform()` calls as the stock dynamic broadcaster. Configure your
 fixed edges in the listener first. The broadcaster finds and claims each
-configured ring on its first send. [Listener configuration](../docs/listener-configuration.md#write-a-fixed-edge-directly)
+configured ring on its first send. [Direct writers and listener setup](../docs/direct-writers.md)
 
 ```cpp
 #include <tf2_shm_ros/transform_broadcaster.hpp>

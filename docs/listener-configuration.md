@@ -37,9 +37,9 @@ ros2 run tf2_shm_ros tf2_shm_listener --ros-args --params-file listener.yaml
 
 ### Write a fixed edge directly
 
-If a local producer uses the native writer API, reserve its edge under
+If a local producer uses a direct writer, reserve its edge under
 `buffer.direct_writers`. The key is the **child** and the value is its fixed
-parent.
+parent. This example reserves the `map → odom` and `odom → base_link` edges.
 
 ```yaml
     buffer:
@@ -49,15 +49,8 @@ parent.
 ```
 
 The listener creates these rings at startup using the same capacity settings.
-One process at a time can claim each ring. A claimed ring accepts timestamped
-poses directly, and waiting readers wake when a sample arrives. The listener
-ignores `/tf` for the reserved children, including while their writer is offline.
-Use ordinary TF for children that can change parent. Choose a timestamp source
-consistent with the rest of the graph. Producers supply timestamps for direct
-appends, including when using simulation time. Reopen the handle after a
-listener restart. [C](standalone-c.md#write-one-configured-edge) ·
-[C++](standalone-cpp.md#write-one-configured-edge) ·
-[Python](standalone-python.md#write-one-configured-edge)
+It ignores `/tf` for the reserved children, including while their direct
+writer is offline. [When to use direct writers and how to connect a producer](direct-writers.md)
 
 ## Choose a ring size
 

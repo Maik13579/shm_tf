@@ -33,7 +33,8 @@ Readers can look up the latest or a historical transform, and wait for one
 that hasn’t arrived yet. The ROS wrappers expose TF2-style APIs that work with
 ROS timestamps and messages. The project also provides a CLI and viewers for
 RViz and rqt. On the publishing side, a local producer can append directly to
-a configured fixed-parent edge. [Listener configuration](listener-configuration.md)
+a configured fixed-parent edge to make new samples available sooner.
+[Direct writers](direct-writers.md)
 
 ## When to use it
 

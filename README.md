@@ -1,7 +1,13 @@
 # tf2_shm
 
-[![ROS 2 CI](https://github.com/Maik13579/tf2_shm/actions/workflows/ros2.yml/badge.svg?branch=main&event=push)](https://github.com/Maik13579/tf2_shm/actions/workflows/ros2.yml?query=branch%3Amain+event%3Apush)
-[![Native CI](https://github.com/Maik13579/tf2_shm/actions/workflows/native.yml/badge.svg?branch=main&event=push)](https://github.com/Maik13579/tf2_shm/actions/workflows/native.yml?query=branch%3Amain+event%3Apush)
+[![ROS 2 Humble](https://github.com/Maik13579/tf2_shm/actions/workflows/ros2-humble.yml/badge.svg?branch=main&event=push)](https://github.com/Maik13579/tf2_shm/actions/workflows/ros2-humble.yml?query=branch%3Amain+event%3Apush)
+[![ROS 2 Jazzy](https://github.com/Maik13579/tf2_shm/actions/workflows/ros2-jazzy.yml/badge.svg?branch=main&event=push)](https://github.com/Maik13579/tf2_shm/actions/workflows/ros2-jazzy.yml?query=branch%3Amain+event%3Apush)
+[![ROS 2 Lyrical](https://github.com/Maik13579/tf2_shm/actions/workflows/ros2-lyrical.yml/badge.svg?branch=main&event=push)](https://github.com/Maik13579/tf2_shm/actions/workflows/ros2-lyrical.yml?query=branch%3Amain+event%3Apush)
+[![ROS 2 Rolling](https://github.com/Maik13579/tf2_shm/actions/workflows/ros2-rolling.yml/badge.svg?branch=main&event=push)](https://github.com/Maik13579/tf2_shm/actions/workflows/ros2-rolling.yml?query=branch%3Amain+event%3Apush)
+
+[![Native C](https://github.com/Maik13579/tf2_shm/actions/workflows/native-c.yml/badge.svg?branch=main&event=push)](https://github.com/Maik13579/tf2_shm/actions/workflows/native-c.yml?query=branch%3Amain+event%3Apush)
+[![Native C++](https://github.com/Maik13579/tf2_shm/actions/workflows/native-cpp.yml/badge.svg?branch=main&event=push)](https://github.com/Maik13579/tf2_shm/actions/workflows/native-cpp.yml?query=branch%3Amain+event%3Apush)
+[![Native Python](https://github.com/Maik13579/tf2_shm/actions/workflows/native-python.yml/badge.svg?branch=main&event=push)](https://github.com/Maik13579/tf2_shm/actions/workflows/native-python.yml?query=branch%3Amain+event%3Apush)
 
 [TF2](https://docs.ros.org/en/jazzy/Concepts/Intermediate/About-Tf2.html) is
 the ROS 2 library that tracks how coordinate frames relate over time.
@@ -34,7 +40,7 @@ programs can also write and read transforms without ROS.
 
 ## Compatibility
 
-- ROS 2 CI covers Humble, Jazzy, Lyrical, and Rolling on x86-64, plus Jazzy on ARM64. Targets Linux on x86-64 and ARM64. The listener and compatibility wrappers use ROS 2. Native C, C++, and Python clients can read and write transforms without ROS. [CI matrix](.github/workflows/ros2.yml)
+- ROS 2 CI covers Humble, Jazzy, Lyrical, and Rolling on x86-64, plus Jazzy on ARM64. Targets Linux on x86-64 and ARM64. The listener and compatibility wrappers use ROS 2. Native C, C++, and Python clients can read and write transforms without ROS. [CI workflows](.github/workflows)
 - The C++ wrapper implements TF2’s buffer interfaces and supports `tf2_ros::MessageFilter`. The Python ROS wrapper supports TF2 lookup, transform, and async methods. Code that writes transforms or requires a concrete `tf2_ros::Buffer` needs an adapter.
 
 [Apache License 2.0](LICENSE)

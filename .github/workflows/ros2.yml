@@ -5,32 +5,28 @@
 name: Build and test ROS 2 packages
 
 on:
-  push:
-    branches: [main]
-  pull_request:
-    branches: [main]
+  workflow_call:
+    inputs:
+      rosdistro:
+        type: string
+        required: true
+      runner:
+        type: string
+        default: ubuntu-latest
 
 permissions:
   contents: read
 
 jobs:
   build:
-    runs-on: ${{ matrix.runner }}
-    strategy:
-      fail-fast: false
-      matrix:
-        rosdistro: [humble, jazzy, lyrical, rolling]
-        runner: [ubuntu-latest]
-        include:
-          - rosdistro: jazzy
-            runner: ubuntu-24.04-arm
+    runs-on: ${{ inputs.runner }}
     container:
-      image: ros:${{ matrix.rosdistro }}-ros-base
+      image: ros:${{ inputs.rosdistro }}-ros-base
     defaults:
       run:
         shell: bash
     env:
-      ROS_DISTRO: ${{ matrix.rosdistro }}
+      ROS_DISTRO: ${{ inputs.rosdistro }}
       ROS_DOMAIN_ID: '71'
       CMAKE_BUILD_PARALLEL_LEVEL: '4'
       MAKEFLAGS: -j4

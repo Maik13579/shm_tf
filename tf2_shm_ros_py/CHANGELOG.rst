@@ -2,6 +2,14 @@
 Changelog for package tf2_shm_ros_py
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+0.3.0 (2026-12-13)
+------------------
+* Add ``TransformBroadcaster.sendTransformBatch()`` with a per-transform
+  direct-write result and optional publication of the original batch on
+  ``/tf``.
+* Document buffer lookups, asynchronous waits, and broadcasting under
+  ``docs/api``.
+
 0.2.0 (2026-12-13)
 ------------------
 * Add a Python ``TransformBroadcaster`` with direct writes and optional

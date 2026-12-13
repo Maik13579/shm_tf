@@ -2,6 +2,19 @@
 Changelog for package tf2_shm_core
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+0.3.0 (2026-12-13)
+------------------
+* Pack one-sample static transform rings into shared pages. A 4 KiB
+  page holds 21 static rings, and readers share the mapping for that page.
+* Import only new descriptors after append-only graph revisions and retain
+  previously cached paths.
+* Add ``GraphWriter::insert_batch()`` for ordered static and dynamic writes.
+  Publish all accepted topology changes in one revision and report each
+  insertion separately.
+* Advance the shared-memory registry ABI to 2. Upgrade the listener,
+  clients, and direct writers together, then restart them.
+* Document the native C++ API under ``docs/api``.
+
 0.2.0 (2026-12-13)
 ------------------
 * Reserve dynamic rings for configured fixed-parent edges at graph startup.

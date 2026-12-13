@@ -2,6 +2,12 @@
 Changelog for package tf2_shm_cli
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+0.3.0 (2026-12-13)
+------------------
+* Report the listener and client registry ABI versions in
+  ``ros2 tf2_shm doctor`` when they differ.
+* Account for packed static pages once in the listener's shared-memory totals.
+
 0.2.0 (2026-12-13)
 ------------------
 * Include direct-writer control allocations in the shared-memory totals

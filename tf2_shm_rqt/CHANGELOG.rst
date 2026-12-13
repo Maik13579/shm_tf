@@ -2,6 +2,11 @@
 Changelog for package tf2_shm_rqt
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+0.3.0 (2026-12-13)
+------------------
+* Align the plugin package version with the ``tf2_shm`` 0.3.0 release
+  and its registry ABI 2.
+
 0.2.0 (2026-12-13)
 ------------------
 * Align the plugin package version with the ``tf2_shm`` 0.2.0 release.

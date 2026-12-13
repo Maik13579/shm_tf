@@ -2,6 +2,13 @@
 Changelog for package tf2_shm_c
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+0.3.0 (2026-12-13)
+------------------
+* Add ``tf2_shm_writer_insert_batch()`` for static and dynamic writes,
+  with one status per update and one revision for topology changes.
+* Document the C functions, handle ownership, and status codes under
+  ``docs/api``.
+
 0.2.0 (2026-12-13)
 ------------------
 * Allow a C graph writer to reserve fixed-parent edges at startup.

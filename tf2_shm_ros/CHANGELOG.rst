@@ -2,6 +2,14 @@
 Changelog for package tf2_shm_ros
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+0.3.0 (2026-12-13)
+------------------
+* Process each ``/tf`` or ``/tf_static`` message as one topology update.
+  Existing rings continue to publish and notify per sample.
+* Add ``TransformBroadcaster::sendTransformBatch()`` with a direct-write
+  outcome per transform and one ROS message in hybrid modes.
+* Use registry ABI 2. Deploy updated listeners and clients together.
+
 0.2.0 (2026-12-13)
 ------------------
 * Add the ``buffer.direct_writers`` listener parameter to reserve dynamic

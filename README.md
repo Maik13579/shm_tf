@@ -3,7 +3,8 @@
 [![ROS 2 CI](https://github.com/Maik13579/tf2_shm/actions/workflows/ros2.yml/badge.svg?branch=main&event=push)](https://github.com/Maik13579/tf2_shm/actions/workflows/ros2.yml?query=branch%3Amain+event%3Apush)
 [![Native CI](https://github.com/Maik13579/tf2_shm/actions/workflows/native.yml/badge.svg?branch=main&event=push)](https://github.com/Maik13579/tf2_shm/actions/workflows/native.yml?query=branch%3Amain+event%3Apush)
 
-TF2 is the ROS 2 library that tracks how coordinate frames relate over time.
+[TF2](https://docs.ros.org/en/jazzy/Concepts/Intermediate/About-Tf2.html) is
+the ROS 2 library that tracks how coordinate frames relate over time.
 If a lidar detects a point, TF2 lets you express that point in map coordinates
 using the robot’s pose when the scan was taken.
 

@@ -6,6 +6,7 @@
 /// \brief Create, publish, and retire shared discovery and registry objects.
 
 #include "registry_internal.hpp"
+#include "ring_internal.hpp"
 
 #include <sys/file.h>
 #include <sys/inotify.h>
@@ -112,8 +113,9 @@ bool instance_file(std::string_view suffix)
   }
   suffix.remove_prefix(17);
   if (suffix == "registry" || suffix == "pending" || suffix == "direct") {return true;}
-  if (suffix.substr(0, 6) != "frame_") {return false;}
-  suffix.remove_prefix(6);
+  if (suffix.substr(0, 6) == "frame_") {suffix.remove_prefix(6);}
+  else if (suffix.substr(0, 7) == "static_") {suffix.remove_prefix(7);}
+  else {return false;}
   return !suffix.empty() && suffix.find_first_not_of("0123456789") == std::string_view::npos;
 }
 
@@ -248,15 +250,19 @@ void RegistryOwner::begin() noexcept
   std::atomic_thread_fence(release);
 }
 
-void RegistryOwner::publish(const FrameInfo & frame) noexcept
+void RegistryOwner::publish(const FrameInfo & frame, std::uint32_t static_slot) noexcept
 {
   auto & entry = descriptors_[frame.id];
   if (!entry.version.load(relaxed)) {
     std::memcpy(entry.name, frame.name.c_str(), frame.name.size() + 1);
   }
+  if (frame.id <= header_->frame_count.load(relaxed)) {
+    header_->last_existing_frame_change.store(revision_ + 2U, relaxed);
+  }
   entry.parent.store(frame.parent, relaxed);
   entry.capacity.store(frame.capacity, relaxed);
   entry.is_static.store(frame.is_static ? 1U : 0U, relaxed);
+  entry.static_slot.store(static_slot, relaxed);
   entry.version.store(revision_ + 2U, relaxed);
 }
 
@@ -294,14 +300,23 @@ RegistryMapping::RegistryMapping(const std::string & base, std::uint64_t instanc
 : mapping(SharedMemory::open(base + "_registry", registry_file_size(base + "_registry"), prefault)),
   header(static_cast<const RegistryHeader *>(mapping.data())),
   descriptors(reinterpret_cast<const FrameDescriptor *>(
-    static_cast<const std::byte *>(mapping.data()) + sizeof(RegistryHeader)))
+    static_cast<const std::byte *>(mapping.data()) + sizeof(RegistryHeader))),
+  page_size(system_page_size())
 {
-  if (header->magic.load(acquire) != registry_magic || header->abi != abi_version ||
+  if (header->magic.load(acquire) != registry_magic || header->abi != registry_abi_version ||
     header->instance != instance || !header->max_frames || header->max_frames > max_registry_frames ||
     registry_file_size(base + "_registry") != registry_size(header->max_frames))
   {
     throw std::runtime_error("invalid frame registry");
   }
+}
+
+const SharedMemory & RegistryMapping::static_page(const std::string & name, bool prefault) const
+{
+  std::lock_guard lock(static_pages_mutex_);
+  const auto found = static_pages_.find(name);
+  if (found != static_pages_.end()) {return found->second;}
+  return static_pages_.try_emplace(name, SharedMemory::open(name, page_size, prefault)).first->second;
 }
 
 WaitStatus wait_for_discovery(const std::string & name, Deadline deadline, int stop_fd,

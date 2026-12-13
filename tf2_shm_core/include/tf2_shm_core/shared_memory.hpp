@@ -39,11 +39,14 @@ public:
   void * writable() const noexcept {return writable_ ? address_ : nullptr;}
 
 private:
+  friend class RingReader;
+  friend class RingWriter;
+  SharedMemory() noexcept = default;
   SharedMemory(void * address, std::size_t size, std::string name, bool writable);
-  void * address_;
-  std::size_t size_;
+  void * address_{};
+  std::size_t size_{};
   std::string name_;
-  bool writable_;
+  bool writable_{};
 };
 
 using Deadline = std::chrono::steady_clock::time_point;

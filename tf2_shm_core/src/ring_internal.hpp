@@ -8,6 +8,16 @@
 
 namespace tf2_shm::detail
 {
+struct StaticRingLocation
+{
+  std::uint32_t page;
+  std::uint32_t offset;
+};
+
+std::size_t system_page_size();
+StaticRingLocation static_ring_location(std::uint32_t slot, std::size_t page_size) noexcept;
+std::string static_page_object(const std::string & base, std::uint32_t page);
+
 struct WritableRing
 {
   RingHeader * header;

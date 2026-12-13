@@ -10,6 +10,7 @@
 
 #include "registry_internal.hpp"
 #include "direct_internal.hpp"
+#include "ring_internal.hpp"
 
 #include <cerrno>
 #include <limits>
@@ -22,13 +23,6 @@ namespace tf2_shm
 {
 namespace
 {
-std::size_t system_page_size()
-{
-  const auto size = sysconf(_SC_PAGESIZE);
-  if (size <= 0) {throw std::runtime_error("could not determine shared memory page size");}
-  return static_cast<std::size_t>(size);
-}
-
 std::size_t reserved_size(std::size_t size, std::size_t page_size)
 {
   return (size + page_size - 1) / page_size * page_size;
@@ -112,10 +106,11 @@ struct GraphWriter::Frame
   std::unique_ptr<RingWriter> ring;
   detail::DirectGate * direct{};
   std::uint64_t out_of_order{};
+  std::uint32_t static_slot{};
 };
 
 GraphWriter::GraphWriter(WriterOptions options)
-: page_size_(system_page_size()), options_(checked(std::move(options), page_size_)),
+: page_size_(detail::system_page_size()), options_(checked(std::move(options), page_size_)),
   registry_(std::make_unique<detail::RegistryOwner>(options_))
 {
   frames_.reserve(std::size_t(options_.max_frames) + 1U);
@@ -270,12 +265,18 @@ Insertion GraphWriter::insert(const std::string & parent, const std::string & ch
 
   if (existing && existing->sequence_ == max_sequence) {return reject(InsertStatus::exhausted);}
   std::uint32_t capacity = 0;
+  std::size_t previous_bytes = 0;
   if (!existing) {
     capacity = is_static ? 1U : child_capacity(options_, child);
     const auto * reserved = known_child == ids_.end() ? nullptr :
       frames_[known_child->second].ring.get();
-    const auto new_bytes = reserved_size(ring_size(capacity), page_size_);
-    const auto previous_bytes = reserved ?
+    auto new_bytes = reserved_size(ring_size(capacity), page_size_);
+    if (is_static) {
+      const auto slot = static_cast<std::uint32_t>(stats_.static_frames + 1U);
+      const auto location = detail::static_ring_location(slot, page_size_);
+      new_bytes = location.page == static_pages_.size() ? page_size_ : 0U;
+    }
+    previous_bytes = reserved ?
       reserved_size(ring_size(reserved->view().header->capacity), page_size_) : 0U;
     if (options_.max_shm_bytes &&
       stats_.reserved_bytes - previous_bytes + new_bytes > options_.max_shm_bytes)
@@ -303,23 +304,25 @@ Insertion GraphWriter::insert(const std::string & parent, const std::string & ch
   const bool created = !frame.info.has_buffer;
   if (created) {
     try {
-      auto name = frame_object(registry_->instance_name(), id);
-      if (frame.ring) {
-        --stats_.reserved_rings;
-        if (is_static) {
-          // A configured ring has no readers yet. Static TF gets its own one-sample ring.
-          const auto size = ring_size(frame.ring->view().header->capacity);
-          stats_.allocated -= size;
-          stats_.reserved_bytes -= reserved_size(size, page_size_);
-          frame.ring.reset();
+      if (is_static) {
+        const auto reserved_ring_bytes = frame.ring ? ring_size(frame.ring->view().header->capacity) : 0U;
+        reserve_static_ring(frame);
+        if (reserved_ring_bytes) {
+          --stats_.reserved_rings;
+          stats_.allocated -= reserved_ring_bytes;
+          stats_.reserved_bytes -= previous_bytes;
         }
+      } else {
+        auto name = frame_object(registry_->instance_name(), id);
+        if (frame.ring) {
+          --stats_.reserved_rings;
+        } else {
+          frame.ring = std::make_unique<RingWriter>(name, id, capacity, false);
+          stats_.allocated += ring_size(capacity);
+          stats_.reserved_bytes += reserved_size(ring_size(capacity), page_size_);
+        }
+        frame.info.shm_name = std::move(name);
       }
-      if (!frame.ring) {
-        frame.ring = std::make_unique<RingWriter>(name, id, capacity, is_static);
-        stats_.allocated += ring_size(capacity);
-        stats_.reserved_bytes += reserved_size(ring_size(capacity), page_size_);
-      }
-      frame.info.shm_name = std::move(name);
     } catch (...) {
       rollback();
       throw;
@@ -351,12 +354,33 @@ Insertion GraphWriter::insert(const std::string & parent, const std::string & ch
     for (std::size_t i = previous_size; i < frames_.size(); ++i) {
       if (i != id) {registry_->publish(frames_[i].info);}
     }
-    registry_->publish(frame.info);
+    registry_->publish(frame.info, frame.static_slot);
     commit_graph_change();
   }
   TF2_SHM_TRACE(sample_published, timestamp, child.c_str(), registry_->instance_name().c_str(),
     id, changed);
   return {status, changed, previous};
+}
+
+void GraphWriter::reserve_static_ring(Frame & frame)
+{
+  const auto slot = static_cast<std::uint32_t>(stats_.static_frames + 1U);
+  const auto location = detail::static_ring_location(slot, page_size_);
+  auto name = detail::static_page_object(registry_->instance_name(), location.page);
+  std::optional<SharedMemory> page;
+  if (location.page == static_pages_.size()) {page.emplace(SharedMemory::create(name, page_size_));}
+  auto * bytes = static_cast<std::byte *>(
+    page ? page->writable() : static_pages_[location.page].writable());
+  auto ring = std::unique_ptr<RingWriter>(new RingWriter(bytes + location.offset, frame.info.id));
+  if (page) {
+    static_pages_.push_back(std::move(*page));
+    stats_.allocated += page_size_;
+    stats_.reserved_bytes += page_size_;
+  }
+  frame.ring = std::move(ring);
+  frame.static_slot = slot;
+  frame.info.shm_name = std::move(name);
+  frame.info.shm_offset = location.offset;
 }
 
 void GraphWriter::commit_graph_change() noexcept

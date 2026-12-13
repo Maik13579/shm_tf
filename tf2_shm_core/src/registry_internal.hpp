@@ -30,7 +30,7 @@ public:
   /// Publish discovery after the writer finishes initializing its registry.
   void start() noexcept;
   void begin() noexcept;
-  void publish(const FrameInfo & frame) noexcept;
+  void publish(const FrameInfo & frame, std::uint32_t static_slot = 0) noexcept;
   void commit(std::uint32_t count) noexcept;
   void heartbeat() noexcept;
   void stop() noexcept;

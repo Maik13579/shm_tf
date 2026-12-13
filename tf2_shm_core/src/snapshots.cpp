@@ -7,6 +7,7 @@
 
 #include "buffer_internal.hpp"
 #include "direct_internal.hpp"
+#include "ring_internal.hpp"
 
 #include <sys/stat.h>
 
@@ -17,6 +18,7 @@
 #include <stdexcept>
 #include <system_error>
 #include <tuple>
+#include <unordered_set>
 
 namespace tf2_shm::detail
 {
@@ -28,7 +30,8 @@ constexpr auto release = std::memory_order_release;
 bool same_mapping(const FrameInfo & a, const FrameInfo & b)
 {
   return a.name == b.name && a.shm_name == b.shm_name && a.capacity == b.capacity &&
-         a.shm_size == b.shm_size && a.is_static == b.is_static && a.has_buffer == b.has_buffer;
+         a.shm_size == b.shm_size && a.shm_offset == b.shm_offset &&
+         a.is_static == b.is_static && a.has_buffer == b.has_buffer;
 }
 
 }  // namespace
@@ -142,7 +145,9 @@ std::shared_ptr<const Snapshot> GraphCache::refresh(const std::shared_ptr<const 
   fresh->revision = revision;
   fresh->generation = token & ~online_bit;
   const auto count = header.frame_count.load(acquire);
-  const bool imported = import_frames(*fresh, previous.get(), base, count);
+  const bool append_only = previous &&
+    header.last_existing_frame_change.load(std::memory_order_relaxed) <= previous->revision;
+  const bool imported = import_frames(*fresh, previous.get(), base, count, append_only);
   std::atomic_thread_fence(acquire);
   if (header.revision.load(std::memory_order_relaxed) != revision ||
     discovery_header.state.load(acquire) != token)
@@ -150,10 +155,11 @@ std::shared_ptr<const Snapshot> GraphCache::refresh(const std::shared_ptr<const 
     return {};
   }
   if (!imported) {throw std::runtime_error("invalid frame registry descriptors");}
-  if (previous) {retain_paths(*fresh, *previous);}
+  if (previous) {retain_paths(*fresh, *previous, append_only);}
   if (options.eager_mapping) {
     Attempt attempt{*fresh, options};
-    for (FrameId id = 1; id <= count; ++id) {
+    const auto first = append_only ? static_cast<FrameId>(previous->frames.size()) : 1U;
+    for (FrameId id = first; id <= count; ++id) {
       if (fresh->frames[id].info.has_buffer && !attempt.map(id)) {
         throw std::runtime_error("could not eagerly map frame ring");
       }
@@ -164,7 +170,7 @@ std::shared_ptr<const Snapshot> GraphCache::refresh(const std::shared_ptr<const 
 }
 
 bool import_frames(Snapshot & fresh, const Snapshot * previous, const std::string & base,
-  std::uint32_t count)
+  std::uint32_t count, bool append_only)
 {
   const auto & registry = *fresh.registry;
   if (count > registry.header->max_frames ||
@@ -172,11 +178,14 @@ bool import_frames(Snapshot & fresh, const Snapshot * previous, const std::strin
   {
     return false;
   }
+  fresh.frames.reserve(count + 1U);
+  if (append_only) {fresh.frames = previous->frames;}
+  const auto first = append_only ? static_cast<FrameId>(fresh.frames.size()) : 1U;
   fresh.frames.resize(count + 1U);
   if (previous) {fresh.names = previous->names;}
   fresh.names.reserve(count);
   const auto ring_prefix = instance_base(base, fresh.token & ~online_bit);
-  for (FrameId id = 1; id <= count; ++id) {
+  for (FrameId id = first; id <= count; ++id) {
     auto & frame = fresh.frames[id];
     const auto & descriptor = registry.descriptors[id];
     const auto version = descriptor.version.load(std::memory_order_relaxed);
@@ -194,13 +203,23 @@ bool import_frames(Snapshot & fresh, const Snapshot * previous, const std::strin
     info.parent = descriptor.parent.load(std::memory_order_relaxed);
     info.capacity = descriptor.capacity.load(std::memory_order_relaxed);
     info.is_static = descriptor.is_static.load(std::memory_order_relaxed) != 0;
+    const auto static_slot = descriptor.static_slot.load(std::memory_order_relaxed);
     info.has_buffer = info.capacity != 0;
-    if (info.parent > count || info.parent == id || info.has_buffer != (info.parent != invalid_frame)) {
+    if (info.parent > count || info.parent == id || info.has_buffer != (info.parent != invalid_frame) ||
+      static_cast<bool>(static_slot) != info.is_static || static_slot > count ||
+      (info.is_static && !info.has_buffer))
+    {
       return false;
     }
     if (info.has_buffer) {
       if (!valid_capacity(info.capacity) || (info.is_static && info.capacity != 1U)) {return false;}
-      info.shm_name = frame_object(ring_prefix, id);
+      if (static_slot) {
+        const auto location = static_ring_location(static_slot, registry.page_size);
+        info.shm_name = static_page_object(ring_prefix, location.page);
+        info.shm_offset = location.offset;
+      } else {
+        info.shm_name = frame_object(ring_prefix, id);
+      }
       info.shm_size = ring_size(info.capacity);
       if (old && old->info.has_buffer) {
         if (!same_mapping(old->info, info)) {return false;}
@@ -214,7 +233,7 @@ bool import_frames(Snapshot & fresh, const Snapshot * previous, const std::strin
   return true;
 }
 
-void retain_paths(Snapshot & fresh, const Snapshot & previous)
+void retain_paths(Snapshot & fresh, const Snapshot & previous, bool append_only)
 {
   const auto unchanged = [&](const detail::Edge & edge) {
       return fresh.frames[edge.child].info.parent == edge.parent &&
@@ -223,8 +242,9 @@ void retain_paths(Snapshot & fresh, const Snapshot & previous)
   for (std::size_t i = 0; i < previous.paths.size(); ++i) {
     const auto & old = previous.paths[i];
     const auto * path = old.path.load(std::memory_order_acquire);
-    if (path && std::all_of(path->source_edges.begin(), path->source_edges.end(), unchanged) &&
-      std::all_of(path->target_edges.begin(), path->target_edges.end(), unchanged))
+    if (path && (append_only || (
+      std::all_of(path->source_edges.begin(), path->source_edges.end(), unchanged) &&
+      std::all_of(path->target_edges.begin(), path->target_edges.end(), unchanged))))
     {
       fresh.paths[i].owner = old.owner;
       fresh.paths[i].path.store(path, std::memory_order_relaxed);
@@ -252,12 +272,17 @@ Status Attempt::buffer_info(const std::string & base, Buffer::BufferInfo & outpu
   {
     return Status::mapping_error;
   }
+  std::unordered_set<std::string_view> counted_static_pages;
   for (std::size_t i = 1; i < snapshot.frames.size(); ++i) {
     const auto & frame = snapshot.frames[i].info;
     if (frame.has_buffer) {
       ++(frame.is_static ? output.static_frames : output.dynamic_frames);
       output.published_ring_bytes += frame.shm_size;
-      if (!count_blocks(frame.shm_name, true)) {return Status::mapping_error;}
+      if ((!frame.is_static || counted_static_pages.insert(frame.shm_name).second) &&
+        !count_blocks(frame.shm_name, true))
+      {
+        return Status::mapping_error;
+      }
     } else if (!count_blocks(frame_object(instance, frame.id), false)) {
       // A root may have a preallocated ring that has not been published yet.
       return Status::mapping_error;

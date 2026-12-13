@@ -88,8 +88,8 @@ struct GraphCache
 std::shared_ptr<GraphCache> make_graph_cache(ClientOptions options);
 
 bool import_frames(Snapshot & fresh, const Snapshot * previous, const std::string & base,
-  std::uint32_t count);
-void retain_paths(Snapshot & fresh, const Snapshot & previous);
+  std::uint32_t count, bool append_only);
+void retain_paths(Snapshot & fresh, const Snapshot & previous, bool append_only);
 
 struct Attempt
 {

@@ -14,6 +14,8 @@
 
 namespace tf2_shm
 {
+namespace detail {struct Attempt;}
+
 inline constexpr std::uint32_t abi_version = 1;
 inline constexpr std::uint64_t ring_magic = 0x54463253484d5231ULL;
 inline constexpr std::uint64_t max_sequence = UINT64_MAX >> 1;
@@ -94,7 +96,7 @@ struct RingView
     SearchCursor * cursor = nullptr, std::uint64_t * sequence = nullptr, bool use_latest = true) const noexcept;
 };
 
-/// Validates and owns a read-only mapping of one ring.
+/// Validates the read-only backing of one ring.
 class RingReader
 {
 public:
@@ -104,6 +106,9 @@ public:
   const RingView & view() const noexcept {return view_;}
 
 private:
+  friend struct detail::Attempt;
+  RingReader(const SharedMemory & page, std::uint32_t offset, FrameId frame);
+
   SharedMemory mapping_;
   RingView view_;
 };
@@ -129,6 +134,9 @@ public:
 
 private:
   friend class GraphWriter;
+  RingWriter(void * storage, FrameId frame);
+  RingWriter(SharedMemory mapping, void * storage, FrameId frame,
+    std::uint32_t capacity, bool is_static);
   InsertStatus insert_normalized(const Sample & sample, bool * overwritten);
 
   SharedMemory mapping_;

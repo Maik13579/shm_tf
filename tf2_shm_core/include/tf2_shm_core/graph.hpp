@@ -23,13 +23,14 @@ struct FrameInfo
   std::uint32_t capacity{};
   std::uint64_t shm_size{};
   bool is_static{}, has_buffer{};
+  std::uint32_t shm_offset{};  // Offset of the ring within its shared-memory object.
 };
 
 struct Graph
 {
   std::string instance_id;
   std::uint64_t revision{};
-  std::uint32_t abi{abi_version};
+  std::uint32_t abi{registry_abi_version};
   std::vector<FrameInfo> frames;
 };
 
@@ -103,12 +104,15 @@ public:
 private:
   struct Frame;
   FrameId intern(const std::string & name);
+  void reserve_static_ring(Frame & frame);
   void commit_graph_change() noexcept;
   std::size_t page_size_;
   WriterOptions options_;
   std::unique_ptr<detail::RegistryOwner> registry_;
   std::unique_ptr<detail::DirectControls> direct_;
   std::unordered_map<std::string, FrameId> ids_;
+  // The frame rings borrow these pages and are destroyed first.
+  std::vector<SharedMemory> static_pages_;
   std::vector<Frame> frames_;
   WriterStats stats_;
 };

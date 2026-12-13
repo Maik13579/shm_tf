@@ -41,9 +41,9 @@ Pose x(double value)
 }
 
 // Count the read-only reader mappings while excluding the writable writer mapping.
-std::size_t reader_ring_mappings(const GraphWriter & writer)
+std::size_t reader_ring_mappings(const GraphWriter & writer, const char * kind = "_frame_")
 {
-  const auto prefix = "/dev/shm/" + writer.graph().instance_id + "_frame_";
+  const auto prefix = "/dev/shm/" + writer.graph().instance_id + kind;
   std::ifstream maps("/proc/self/maps");
   std::size_t count = 0;
   for (std::string line; std::getline(maps, line);) {
@@ -506,6 +506,71 @@ TEST(Buffer, ReportsPageRoundedSharedMemoryReservations)
   EXPECT_EQ(writer.stats().reserved_bytes, base + page + round(ring_size(1024)));
   ASSERT_EQ(reader.bufferInfo(info), Status::ok);
   EXPECT_EQ(info.reserved_shm_bytes, writer.stats().reserved_bytes);
+}
+
+TEST(Buffer, PacksStaticRingsAndSharesReadOnlyPageMappings)
+{
+  const auto page = static_cast<std::size_t>(sysconf(_SC_PAGESIZE));
+  const auto count = page / ring_size(1) + 1U;
+  Config config;
+  config.writer.max_frames = count + 1U;
+  GraphWriter writer(config.writer);
+  Buffer reader(config.reader), other(config.reader);
+  const auto baseline = writer.stats().reserved_bytes;
+  for (std::size_t i = 0; i < count; ++i) {
+    const auto parent = i == 1 ? "static_0" : "root";
+    const auto child = "static_" + std::to_string(i);
+    ASSERT_EQ(writer.insert(parent, child, 1, x(i + 1), true).status, InsertStatus::accepted);
+    const auto pose = reader.lookupTransform("root", child, 100);
+    ASSERT_TRUE(pose);
+    EXPECT_DOUBLE_EQ(pose.pose.translation.x(), i == 1 ? 3 : i + 1);
+  }
+  EXPECT_EQ(reader_ring_mappings(writer, "_static_"), 2U);
+  EXPECT_EQ(reader_ring_mappings(writer), 0U);
+  ASSERT_EQ(other.prepare(other.getFrameId("root"), other.getFrameId("static_1")), Status::ok);
+  EXPECT_EQ(reader_ring_mappings(writer, "_static_"), 2U);
+  Buffer::BufferInfo info;
+  ASSERT_EQ(reader.bufferInfo(info), Status::ok);
+  EXPECT_EQ(info.static_frames, count);
+  EXPECT_EQ(info.published_ring_bytes, count * ring_size(1));
+  EXPECT_EQ(info.reserved_shm_bytes, baseline + 2U * page);
+  EXPECT_EQ(writer.stats().reserved_bytes, info.reserved_shm_bytes);
+
+  const auto revision = writer.graph().revision;
+  ASSERT_EQ(writer.insert("root", "static_0", 2, x(10), true).status, InsertStatus::accepted);
+  EXPECT_EQ(writer.graph().revision, revision);
+  EXPECT_DOUBLE_EQ(other.lookupTransform("root", "static_1", 100).pose.translation.x(), 12);
+  writer.reset();
+  const auto retained = other.lookupTransform("root", "static_1", 100);
+  ASSERT_TRUE(retained);
+  EXPECT_DOUBLE_EQ(retained.pose.translation.x(), 12);
+}
+
+TEST(Buffer, ImportsExistingFrameChangesSkippedAcrossSeveralRevisions)
+{
+  Config config;
+  GraphWriter writer(config.writer);
+  Buffer reader(config.reader);
+  ASSERT_EQ(writer.insert("root", "sensor", 1, x(2), true).status, InsertStatus::accepted);
+  const auto sensor = reader.getFrameId("sensor");
+  const auto root = reader.getFrameId("root");
+  ASSERT_EQ(reader.prepare(root, sensor), Status::ok);
+
+  ASSERT_EQ(writer.insert("root", "added", 1, x(5), true).status, InsertStatus::accepted);
+  EXPECT_DOUBLE_EQ(reader.lookupTransform("root", "added", 100).pose.translation.x(), 5);
+  EXPECT_DOUBLE_EQ(reader.lookupTransform(root, sensor, 100).pose.translation.x(), 2);
+
+  ASSERT_EQ(writer.insert("world", "root", 1, x(10), true).status, InsertStatus::accepted);
+  ASSERT_EQ(writer.insert("world", "extra", 1, x(4), true).status, InsertStatus::accepted);
+  const auto attached = reader.lookupTransform("world", "sensor", 100);
+  ASSERT_TRUE(attached);
+  EXPECT_DOUBLE_EQ(attached.pose.translation.x(), 12);
+
+  ASSERT_EQ(writer.insert("world", "sensor", 2, x(3), true).status, InsertStatus::accepted);
+  ASSERT_EQ(writer.insert("world", "tail", 1, x(1), true).status, InsertStatus::accepted);
+  const auto reparented = reader.lookupTransform("world", "sensor", 100);
+  ASSERT_TRUE(reparented);
+  EXPECT_DOUBLE_EQ(reparented.pose.translation.x(), 3);
 }
 
 TEST(Buffer, MatchingHandlesShareRingMappingsAndCloseIndependently)

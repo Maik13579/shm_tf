@@ -153,8 +153,14 @@ const RingView * Attempt::map(FrameId id) const
   if (!mapping.owner) {
     const auto & info = frame.info;
     try {
-      mapping.owner = std::make_unique<RingReader>(info.shm_name, info.shm_size,
-        info.id, info.capacity, info.is_static, options.prefault);
+      if (info.is_static) {
+        // The snapshot's registry owns all pages borrowed by its rings.
+        const auto & page = snapshot.registry->static_page(info.shm_name, options.prefault);
+        mapping.owner.reset(new RingReader(page, info.shm_offset, info.id));
+      } else {
+        mapping.owner = std::make_unique<RingReader>(info.shm_name, info.shm_size,
+          info.id, info.capacity, false, options.prefault);
+      }
     } catch (const std::runtime_error &) {
       return nullptr;
     }

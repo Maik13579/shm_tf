@@ -17,6 +17,8 @@
 
 #include <functional>
 #include <memory>
+#include <optional>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -27,6 +29,14 @@ enum class BroadcastMode {shm_only, shm_then_tf, tf_then_shm};
 struct BroadcasterOptions : tf2_shm::NamespaceOptions
 {
   BroadcastMode mode{BroadcastMode::shm_then_tf};
+};
+
+struct BroadcastResult
+{
+  /// Empty if the update had no direct ring or storing it threw.
+  std::optional<tf2_shm::InsertStatus> status;
+  /// Direct-write failure message, if any. An ordinary ROS-only edge is valid in hybrid mode.
+  std::string error;
 };
 
 /// Broadcast dynamic TF using direct rings and an optional standard ROS publisher.
@@ -82,6 +92,10 @@ public:
 
   void sendTransform(const geometry_msgs::msg::TransformStamped & transform);
   void sendTransform(const std::vector<geometry_msgs::msg::TransformStamped> & transforms);
+  /// Send one batch and report the direct-write outcome for each input in order.
+  /// If enabled, ROS publication sends the original batch and may throw on failure.
+  std::vector<BroadcastResult> sendTransformBatch(
+    const std::vector<geometry_msgs::msg::TransformStamped> & transforms);
 
 private:
   using Transform = geometry_msgs::msg::TransformStamped;
@@ -99,7 +113,7 @@ private:
 
   TransformBroadcaster(ImplTag, const NodeTopicsInterface::SharedPtr & node_topics,
     const BroadcasterOptions & options);
-  void send(const Transform * transforms, std::size_t count);
+  void send(const Transform * transforms, std::size_t count, BroadcastResult * output = nullptr);
 
   struct Impl;
   std::unique_ptr<Impl> impl_;

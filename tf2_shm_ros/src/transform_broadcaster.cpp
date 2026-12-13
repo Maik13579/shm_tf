@@ -44,11 +44,14 @@ struct TransformBroadcaster::Impl
   Impl(const NodeTopicsInterface::SharedPtr & topics, const BroadcasterOptions & options)
   : mode(options.mode), writers(writer_space(options, topics)) {}
 
-  void write(const Transform * transforms, std::size_t count)
+  void write(const Transform * transforms, std::size_t count, BroadcastResult * output)
   {
     std::string first_error;
-    const auto report = [&](const Transform & tf, const char * reason) {
-        if (mode == BroadcastMode::shm_only) {
+    const auto report = [&](std::size_t i, const char * reason) {
+        const auto & tf = transforms[i];
+        if (output) {
+          output[i].error = reason;
+        } else if (mode == BroadcastMode::shm_only) {
           if (first_error.empty()) {
             first_error = "Could not write " + tf.header.frame_id + " to " +
               tf.child_frame_id + " in shared memory (" + reason + ")";
@@ -71,15 +74,16 @@ struct TransformBroadcaster::Impl
             static_cast<tf2_shm::Timestamp>(stamp.sec) * 1000000000 + stamp.nanosec,
             {{rot.w, rot.x, rot.y, rot.z}, {pos.x, pos.y, pos.z}});
       } catch (const std::exception & error) {
-        report(tf, error.what());
+        report(i, error.what());
         continue;
       }
+      if (output) {output[i].status = result;}
       if (!result) {
-        if (mode == BroadcastMode::shm_only) {report(tf, "no configured ring available");}
+        if (mode == BroadcastMode::shm_only) {report(i, "no configured ring available");}
       } else if (*result != tf2_shm::InsertStatus::accepted &&
         *result != tf2_shm::InsertStatus::duplicate)
       {
-        report(tf, write_error(*result));
+        report(i, write_error(*result));
       }
     }
     if (!first_error.empty()) {throw std::runtime_error(first_error);}
@@ -108,7 +112,16 @@ void TransformBroadcaster::sendTransform(const std::vector<Transform> & transfor
   send(transforms.data(), transforms.size());
 }
 
-void TransformBroadcaster::send(const Transform * transforms, std::size_t count)
+std::vector<BroadcastResult> TransformBroadcaster::sendTransformBatch(
+  const std::vector<Transform> & transforms)
+{
+  std::vector<BroadcastResult> results(transforms.size());
+  if (!transforms.empty()) {send(transforms.data(), transforms.size(), results.data());}
+  return results;
+}
+
+void TransformBroadcaster::send(const Transform * transforms, std::size_t count,
+  BroadcastResult * output)
 {
   std::lock_guard lock(impl_->mutex);
   if (impl_->mode == BroadcastMode::tf_then_shm) {
@@ -116,13 +129,13 @@ void TransformBroadcaster::send(const Transform * transforms, std::size_t count)
       publish_(transforms, count);
     } catch (...) {
       // The local path can still deliver a sample when ROS publication fails.
-      impl_->write(transforms, count);
+      impl_->write(transforms, count, output);
       throw;
     }
-    impl_->write(transforms, count);
+    impl_->write(transforms, count, output);
     return;
   }
-  impl_->write(transforms, count);
+  impl_->write(transforms, count, output);
   if (publish_) {publish_(transforms, count);}
 }
 }  // namespace tf2_shm_ros

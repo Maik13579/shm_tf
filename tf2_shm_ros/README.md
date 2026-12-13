@@ -56,17 +56,9 @@ Set `options.use_shared_backend = false` to give this buffer its own local
 cache. With the default settings, `clear()` evicts the cache for all buffers in
 the process that share the same backend.
 
-## API at a glance
+## API reference
 
-| API                                                        | Result or purpose                                                                                    |
-| ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| `lookupTransform`, `canTransform`                          | Get a `TransformStamped` or check availability. Both support two-time queries through a fixed frame. |
-| `waitForTransform`, `cancel`                               | Get a TF2 future or cancel a pending request.                                                        |
-| `transform`                                                | Apply TF2’s registered conversion for a stamped message, at one time or through a fixed frame.       |
-| `lookupVelocity`                                           | Get linear and angular velocity as a `VelocityStamped`.                                              |
-| `getAllFrameNames`, `allFramesAsYAML`, `allFramesAsString` | Inspect the frame graph.                                                                             |
-| `native()`                                                 | Get the native reader for handles, matrices, batches, and path preparation.                          |
-| `clear()`, `setTransform()`                                | Refresh local caches or explicitly reject a write. The listener owns the shared history.             |
+[ROS 2 C++ API reference](../docs/api/ros-cpp.md)
 
 Lookup, availability, async waiting, and velocity accept both `tf2::TimePoint` with `tf2::Duration` and `rclcpp::Time` with `rclcpp::Duration`. Use a timestamp from the same clock as the TF publishers. Wait timeouts measure elapsed time even if ROS simulation time stops.
 

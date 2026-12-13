@@ -6,7 +6,7 @@ from contextlib import nullcontext
 from types import SimpleNamespace
 
 import pytest
-from tf2_shm import LookupInspection, Status, TransformError
+from tf2_shm import LookupInspection, RegistryAbiMismatch, Status, TransformError
 
 from tf2_shm_cli import doctor, reader, verbs
 from tf2_shm_cli.arguments import add_arguments, complete_frame
@@ -145,6 +145,16 @@ def test_doctor_reports_missing_discovery_path(run_doctor, capsys, monkeypatch):
     output = capsys.readouterr().out
     assert "Domain 7, namespace 'missing_doctor', prefix 'custom'" in output
     assert f'Discovery object is missing at /dev/shm{path}' in output
+
+
+def test_doctor_reports_both_versions_on_registry_abi_mismatch(run_doctor, capsys):
+    def incompatible():
+        raise RegistryAbiMismatch(1, 2)
+
+    assert run_doctor(SimpleNamespace(buffer_info=incompatible), 'doctor') == 1
+    output = capsys.readouterr().out
+    assert 'registry ABI mismatch (listener uses ABI 1, client expects ABI 2)' in output
+    assert 'Use matching tf2_shm versions for the listener, clients, and direct writers.' in output
 
 
 def test_doctor_warns_on_capacity_and_space_without_failing(run_doctor, capsys, monkeypatch):

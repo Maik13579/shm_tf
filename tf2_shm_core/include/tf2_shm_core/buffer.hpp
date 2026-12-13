@@ -100,6 +100,8 @@ public:
   };
   /// Summarize the registry and measure backing pages without mapping rings.
   Status bufferInfo(BufferInfo & output) const;
+  /// Also report the listener's registry ABI if it differs from registry_abi_version.
+  Status bufferInfo(BufferInfo & output, std::optional<std::uint32_t> * incompatible_abi) const;
 
   /// POSIX shared memory name this client uses to discover the listener.
   const std::string & discoveryName() const noexcept;

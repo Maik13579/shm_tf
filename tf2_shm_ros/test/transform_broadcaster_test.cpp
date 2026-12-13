@@ -88,6 +88,12 @@ TEST_P(BroadcasterTest, WritesConfiguredEdgesAndMirrorsTheOriginalBatch)
     EXPECT_EQ(node->count_publishers(topic), 0U);
     broadcaster.sendTransform(delegated);
     EXPECT_THROW(broadcaster.sendTransform(sample("odom", "ordinary")), std::runtime_error);
+    const auto results = broadcaster.sendTransformBatch({sample("odom", "ordinary"), delegated});
+    ASSERT_EQ(results.size(), 2U);
+    EXPECT_FALSE(results[0].status);
+    EXPECT_FALSE(results[0].error.empty());
+    EXPECT_EQ(results[1].status, tf2_shm::InsertStatus::duplicate);
+    EXPECT_TRUE(results[1].error.empty());
   } else {
     auto deadline = std::chrono::steady_clock::now() + 2s;
     while (!subscriber->get_publisher_count() && std::chrono::steady_clock::now() < deadline) {
@@ -95,7 +101,12 @@ TEST_P(BroadcasterTest, WritesConfiguredEdgesAndMirrorsTheOriginalBatch)
     }
     ASSERT_EQ(subscriber->get_publisher_count(), 1U);
     const std::vector transforms{delegated, sample("odom", "ordinary")};
-    broadcaster.sendTransform(transforms);
+    const auto results = broadcaster.sendTransformBatch(transforms);
+    ASSERT_EQ(results.size(), 2U);
+    EXPECT_EQ(results[0].status, tf2_shm::InsertStatus::accepted);
+    EXPECT_TRUE(results[0].error.empty());
+    EXPECT_FALSE(results[1].status);
+    EXPECT_TRUE(results[1].error.empty());
     deadline = std::chrono::steady_clock::now() + 2s;
     while (!received && std::chrono::steady_clock::now() < deadline) {
       executor.spin_some();

@@ -1,0 +1,9 @@
+# API reference
+
+- [Native C++](cpp.md) covers the buffer, graph writer, direct ring writer, and pose utilities.
+- [Native C](c.md) covers opaque handles, status codes, and the C ABI.
+- [Native Python](python.md) covers lookups, NumPy batches, and writers.
+- [ROS 2 C++](ros-cpp.md) covers TF2 compatibility, asynchronous lookups, and broadcasting.
+- [ROS 2 Python](ros-python.md) covers ROS messages, futures, and broadcasting.
+
+For installation and runnable examples, start with [Getting started](../getting-started.md).

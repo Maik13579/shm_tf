@@ -21,7 +21,7 @@ programs can also write and read transforms without ROS.
 
 [Overview](docs/overview.md) · [Build and install](docs/install.md) · [Getting started](docs/getting-started.md) · [Direct writers](docs/direct-writers.md)
 
-[Architecture](docs/architecture.md) · [Tracing](docs/tracing.md) · [Benchmarks](tf2_shm_benchmarks/README.md)
+[API reference](docs/api/README.md) · [Architecture](docs/architecture.md) · [Tracing](docs/tracing.md) · [Benchmarks](tf2_shm_benchmarks/README.md)
 
 ## Packages
 

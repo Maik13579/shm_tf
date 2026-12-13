@@ -11,7 +11,7 @@ import pytest
 import rclpy
 from rclpy.context import Context
 
-from tf2_shm import Buffer, GraphWriter
+from tf2_shm import Buffer, GraphWriter, InsertStatus
 from tf2_shm.ros import BroadcastMode, TransformBroadcaster
 
 
@@ -61,7 +61,9 @@ def test_mixed_batch_preserves_ros_message_and_requested_order(node, mode, visib
                 assert buffer.can_transform('map', 'odom', 10) == visible_at_publish
 
         broadcaster.pub_tf = Publisher()
-        broadcaster.sendTransform(iter((delegated, ordinary)))
+        results = broadcaster.sendTransformBatch(iter((delegated, ordinary)))
+        assert [result.status for result in results] == [InsertStatus.ACCEPTED, None]
+        assert all(not result.error for result in results)
         assert len(seen) == 1
         assert seen[0].transforms == [delegated, ordinary]
         assert buffer.can_transform('map', 'odom', 10)
@@ -81,6 +83,11 @@ def test_shm_only_creates_no_ros_publisher_and_reopens_a_changed_edge(node):
             broadcaster.sendTransform(sample(11, parent='world'))
         with pytest.raises(RuntimeError, match='configured ring'):
             broadcaster.sendTransform(sample(child='ordinary'))
+        results = broadcaster.sendTransformBatch([sample(child='ordinary'), sample(11)])
+        assert results[0].status is None
+        assert 'configured ring' in results[0].error
+        assert results[1].status == InsertStatus.ACCEPTED
+        assert buffer.can_transform('map', 'odom', 11)
     with GraphWriter(**options, direct_writers={'odom': 'world'}):
         broadcaster.sendTransform(sample(12, parent='world'))
         with Buffer(shm_namespace=namespace, domain_id=options['domain_id']) as buffer:

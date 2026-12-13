@@ -54,7 +54,7 @@ writer is offline. [When to use direct writers and how to connect a producer](di
 
 ## Choose a ring size
 
-A dynamic child frame normally gets one ring when its first transform arrives. Use `buffer.default_capacity` for most frames and add child frame names and their capacities under `buffer.capacities`. A static frame uses one sample.
+A dynamic child frame normally gets one ring when its first transform arrives. Use `buffer.default_capacity` for most frames and add child frame names and their capacities under `buffer.capacities`. Static frames use one-sample rings packed into shared pages.
 
 With the listener running and TF publishing at its usual rate, generate capacities for ten seconds of history. This example uses the `robot_a` namespace from `listener.yaml` above.
 
@@ -96,12 +96,13 @@ The listener reserves the full capacity of every allocated ring, even if it cont
 | ------------------------------------------------------- | ------------------------: |
 | Discovery and default 4,096-frame registry              |                  1.26 MiB |
 | One static transform                                    |                     4 KiB |
+| 100 static transforms                                   |                    20 KiB |
 | One 256-sample dynamic ring                             |                    24 KiB |
 | One 512-sample dynamic ring                             |                    44 KiB |
 | One default 1,024-sample dynamic ring                   |                    84 KiB |
 | 128 default dynamic rings, including discovery/registry |                 11.76 MiB |
-| 100 dynamic + 100 static, including discovery/registry  |                  9.85 MiB |
+| 100 dynamic + 100 static, including discovery/registry  |                  9.48 MiB |
 
-Measure the host page size with `getconf PAGESIZE`. To size a custom configuration, round each object up to a page separately and add the results. The registry uses `64 + 320 × (max_frames + 1)` bytes. A ring of capacity `C` uses `align_up(64 + 16 × C, 64) + 64 × C` bytes before page rounding. The discovery object takes one page. Include configured rings when preallocation is enabled.
+Measure the host page size with `getconf PAGESIZE`. To size a custom configuration, round each object up to a page separately and add the results. The registry uses `64 + 320 × (max_frames + 1)` bytes. A ring of capacity `C` uses `align_up(64 + 16 × C, 64) + 64 × C` bytes before page rounding. Each 192-byte static ring occupies a slot in a shared page, with 21 slots per 4 KiB page. Count one page for each group of up to 21 static rings on those hosts. The discovery object takes one page. Include configured rings when preallocation is enabled.
 
 The listener reports page-rounded `reserved_shm_bytes` in `/diagnostics`. Its `allocated_bytes` field reports the sizes before page rounding. Use `df -h /dev/shm` to check total available space, including other applications and old objects that readers may still have mapped. If a replacement listener must start while readers are holding old mappings, allow room for both instances’ live pages. For example, reserve at least 24 MiB for two copies of the 128-ring workload, plus space for other shared-memory users.

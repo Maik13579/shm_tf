@@ -50,16 +50,9 @@ can deliver asynchronous results through the executor, and exposes the
 `tf2_frames` service. Wait deadlines measure elapsed time, including when
 ROS simulation time is paused.
 
-## API at a glance
+## API reference
 
-| API                                                                         | Purpose                                           |
-| --------------------------------------------------------------------------- | ------------------------------------------------- |
-| `lookup_transform`, `lookup_transform_full`                                 | Get a ROS `TransformStamped` at one or two times. |
-| `can_transform`, `can_transform_full`                                       | Check transform availability.                     |
-| `wait_for_transform_async`, `lookup_transform_async`, and two-time variants | Wait using a ROS or asyncio future.               |
-| `transform`, `transform_full`                                               | Apply registered TF2 message conversions.         |
-| `get_latest_common_time`, `all_frames_as_yaml`, `all_frames_as_string`      | Inspect time and frame information.               |
-| `lookupVelocityCore`, `lookupVelocityFullCore`                              | Estimate linear and angular velocity.             |
+[ROS 2 Python API reference](../docs/api/ros-python.md)
 
 The wrapper also exposes the native NumPy, graph, and history methods.
 Import the TF2 conversions for your message type before calling `transform()`.

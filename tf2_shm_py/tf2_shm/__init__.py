@@ -9,6 +9,7 @@ from dataclasses import dataclass
 
 from . import _native
 
+BatchInsertion = _native.BatchInsertion
 FrameHandle = _native.FrameHandle
 DirectRingWriter = _native.DirectRingWriter
 GraphWriter = _native.GraphWriter
@@ -16,11 +17,13 @@ Insertion = _native.Insertion
 InsertStatus = _native.InsertStatus
 Cancellation = _native.Cancellation
 Status = _native.Status
+TransformUpdate = _native.TransformUpdate
 futex_waitv_supported = _native.futex_waitv_supported
 ring_size_bytes = _native.ring_size_bytes
-__all__ = ['Buffer', 'BufferInfo', 'Cancellation', 'DirectRingWriter', 'FrameHandle', 'FrameInfo',
-           'GraphVersion', 'GraphWriter', 'Insertion', 'InsertStatus', 'LookupInspection', 'Status',
-           'TransformError', 'futex_waitv_supported', 'ring_size_bytes']
+__all__ = ['BatchInsertion', 'Buffer', 'BufferInfo', 'Cancellation', 'DirectRingWriter', 'FrameHandle', 'FrameInfo',
+           'GraphVersion', 'GraphWriter', 'Insertion', 'InsertStatus', 'LookupInspection',
+           'RegistryAbiMismatch', 'Status', 'TransformError', 'TransformUpdate', 'futex_waitv_supported',
+           'ring_size_bytes']
 
 
 @dataclass(frozen=True)
@@ -81,6 +84,17 @@ class TransformError(RuntimeError):
         super().__init__(f'{_native.describe(status)}{context}')
 
 
+class RegistryAbiMismatch(TransformError):
+    """The active listener publishes an incompatible version of the registry."""
+
+    def __init__(self, listener_abi, expected_abi):
+        self.listener_abi = listener_abi
+        self.expected_abi = expected_abi
+        super().__init__(Status.MAPPING_ERROR,
+                         f': registry ABI mismatch (listener uses ABI {listener_abi}, '
+                         f'client expects ABI {expected_abi})')
+
+
 def _ns(value):
     return getattr(value, 'nanoseconds', value)
 
@@ -139,7 +153,9 @@ class Buffer:
 
     def buffer_info(self):
         """Inspect the listener summary without opening rings when using lazy mapping."""
-        status, *fields = self._native.buffer_info()
+        status, mismatch, *fields = self._native.buffer_info()
+        if mismatch is not None:
+            raise RegistryAbiMismatch(*mismatch)
         _check(status)
         return BufferInfo(*fields)
 

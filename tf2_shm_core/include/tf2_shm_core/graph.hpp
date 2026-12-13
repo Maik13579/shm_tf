@@ -9,6 +9,7 @@
 
 #include "tf2_shm_core/registry.hpp"
 
+#include <exception>
 #include <memory>
 #include <unordered_map>
 #include <vector>
@@ -23,13 +24,14 @@ struct FrameInfo
   std::uint32_t capacity{};
   std::uint64_t shm_size{};
   bool is_static{}, has_buffer{};
+  std::uint32_t shm_offset{};  // Offset of the ring within its shared-memory object.
 };
 
 struct Graph
 {
   std::string instance_id;
   std::uint64_t revision{};
-  std::uint32_t abi{abi_version};
+  std::uint32_t abi{registry_abi_version};
   std::vector<FrameInfo> frames;
 };
 
@@ -71,6 +73,21 @@ struct Insertion
   Timestamp previous{};
 };
 
+struct TransformUpdate
+{
+  std::string parent, child;
+  Timestamp timestamp{};
+  Pose pose;
+  bool is_static{};
+};
+
+struct BatchInsertion
+{
+  Insertion result;
+  /// Set when storing this update threw. The batch continues with the next update.
+  std::exception_ptr error;
+};
+
 namespace detail {class RegistryOwner; class DirectControls;}
 
 /// Owns the graph and its objects. Serialize all access to a GraphWriter.
@@ -86,6 +103,9 @@ public:
   /// Dynamic history accepts increasing times. Equal dynamic times keep the first pose.
   Insertion insert(const std::string & parent, const std::string & child,
     Timestamp timestamp, const Pose & pose, bool is_static = false);
+  /// Insert in input order and return one outcome per input. Publish topology in one revision.
+  /// The ring samples themselves are written and signalled individually.
+  std::vector<BatchInsertion> insert_batch(const std::vector<TransformUpdate> & updates);
   bool is_delegated(const std::string & child) const noexcept;
   /// Clear dynamic histories and advance the clock epoch. Static poses stay available.
   /// If a direct append cannot drain, stop the instance and throw a timeout.
@@ -102,13 +122,19 @@ public:
 
 private:
   struct Frame;
+  struct Batch;
   FrameId intern(const std::string & name);
+  Insertion insert(const std::string & parent, const std::string & child,
+    Timestamp timestamp, const Pose & pose, bool is_static, Batch * batch);
+  void reserve_static_ring(Frame & frame);
   void commit_graph_change() noexcept;
   std::size_t page_size_;
   WriterOptions options_;
   std::unique_ptr<detail::RegistryOwner> registry_;
   std::unique_ptr<detail::DirectControls> direct_;
   std::unordered_map<std::string, FrameId> ids_;
+  // The frame rings borrow these pages and are destroyed first.
+  std::vector<SharedMemory> static_pages_;
   std::vector<Frame> frames_;
   WriterStats stats_;
 };

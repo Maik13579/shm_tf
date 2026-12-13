@@ -12,6 +12,8 @@
 #include <limits>
 #include <new>
 #include <stdexcept>
+#include <unistd.h>
+#include <utility>
 
 namespace tf2_shm
 {
@@ -57,30 +59,75 @@ std::size_t ring_size(std::uint32_t capacity) noexcept
   return payload_offset(capacity) + sizeof(SamplePayload) * capacity;
 }
 
-RingReader::RingReader(const std::string & name, std::size_t size, FrameId frame,
-  std::uint32_t capacity, bool is_static, bool prefault)
-: mapping_(SharedMemory::open(name, checked_size(capacity, is_static), prefault))
+std::size_t detail::system_page_size()
 {
-  const auto * base = static_cast<const std::byte *>(mapping_.data());
+  const auto size = sysconf(_SC_PAGESIZE);
+  if (size <= 0 || static_cast<std::size_t>(size) < ring_size(1) ||
+    static_cast<std::size_t>(size) > std::numeric_limits<std::uint32_t>::max())
+  {
+    throw std::runtime_error("invalid shared memory page size");
+  }
+  return static_cast<std::size_t>(size);
+}
+
+detail::StaticRingLocation detail::static_ring_location(std::uint32_t slot,
+  std::size_t page_size) noexcept
+{
+  const auto bytes = ring_size(1);
+  const auto slots_per_page = page_size / bytes;
+  const auto index = slot - 1U;
+  return {static_cast<std::uint32_t>(index / slots_per_page),
+    static_cast<std::uint32_t>(index % slots_per_page * bytes)};
+}
+
+std::string detail::static_page_object(const std::string & base, std::uint32_t page)
+{
+  return base + "_static_" + std::to_string(page);
+}
+
+namespace
+{
+RingView checked_view(const std::byte * base, std::size_t size, FrameId frame,
+  std::uint32_t capacity, bool is_static)
+{
   const auto * header = reinterpret_cast<const RingHeader *>(base);
   if (size != ring_size(capacity) || header->magic.load(acquire) != ring_magic ||
     header->abi != abi_version || header->frame != frame || header->capacity != capacity ||
     header->is_static != static_cast<std::uint32_t>(is_static))
   {
-    throw std::runtime_error("invalid ring metadata: " + name);
+    throw std::runtime_error("invalid ring metadata for frame " + std::to_string(frame));
   }
-  view_ = {header, reinterpret_cast<const SampleMetadata *>(base + sizeof(RingHeader)),
+  return {header, reinterpret_cast<const SampleMetadata *>(base + sizeof(RingHeader)),
     reinterpret_cast<const SamplePayload *>(base + payload_offset(capacity))};
 }
+}  // namespace
+
+RingReader::RingReader(const std::string & name, std::size_t size, FrameId frame,
+  std::uint32_t capacity, bool is_static, bool prefault)
+: mapping_(SharedMemory::open(name, checked_size(capacity, is_static), prefault)),
+  view_(checked_view(static_cast<const std::byte *>(mapping_.data()),
+    size, frame, capacity, is_static)) {}
+
+RingReader::RingReader(const SharedMemory & page, std::uint32_t offset, FrameId frame)
+: view_(checked_view(static_cast<const std::byte *>(page.data()) + offset,
+    ring_size(1), frame, 1, true)) {}
 
 RingWriter::RingWriter(const std::string & name, FrameId frame, std::uint32_t capacity,
   bool is_static)
-: mapping_(SharedMemory::create(name, checked_size(capacity, is_static))),
-  header_(new (mapping_.writable()) RingHeader),
+: RingWriter(SharedMemory::create(name, checked_size(capacity, is_static)),
+    nullptr, frame, capacity, is_static) {}
+
+RingWriter::RingWriter(void * storage, FrameId frame)
+: RingWriter(SharedMemory{}, storage, frame, 1, true) {}
+
+RingWriter::RingWriter(SharedMemory mapping, void * storage, FrameId frame,
+  std::uint32_t capacity, bool is_static)
+: mapping_(std::move(mapping)),
+  header_(new (storage ? storage : mapping_.writable()) RingHeader),
   metadata_(reinterpret_cast<SampleMetadata *>(
-      static_cast<std::byte *>(mapping_.writable()) + sizeof(RingHeader))),
+      reinterpret_cast<std::byte *>(header_) + sizeof(RingHeader))),
   payload_(reinterpret_cast<SamplePayload *>(
-      static_cast<std::byte *>(mapping_.writable()) + payload_offset(capacity))),
+      reinterpret_cast<std::byte *>(header_) + payload_offset(capacity))),
   view_{header_, metadata_, payload_}
 {
   if (frame == invalid_frame) {throw std::invalid_argument("invalid ring frame");}

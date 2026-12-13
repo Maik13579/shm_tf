@@ -108,12 +108,15 @@ py::tuple batch(const Buffer & buffer, FrameHandle target, FrameHandle source,
 py::tuple buffer_info(const Buffer & buffer)
 {
   Buffer::BufferInfo info;
+  std::optional<std::uint32_t> incompatible_abi;
   Status status;
   {
     py::gil_scoped_release release;
-    status = buffer.bufferInfo(info);
+    status = buffer.bufferInfo(info, &incompatible_abi);
   }
-  return py::make_tuple(status, info.instance, info.revision, info.max_frames, info.known_frames,
+  py::object mismatch = py::none();
+  if (incompatible_abi) {mismatch = py::make_tuple(*incompatible_abi, registry_abi_version);}
+  return py::make_tuple(status, mismatch, info.instance, info.revision, info.max_frames, info.known_frames,
     info.static_frames, info.dynamic_frames, info.registry_bytes, info.published_ring_bytes,
     info.reserved_shm_bytes);
 }

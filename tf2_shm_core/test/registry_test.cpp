@@ -75,6 +75,103 @@ TEST(Registry, OwnershipCapacityAndReadOnlyMappings)
     buffer.getFrameId("leaf"), 11).status, Status::stale_handle);
 }
 
+TEST(Registry, ReportsIncompatibleAbiWithoutChangingLookupStatus)
+{
+  Namespace ns;
+  GraphWriter writer(ns.writer);
+  auto mapping = SharedMemory::open_writer("/" + writer.graph().instance_id + "_registry",
+    registry_size(ns.writer.max_frames));
+  auto & registry = *static_cast<RegistryHeader *>(mapping.writable());
+  constexpr auto old_abi = registry_abi_version - 1;
+  registry.abi = old_abi;
+
+  Buffer reader(ns.reader);
+  Buffer::BufferInfo info;
+  std::optional<std::uint32_t> incompatible_abi;
+  EXPECT_EQ(reader.bufferInfo(info, &incompatible_abi), Status::mapping_error);
+  EXPECT_EQ(incompatible_abi, old_abi);
+  EXPECT_EQ(reader.bufferInfo(info), Status::mapping_error);
+  EXPECT_EQ(reader.lookupTransform("map", "sensor", 0).status, Status::mapping_error);
+
+  registry.magic.store(0);
+  EXPECT_EQ(reader.bufferInfo(info, &incompatible_abi), Status::mapping_error);
+  EXPECT_FALSE(incompatible_abi);
+  registry.abi = registry_abi_version;
+  registry.magic.store(registry_magic);
+  EXPECT_EQ(reader.bufferInfo(info, &incompatible_abi), Status::ok);
+  EXPECT_FALSE(incompatible_abi);
+}
+
+TEST(Registry, BatchPublishesMixedTopologyOnceAndPreservesInputOrder)
+{
+  Namespace ns;
+  GraphWriter writer(ns.writer);
+  Buffer reader(ns.reader);
+  Buffer::GraphVersion before, after;
+  ASSERT_EQ(reader.waitForGraphChange({}, before), Status::ok);
+  EXPECT_TRUE(writer.insert_batch({}).empty());
+
+  const auto initial = writer.insert_batch({
+    {"map", "mount", 1, x(1), true},
+    {"mount", "sensor", 10, x(2)},
+    {"", "broken", 10, x(99)},
+    {"mount", "sensor", 20, x(3)},
+    {"mount", "aux", 20, x(4)},
+  });
+  ASSERT_EQ(initial.size(), 5U);
+  EXPECT_EQ(initial[2].result.status, InsertStatus::invalid);
+  EXPECT_FALSE(initial[2].error);
+  EXPECT_FALSE(initial[3].result.topology_changed);
+  EXPECT_EQ(initial[3].result.previous, 10);
+  ASSERT_EQ(reader.waitForGraphChange(before, after), Status::ok);
+  EXPECT_EQ(after.revision, before.revision + 2);
+  ASSERT_EQ(reader.lookupTransform("map", "sensor", 10).status, Status::ok);
+  EXPECT_DOUBLE_EQ(reader.lookupTransform("map", "sensor", 20).pose.translation.x(), 4);
+  EXPECT_DOUBLE_EQ(reader.lookupTransform("map", "aux", 20).pose.translation.x(), 5);
+  EXPECT_FALSE(reader.getFrameId("broken"));
+
+  const auto samples = writer.insert_batch({
+    {"mount", "sensor", 30, x(5)}, {"mount", "sensor", 25, x(99)},
+  });
+  ASSERT_EQ(samples.size(), 2U);
+  ASSERT_EQ(samples[0].result.status, InsertStatus::accepted);
+  EXPECT_EQ(samples[1].result.status, InsertStatus::older);
+  EXPECT_EQ(samples[1].result.previous, 30);
+  EXPECT_EQ(writer.graph().revision, after.revision);
+
+  const auto reparented = writer.insert_batch({
+    {"map", "sensor", 40, x(6)}, {"map", "aux", 40, x(7)},
+  });
+  ASSERT_EQ(reparented.size(), 2U);
+  EXPECT_TRUE(reparented[0].result.topology_changed);
+  EXPECT_TRUE(reparented[1].result.topology_changed);
+  EXPECT_EQ(writer.graph().revision, after.revision + 2);
+  EXPECT_DOUBLE_EQ(reader.lookupTransform("map", "sensor", 40).pose.translation.x(), 6);
+  EXPECT_DOUBLE_EQ(reader.lookupTransform("map", "aux", 40).pose.translation.x(), 7);
+  EXPECT_DOUBLE_EQ(reader.lookupTransform("map", "sensor", 20).pose.translation.x(), 4);
+}
+
+TEST(Registry, BatchCommitsAcceptedUpdatesAfterRingCreationFailure)
+{
+  Namespace ns;
+  GraphWriter writer(ns.writer);
+  const auto graph = writer.graph();
+  auto blocker = SharedMemory::create(frame_object("/" + graph.instance_id, 3), 4096);
+  const auto results = writer.insert_batch({
+    {"map", "sensor", 10, x(1)}, {"map", "blocked", 10, x(2)}, {"map", "mount", 10, x(3), true},
+  });
+  ASSERT_EQ(results.size(), 3U);
+  EXPECT_EQ(results[0].result.status, InsertStatus::accepted);
+  ASSERT_TRUE(results[1].error);
+  EXPECT_THROW(std::rethrow_exception(results[1].error), std::system_error);
+  EXPECT_EQ(results[2].result.status, InsertStatus::accepted);
+  EXPECT_EQ(writer.graph().revision, graph.revision + 2);
+  Buffer reader(ns.reader);
+  EXPECT_FALSE(reader.getFrameId("blocked"));
+  EXPECT_EQ(reader.lookupTransform("map", "sensor", 10).status, Status::ok);
+  EXPECT_EQ(reader.lookupTransform("map", "mount", 10).status, Status::ok);
+}
+
 TEST(Registry, FallbackWaitsOnTopologyAndRing)
 {
   Namespace ns;
@@ -138,10 +235,15 @@ TEST(Registry, ReservesConfiguredRingsUntilTheirFirstTransform)
   EXPECT_FALSE(reader.canTransform("map", "robot/imu", 10));
 
   ASSERT_EQ(writer.insert("map", "robot/imu", 10, x(2), true).status, InsertStatus::accepted);
-  EXPECT_EQ(writer.stats().allocated, initial_bytes - ring_size(16) + ring_size(1));
+  const auto page = static_cast<std::size_t>(sysconf(_SC_PAGESIZE));
+  EXPECT_EQ(writer.stats().allocated, initial_bytes - ring_size(16) + page);
   EXPECT_EQ(writer.stats().reserved_rings, 0U);
-  ASSERT_EQ(stat(imu_path.c_str(), &after), 0);
-  EXPECT_EQ(after.st_size, static_cast<off_t>(ring_size(1)));
+  EXPECT_EQ(stat(imu_path.c_str(), &after), -1);
+  EXPECT_EQ(errno, ENOENT);
+  Buffer::FrameHistory imu_history;
+  ASSERT_EQ(reader.frameHistory("robot/imu", imu_history), Status::ok);
+  ASSERT_EQ(stat(("/dev/shm" + imu_history.frame.shm_name).c_str(), &after), 0);
+  EXPECT_EQ(after.st_size, static_cast<off_t>(page));
   const auto lookup = reader.lookupTransform(reader.getFrameId("map"), imu, 1000);
   ASSERT_TRUE(lookup);
   EXPECT_DOUBLE_EQ(lookup.pose.translation.x(), 2);
@@ -151,6 +253,7 @@ TEST(Registry, EnforcesSharedMemoryBudgetAcrossStartupAndNewRings)
 {
   Namespace ns;
   const auto page = static_cast<std::uint64_t>(sysconf(_SC_PAGESIZE));
+  ns.writer.max_frames = page / ring_size(1) + 8U;
   const auto rounded = [page](std::uint64_t bytes) {return (bytes + page - 1) / page * page;};
   const auto baseline = page + rounded(registry_size(ns.writer.max_frames));
   ns.writer.default_capacity = 2048;
@@ -174,6 +277,10 @@ TEST(Registry, EnforcesSharedMemoryBudgetAcrossStartupAndNewRings)
   ASSERT_EQ(writer.insert("map", "reserved", 1, x(1), true).status, InsertStatus::accepted);
   EXPECT_EQ(writer.stats().reserved_bytes, baseline + page);
   ASSERT_EQ(writer.insert("map", "sensor", 2, x(2)).status, InsertStatus::accepted);
+  for (std::size_t i = 1; i < page / ring_size(1); ++i) {
+    ASSERT_EQ(writer.insert("map", "packed/" + std::to_string(i), 1, x(0), true).status,
+      InsertStatus::accepted);
+  }
   const auto revision = writer.graph().revision;
   EXPECT_EQ(writer.stats().reserved_bytes, ns.writer.max_shm_bytes);
   EXPECT_EQ(writer.insert("unused_parent", "rejected", 3, x(3), true).status,
@@ -226,6 +333,9 @@ TEST(Registry, StartupCrashAndRecoveryInIndependentProcess)
   EXPECT_DOUBLE_EQ(initial.pose.translation.x(), 7);
 
   const auto handle = reader.getFrameId("sensor");
+  Buffer::FrameHistory old_history;
+  ASSERT_EQ(reader.frameHistory("sensor", old_history), Status::ok);
+  const auto old_page = "/dev/shm" + old_history.frame.shm_name;
   const auto stable_name = "/dev/shm" + namespace_base(ns.writer) + "_discovery";
   struct stat before {}, after {};
   ASSERT_EQ(stat(stable_name.c_str(), &before), 0);
@@ -241,6 +351,8 @@ TEST(Registry, StartupCrashAndRecoveryInIndependentProcess)
   EXPECT_EQ(reader.lookupTransform("root", "sensor", 1).status, Status::listener_unavailable);
   GraphWriter replacement(ns.writer);
   replacement.insert("root", "sensor", 1, x(22), true);
+  EXPECT_EQ(stat(old_page.c_str(), &after), -1);
+  EXPECT_EQ(errno, ENOENT);
   ASSERT_EQ(stat(stable_name.c_str(), &after), 0);
   EXPECT_EQ(before.st_ino, after.st_ino);
   EXPECT_EQ(reader.lookupTransform(reader.getFrameId("root"), handle, 1).status,

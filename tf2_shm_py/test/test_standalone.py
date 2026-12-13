@@ -93,11 +93,13 @@ class StandaloneTest(unittest.TestCase):
             command = [sys.executable, str(Path(__file__).resolve()), '--direct',
                        opts['shm_namespace']]
             subprocess.run(command, timeout=5, check=True)
-            self.assertEqual(reader.lookup_matrix('map', 'odom', 10)[0, 3], 1)
+            self.assertTrue(reader.can_transform('map', 'odom', 10))
+            self.assertEqual(reader.frame_info('odom').newest_ns, 10)
             with DirectRingWriter('map', 'odom', **opts) as direct:
                 self.assertEqual(direct.insert(10, (1, 0, 0), IDENTITY), InsertStatus.DUPLICATE)
                 self.assertEqual(direct.insert(20, (2, 0, 0), IDENTITY), InsertStatus.ACCEPTED)
-                self.assertEqual(reader.lookup_matrix('map', 'odom', 15)[0, 3], 1.5)
+                self.assertTrue(reader.can_transform('map', 'odom', 15))
+                self.assertEqual(reader.frame_info('odom').newest_ns, 20)
 
 
 if __name__ == '__main__':

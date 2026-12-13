@@ -2,6 +2,35 @@
 
 Use this package to ingest `/tf` and `/tf_static` from ROS 2 or to read the shared history through the C++ TF2 API. The listener is available as the `tf2_shm_listener` executable and the `tf2_shm_ros::Listener` component.
 
+## Broadcast dynamic transforms
+
+`tf2_shm_ros::TransformBroadcaster` accepts the same node, QoS, publisher options,
+and `sendTransform()` calls as the stock dynamic broadcaster. Configure your
+fixed edges in the listener first. The broadcaster finds and claims each
+configured ring on its first send. [Listener configuration](../docs/getting-started.md#write-a-fixed-edge-directly)
+
+```cpp
+#include <tf2_shm_ros/transform_broadcaster.hpp>
+
+tf2_shm_ros::BroadcasterOptions options;
+options.shm_namespace = "robot_a";
+options.mode = tf2_shm_ros::BroadcastMode::shm_then_tf;
+tf2_shm_ros::TransformBroadcaster broadcaster(node, options);
+broadcaster.sendTransform(transform);
+```
+
+| Mode | Behavior |
+| --- | --- |
+| `shm_only` | Append directly. Creates no ROS publisher and reports an error if an edge cannot be written. |
+| `shm_then_tf` (default) | Append to configured rings first, then publish the original ROS message. |
+| `tf_then_shm` | Publish the ROS message first, then append to configured rings. |
+
+Both mirroring modes publish the original batch through `/tf` with the
+requested QoS and ROS remapping, including transforms for ordinary children.
+Claims are reopened when the listener is replaced. Use the same namespace
+and prefix as the listener. The ROS domain comes from the node unless
+`options.domain_id` is set.
+
 ## C++ ROS message wrapper
 
 `tf2_shm_ros::Buffer` implements ROS 2 TF2 lookup and async interfaces. A successful lookup returns a `geometry_msgs::msg::TransformStamped`. A failed lookup throws the corresponding TF2 exception. The buffer takes its domain from explicit options, then the node context if provided, then `ROS_DOMAIN_ID`. The final default is zero.

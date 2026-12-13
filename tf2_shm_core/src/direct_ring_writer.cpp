@@ -3,6 +3,7 @@
 // Maintainer: Maik Knof
 
 #include "tf2_shm_core/direct_ring_writer.hpp"
+#include "tf2_shm_core/detail/direct_writer_cache.hpp"
 
 #include "direct_internal.hpp"
 #include "registry_internal.hpp"
@@ -29,6 +30,11 @@ constexpr auto acquire = std::memory_order_acquire;
 constexpr auto release = std::memory_order_release;
 constexpr auto acq_rel = std::memory_order_acq_rel;
 constexpr std::uint64_t direct_magic = 0x5446324449523031ULL;
+
+class DirectParentMismatch : public std::invalid_argument
+{
+  using std::invalid_argument::invalid_argument;
+};
 
 [[noreturn]] void fail(int error, const std::string & message)
 {
@@ -109,7 +115,12 @@ detail::DirectGate & find_edge(detail::DirectControls & controls,
     if (!edge.child || edge.child > count || !edge.parent || edge.parent > count) {
       throw std::runtime_error("invalid direct ring descriptor");
     }
-    if (name(edge.child) == child && name(edge.parent) == parent) {return edge;}
+    if (name(edge.child) == child) {
+      if (name(edge.parent) != parent) {
+        throw DirectParentMismatch("direct ring is configured with a different parent");
+      }
+      return edge;
+    }
   }
   throw std::invalid_argument("edge is not configured for direct writes");
 }
@@ -311,5 +322,60 @@ DirectRingWriter::~DirectRingWriter() = default;
 InsertStatus DirectRingWriter::insert(Timestamp timestamp, const Pose & pose)
 {
   return impl_->insert(timestamp, pose);
+}
+
+detail::DirectWriterCache::DirectWriterCache(NamespaceOptions options)
+: options_(std::move(options))
+{
+  namespace_base(options_);
+}
+
+std::optional<InsertStatus> detail::DirectWriterCache::insert(const std::string & parent,
+  const std::string & child, Timestamp timestamp, const Pose & pose)
+{
+  auto & entry = writers_[child];
+  if (entry.writer) {
+    auto status = entry.parent == parent ? entry.writer->insert(timestamp, pose) :
+      entry.writer->impl_->availability();
+    if (entry.parent != parent && status == InsertStatus::accepted) {
+      status = InsertStatus::conflict;
+    }
+    if (status != InsertStatus::stale_handle && status != InsertStatus::listener_unavailable) {
+      return status;
+    }
+    entry.writer.reset();
+    entry.retry_at = {};
+  }
+
+  const auto now = std::chrono::steady_clock::now();
+  if (entry.parent == parent && now < entry.retry_at) {return entry.previous_attempt;}
+  entry.parent = parent;
+  // Ordinary ROS edges and offline namespaces should not cause a file open for every sample.
+  entry.retry_at = now + std::chrono::milliseconds(250);
+  entry.previous_attempt.reset();
+  if (!valid_frame_name(parent) || !valid_frame_name(child) || parent == child) {
+    entry.previous_attempt = InsertStatus::invalid;
+    return entry.previous_attempt;
+  }
+  try {
+    entry.writer = std::make_unique<DirectRingWriter>(options_, parent, child);
+  } catch (const DirectParentMismatch &) {
+    entry.previous_attempt = InsertStatus::conflict;
+  } catch (const std::invalid_argument &) {
+    entry.claimed = false;
+  } catch (const std::system_error & error) {
+    if (error.code() == std::errc::device_or_resource_busy) {
+      entry.previous_attempt = InsertStatus::busy;
+    } else if (error.code() == std::errc::no_such_file_or_directory) {
+      if (entry.claimed) {entry.previous_attempt = InsertStatus::listener_unavailable;}
+    } else {
+      // Retry unexpected errors at the same rate as other attach failures.
+      entry.previous_attempt = InsertStatus::listener_unavailable;
+      throw;
+    }
+  }
+  if (!entry.writer) {return entry.previous_attempt;}
+  entry.claimed = true;
+  return entry.writer->insert(timestamp, pose);
 }
 }  // namespace tf2_shm

@@ -15,6 +15,7 @@
 #include <pybind11/stl.h>
 
 #include "tf2_shm_core/direct_ring_writer.hpp"
+#include "tf2_shm_core/detail/direct_writer_cache.hpp"
 #include "tf2_shm_core/graph.hpp"
 
 namespace py = pybind11;
@@ -163,4 +164,16 @@ void bind_writer(py::module_ & module)
   .def("__enter__", [](RingWriterHandle & self) -> RingWriterHandle & {return self;},
     py::return_value_policy::reference)
   .def("__exit__", [](RingWriterHandle & self, py::object, py::object, py::object) {self.close();});
+
+  py::class_<detail::DirectWriterCache>(module, "_DirectWriterCache")
+  .def(py::init([](std::uint64_t domain, std::string name, std::string prefix) {
+      return std::make_unique<detail::DirectWriterCache>(
+        NamespaceOptions{domain, std::move(name), std::move(prefix)});
+    }))
+  .def("insert", [](detail::DirectWriterCache & writers, const std::string & parent,
+    const std::string & child, Timestamp stamp, const std::array<double, 3> & position,
+    const std::array<double, 4> & xyzw) {
+      py::gil_scoped_release release;
+      return writers.insert(parent, child, stamp, native_pose(position, xyzw));
+    });
 }

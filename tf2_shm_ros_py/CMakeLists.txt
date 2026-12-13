@@ -17,6 +17,7 @@ if(BUILD_TESTING)
     ENV "${writer_fixture}")
   ament_add_pytest_test(python_cloud_transform test/test_cloud_transform.py TIMEOUT 30
     ENV "${writer_fixture}")
+  ament_add_pytest_test(python_transform_broadcaster test/test_transform_broadcaster.py TIMEOUT 30)
 endif()
 
 ament_package()

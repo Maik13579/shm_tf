@@ -11,6 +11,8 @@
 
 namespace tf2_shm
 {
+namespace detail {class DirectWriterCache;}
+
 /// Claims the append side of a configured dynamic ring. The GraphWriter owns its lifetime.
 /// Serialize operations on a handle. Open a new handle after the listener is replaced.
 class DirectRingWriter
@@ -27,6 +29,7 @@ public:
   InsertStatus insert(Timestamp timestamp, const Pose & pose);
 
 private:
+  friend class detail::DirectWriterCache;
   struct Impl;
   std::unique_ptr<Impl> impl_;
 };

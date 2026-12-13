@@ -9,6 +9,7 @@
 #include <unistd.h>
 
 #include "tf2_shm_core/buffer.hpp"
+#include "tf2_shm_core/direct_ring_writer.hpp"
 #include "tf2_shm_ros/listener.hpp"
 
 namespace
@@ -87,5 +88,22 @@ TEST_F(ListenerConfig, RejectsInvalidSharedMemoryBudget)
     config.append_parameter_override("buffer.max_shm_bytes", cap);
     EXPECT_THROW(tf2_shm_ros::Listener{config}, std::invalid_argument);
   }
+}
+
+TEST_F(ListenerConfig, PublishesFixedDirectEdgeAtStartup)
+{
+  auto config = options();
+  config.append_parameter_override("buffer.direct_writers.robot/odom", std::string("map"));
+  config.append_parameter_override("buffer.capacities.robot/odom", 8);
+  tf2_shm_ros::Listener listener(config);
+
+  auto native = reader_options;
+  native.domain_id = context->get_domain_id();
+  tf2_shm::Buffer reader(native);
+  EXPECT_TRUE(listener.describe_parameter("buffer.direct_writers.robot/odom").read_only);
+  EXPECT_EQ(reader.lookupTransform("map", "robot/odom", 0).status, tf2_shm::Status::empty);
+  tf2_shm::DirectRingWriter writer(native, "map", "robot/odom");
+  EXPECT_EQ(writer.insert(1, {}), tf2_shm::InsertStatus::accepted);
+  EXPECT_EQ(reader.lookupTransform("map", "robot/odom", 0).status, tf2_shm::Status::ok);
 }
 }  // namespace

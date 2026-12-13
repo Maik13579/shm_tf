@@ -18,6 +18,7 @@ find_package(tf2_ros REQUIRED)
 find_package(tf2_shm_core REQUIRED)
 
 add_library(tf2_shm_ros SHARED src/buffer.cpp src/async_buffer.cpp src/frame_graph.cpp src/listener.cpp)
+target_sources(tf2_shm_ros PRIVATE src/transform_broadcaster.cpp)
 target_compile_features(tf2_shm_ros PUBLIC cxx_std_17)
 target_compile_options(tf2_shm_ros PRIVATE -Wall -Wextra -Wpedantic)
 target_include_directories(tf2_shm_ros PUBLIC
@@ -25,9 +26,9 @@ target_include_directories(tf2_shm_ros PUBLIC
   "$<INSTALL_INTERFACE:include/${PROJECT_NAME}>")
 target_link_libraries(tf2_shm_ros PUBLIC
   rclcpp::rclcpp tf2_ros::tf2_ros tf2_shm_core::tf2_shm_core
-  ${geometry_msgs_TARGETS}
+  ${geometry_msgs_TARGETS} ${tf2_msgs_TARGETS}
   PRIVATE rclcpp_components::component tf2::tf2
-  ${rcl_interfaces_TARGETS} ${diagnostic_msgs_TARGETS} ${tf2_msgs_TARGETS})
+  ${rcl_interfaces_TARGETS} ${diagnostic_msgs_TARGETS})
 rclcpp_components_register_nodes(tf2_shm_ros "tf2_shm_ros::Listener")
 
 add_executable(tf2_shm_listener src/main.cpp)
@@ -39,7 +40,7 @@ install(TARGETS tf2_shm_ros EXPORT export_tf2_shm_ros LIBRARY DESTINATION lib)
 install(DIRECTORY include/ DESTINATION include/${PROJECT_NAME})
 install(DIRECTORY config launch DESTINATION share/${PROJECT_NAME})
 ament_export_targets(export_tf2_shm_ros HAS_LIBRARY_TARGET)
-ament_export_dependencies(geometry_msgs rclcpp tf2_ros tf2_shm_core)
+ament_export_dependencies(geometry_msgs rclcpp tf2_msgs tf2_ros tf2_shm_core)
 if(BUILD_TESTING)
   find_package(ament_cmake_gtest REQUIRED)
   ament_add_gtest(compatibility_test test/compatibility_test.cpp)
@@ -48,6 +49,8 @@ if(BUILD_TESTING)
   target_link_libraries(timed_lookup_test tf2_shm_ros tf2::tf2)
   ament_add_gtest(listener_config_test test/listener_config_test.cpp)
   target_link_libraries(listener_config_test tf2_shm_ros)
+  ament_add_gtest(transform_broadcaster_test test/transform_broadcaster_test.cpp)
+  target_link_libraries(transform_broadcaster_test tf2_shm_ros)
   target_compile_definitions(listener_config_test PRIVATE
     TF2_SHM_LISTENER_CONFIG="${CMAKE_CURRENT_SOURCE_DIR}/config/listener.yaml")
   find_package(message_filters REQUIRED)

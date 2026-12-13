@@ -80,6 +80,17 @@ tf2_shm::WriterOptions writer_options(rclcpp::Node & node)
     }
     options.capacities.emplace(it->first.substr(prefix.size()), static_cast<std::uint32_t>(value));
   }
+  if (overrides.count("buffer.direct_writers")) {
+    throw std::invalid_argument("buffer.direct_writers must map child frame names to parents");
+  }
+  const std::string direct_prefix = "buffer.direct_writers.";
+  for (auto it = overrides.lower_bound(direct_prefix);
+    it != overrides.end() && it->first.compare(0, direct_prefix.size(), direct_prefix) == 0; ++it)
+  {
+    auto parent = parameter<std::string>(node, it->first, "",
+        "Fixed parent for the child written directly into shared memory");
+    options.direct_writers.emplace(it->first.substr(direct_prefix.size()), std::move(parent));
+  }
   // Accept existing parameter files using the former string-array format.
   if (overrides.count("buffer.capacities")) {
     const auto legacy = parameter<std::vector<std::string>>(node, "buffer.capacities", {},
@@ -170,6 +181,13 @@ struct Listener::State
     for (const auto & transform : message.transforms) {
       const auto & parent = transform.header.frame_id;
       const auto & child = transform.child_frame_id;
+      if (writer.is_delegated(child)) {
+        if (is_static) {
+          RCLCPP_WARN_THROTTLE(logger, warning_clock, throttle_ms,
+            "Ignoring static TF for '%s', which is reserved for a direct writer", child.c_str());
+        }
+        continue;
+      }
       const auto & timestamp = transform.header.stamp;
       const auto & t = transform.transform.translation;
       const auto & q = transform.transform.rotation;
@@ -321,7 +339,11 @@ Listener::Listener(const rclcpp::NodeOptions & options) : Node("tf2_shm_listener
     [weak_state](const rcl_time_jump_t &) {
       if (auto state = weak_state.lock()) {
         std::lock_guard lock(state->mutex);
-        state->writer.reset();
+        try {
+          state->writer.reset();
+        } catch (const std::exception & error) {
+          RCLCPP_ERROR(state->logger, "TF shared-memory clock reset failed: %s", error.what());
+        }
         state->clock_epoch.fetch_add(1, std::memory_order_release);
       }
     }, threshold);

@@ -2,28 +2,15 @@
 
 Use the native C++ library to read and write transforms on Linux. A writer can
 be a ROS listener, a simulator, or any C++ program with timestamped poses.
-Each shared-memory namespace has one writer and can have many readers.
+Each shared-memory namespace has one graph owner and can have many readers.
+The owner may delegate appends to individual rings.
 
-## Install the library
-
-From the repository root, build with CMake 3.16 or later, a C++17 toolchain,
-and Eigen 3.3 or later.
-
-```bash
-prefix="$PWD/build/standalone/install"
-cmake -S tf2_shm_core -B build/standalone/core \
-  -DTF2_SHM_STANDALONE=ON -DCMAKE_BUILD_TYPE=Release \
-  -DCMAKE_INSTALL_PREFIX="$prefix" -DCMAKE_INSTALL_LIBDIR=lib
-cmake --build build/standalone/core --parallel
-cmake --install build/standalone/core
-```
-
-`TF2_SHM_STANDALONE=ON` selects plain CMake even in a sourced ROS environment.
+[Install the library](install.md#c-core) first.
 
 ## Link a C++ program
 
-In your project, point `CMAKE_PREFIX_PATH` at the install prefix above. An
-application with the two example source files below can use this CMake file.
+Create a directory for the example and save this as `CMakeLists.txt`. Save
+`writer.cpp` and `reader.cpp` from the next two sections in the same directory.
 
 ```cmake
 cmake_minimum_required(VERSION 3.16)
@@ -106,3 +93,44 @@ The same reader can read from a ROS listener on the host. Match the listener's
 domain, namespace, and shared-memory prefix. Publishers and clients using
 explicit timestamps need to agree on their time source.
 [C++ API](../tf2_shm_core/README.md)
+
+## Build and run the example
+
+From the example directory, point CMake at the native install prefix. The
+build produces separate `writer` and `reader` executables.
+
+```bash
+cmake -S . -B build -DCMAKE_PREFIX_PATH=/path/to/tf2_shm/build/standalone/install
+cmake --build build
+```
+
+Start `./build/writer` in one terminal, then run `./build/reader` from another
+before the writer exits. The output shows the latest translation along the X
+axis followed by two zeroes.
+
+## Write one configured edge
+
+In the owner process, set `options.direct_writers = {{"sensor", "map"}};`
+before constructing the `GraphWriter`. Keep the owner running and renew its
+heartbeat. From the producer process, open the matching edge once before
+publishing.
+
+```cpp
+#include <tf2_shm_core/direct_ring_writer.hpp>
+
+int main()
+{
+  tf2_shm::NamespaceOptions space;
+  space.domain_id = 0;
+  space.shm_namespace = "standalone_demo";
+  tf2_shm::DirectRingWriter writer(space, "map", "sensor");
+  tf2_shm::Pose pose;
+  pose.translation.x() = 1.5;
+  return writer.insert(tf2_shm::monotonic_now_ns(), pose) ==
+    tf2_shm::InsertStatus::accepted ? 0 : 1;
+}
+```
+
+Opening a claimed ring or one undergoing a reset can report `EBUSY`. An
+append can return `busy` during a reset. If the owner restarts, open a fresh
+handle after its replacement comes online.

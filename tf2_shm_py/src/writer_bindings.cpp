@@ -14,6 +14,8 @@
 
 #include <pybind11/stl.h>
 
+#include "tf2_shm_core/direct_ring_writer.hpp"
+#include "tf2_shm_core/detail/direct_writer_cache.hpp"
 #include "tf2_shm_core/graph.hpp"
 
 namespace py = pybind11;
@@ -22,6 +24,11 @@ using namespace tf2_shm;
 
 namespace
 {
+Pose native_pose(const std::array<double, 3> & position, const std::array<double, 4> & xyzw)
+{
+  return {{xyzw[3], xyzw[0], xyzw[1], xyzw[2]}, {position[0], position[1], position[2]}};
+}
+
 class Writer
 {
 public:
@@ -31,10 +38,8 @@ public:
   Insertion insert(const std::string & parent, const std::string & child, Timestamp stamp,
     const std::array<double, 3> & position, const std::array<double, 4> & xyzw, bool is_static)
   {
-    const Pose pose{{xyzw[3], xyzw[0], xyzw[1], xyzw[2]},
-      {position[0], position[1], position[2]}};
     return use([&](GraphWriter & writer) {
-      return writer.insert(parent, child, stamp, pose, is_static);
+      return writer.insert(parent, child, stamp, native_pose(position, xyzw), is_static);
     });
   }
 
@@ -62,6 +67,34 @@ private:
   std::mutex mutex_;
   std::unique_ptr<GraphWriter> writer_;
 };
+
+class RingWriterHandle
+{
+public:
+  RingWriterHandle(const NamespaceOptions & options, const std::string & parent,
+    const std::string & child)
+  : writer_(std::make_unique<DirectRingWriter>(options, parent, child)) {}
+
+  InsertStatus insert(Timestamp stamp,
+    const std::array<double, 3> & position, const std::array<double, 4> & xyzw)
+  {
+    py::gil_scoped_release release;
+    std::lock_guard lock(mutex_);
+    if (!writer_) {throw std::runtime_error("direct ring writer is closed");}
+    return writer_->insert(stamp, native_pose(position, xyzw));
+  }
+
+  void close()
+  {
+    py::gil_scoped_release release;
+    std::lock_guard lock(mutex_);
+    writer_.reset();
+  }
+
+private:
+  std::mutex mutex_;
+  std::unique_ptr<DirectRingWriter> writer_;
+};
 }  // namespace
 
 void bind_writer(py::module_ & module)
@@ -74,7 +107,11 @@ void bind_writer(py::module_ & module)
   .value("INVALID", InsertStatus::invalid)
   .value("EXHAUSTED", InsertStatus::exhausted)
   .value("REGISTRY_FULL", InsertStatus::registry_full)
-  .value("SHM_BUDGET_EXCEEDED", InsertStatus::shm_budget_exceeded);
+  .value("SHM_BUDGET_EXCEEDED", InsertStatus::shm_budget_exceeded)
+  .value("DELEGATED", InsertStatus::delegated)
+  .value("BUSY", InsertStatus::busy)
+  .value("LISTENER_UNAVAILABLE", InsertStatus::listener_unavailable)
+  .value("STALE_HANDLE", InsertStatus::stale_handle);
 
   py::class_<Insertion>(module, "Insertion", "Result of attempting to publish one transform.")
   .def_readonly("status", &Insertion::status)
@@ -85,7 +122,8 @@ void bind_writer(py::module_ & module)
   .def(py::init([](std::optional<std::uint64_t> domain, std::string name, std::string prefix,
     std::uint32_t max_frames, std::uint32_t default_capacity,
     std::unordered_map<std::string, std::uint32_t> capacities, bool preallocate_configured,
-    std::uint64_t max_shm_bytes, std::uint32_t liveness_lease_ms) {
+    std::uint64_t max_shm_bytes, std::uint32_t liveness_lease_ms,
+    std::unordered_map<std::string, std::string> direct_writers) {
       WriterOptions options;
       options.domain_id = domain;
       options.shm_namespace = std::move(name);
@@ -96,12 +134,14 @@ void bind_writer(py::module_ & module)
       options.preallocate_configured = preallocate_configured;
       options.max_shm_bytes = max_shm_bytes;
       options.liveness_lease = std::chrono::milliseconds(liveness_lease_ms);
+      options.direct_writers = std::move(direct_writers);
       py::gil_scoped_release release;
       return std::make_unique<Writer>(std::move(options));
     }), py::kw_only(), "domain_id"_a = py::none(), "shm_namespace"_a = "default",
     "shm_prefix"_a = "tf2_shm", "max_frames"_a = 4096, "default_capacity"_a = 1024,
     "capacities"_a = std::unordered_map<std::string, std::uint32_t>{},
-    "preallocate_configured"_a = false, "max_shm_bytes"_a = 0, "liveness_lease_ms"_a = 3000)
+    "preallocate_configured"_a = false, "max_shm_bytes"_a = 0, "liveness_lease_ms"_a = 3000,
+    "direct_writers"_a = std::unordered_map<std::string, std::string>{})
   .def("insert", &Writer::insert, "parent"_a, "child"_a, "timestamp_ns"_a,
     "translation"_a, "quaternion_xyzw"_a, py::kw_only(), "is_static"_a = false,
     "Publish a pose mapping points from child to parent.")
@@ -110,4 +150,30 @@ void bind_writer(py::module_ & module)
   .def("close", &Writer::close, "Stop the writer, wake readers, and release the namespace.")
   .def("__enter__", [](Writer & self) -> Writer & {return self;}, py::return_value_policy::reference)
   .def("__exit__", [](Writer & self, py::object, py::object, py::object) {self.close();});
+
+  py::class_<RingWriterHandle>(module, "DirectRingWriter", "Claim and append to a configured ring.")
+  .def(py::init([](const std::string & parent, const std::string & child,
+    std::optional<std::uint64_t> domain, std::string name, std::string prefix) {
+      NamespaceOptions options{domain, std::move(name), std::move(prefix)};
+      py::gil_scoped_release release;
+      return std::make_unique<RingWriterHandle>(options, parent, child);
+    }), "parent"_a, "child"_a, py::kw_only(), "domain_id"_a = py::none(),
+    "shm_namespace"_a = "default", "shm_prefix"_a = "tf2_shm")
+  .def("insert", &RingWriterHandle::insert, "timestamp_ns"_a, "translation"_a, "quaternion_xyzw"_a)
+  .def("close", &RingWriterHandle::close, "Release this writer's claim.")
+  .def("__enter__", [](RingWriterHandle & self) -> RingWriterHandle & {return self;},
+    py::return_value_policy::reference)
+  .def("__exit__", [](RingWriterHandle & self, py::object, py::object, py::object) {self.close();});
+
+  py::class_<detail::DirectWriterCache>(module, "_DirectWriterCache")
+  .def(py::init([](std::uint64_t domain, std::string name, std::string prefix) {
+      return std::make_unique<detail::DirectWriterCache>(
+        NamespaceOptions{domain, std::move(name), std::move(prefix)});
+    }))
+  .def("insert", [](detail::DirectWriterCache & writers, const std::string & parent,
+    const std::string & child, Timestamp stamp, const std::array<double, 3> & position,
+    const std::array<double, 4> & xyzw) {
+      py::gil_scoped_release release;
+      return writers.insert(parent, child, stamp, native_pose(position, xyzw));
+    });
 }

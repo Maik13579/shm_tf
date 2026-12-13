@@ -1,0 +1,25 @@
+# Copyright 2026 Maik Knof
+# SPDX-License-Identifier: Apache-2.0
+# Maintainer: Maik Knof
+
+name: ROS 2 Jazzy
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-latest, ubuntu-24.04-arm]
+    uses: ./.github/workflows/ros2.yml
+    with:
+      rosdistro: jazzy
+      runner: ${{ matrix.runner }}

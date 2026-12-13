@@ -9,6 +9,7 @@
 #ifndef TF2_SHM_C_TF2_SHM_H_
 #define TF2_SHM_C_TF2_SHM_H_
 
+#include <stddef.h>
 #include <stdint.h>
 
 #ifdef __cplusplus
@@ -19,6 +20,7 @@ extern "C" {
 
 typedef struct tf2_shm_buffer tf2_shm_buffer;
 typedef struct tf2_shm_writer tf2_shm_writer;
+typedef struct tf2_shm_ring_writer tf2_shm_ring_writer;
 
 /** Fixed-width status type for callers and foreign-function interfaces. */
 typedef int32_t tf2_shm_status;
@@ -49,7 +51,8 @@ enum
   TF2_SHM_NAMESPACE_IN_USE = 22,
   TF2_SHM_NO_MEMORY = 23,
   TF2_SHM_SYSTEM_ERROR = 24,
-  TF2_SHM_INTERNAL_ERROR = 25
+  TF2_SHM_INTERNAL_ERROR = 25,
+  TF2_SHM_DELEGATED = 26
 };
 
 /** Zero-initialize options to use defaults. Strings are copied during open. */
@@ -69,6 +72,13 @@ typedef struct tf2_shm_writer_options
   uint32_t liveness_lease_ms; /**< Zero uses the native default. */
   uint64_t max_shm_bytes;     /**< Zero means unlimited. */
 } tf2_shm_writer_options;
+
+typedef struct tf2_shm_direct_edge
+{
+  const char *parent;
+  const char *child;
+  uint32_t capacity;  /**< Zero uses the default capacity. */
+} tf2_shm_direct_edge;
 
 /** Target-from-source pose, with translation in meters and an XYZW quaternion. */
 typedef struct tf2_shm_pose
@@ -107,6 +117,25 @@ TF2_SHM_C_API tf2_shm_status tf2_shm_lookup(
  */
 TF2_SHM_C_API tf2_shm_status tf2_shm_writer_open(
   const tf2_shm_writer_options *options, tf2_shm_writer **out);
+
+/** Also reserve fixed dynamic edges for direct writers. The edge names are copied. */
+TF2_SHM_C_API tf2_shm_status tf2_shm_writer_open_with_direct_edges(
+  const tf2_shm_writer_options *options, const tf2_shm_direct_edge *edges,
+  size_t edge_count, tf2_shm_writer **out);
+
+/** Claim a configured ring. Returns BUSY if it is claimed or resetting.
+ *  Serialize operations on the handle. On failure, *out is NULL.
+ */
+TF2_SHM_C_API tf2_shm_status tf2_shm_ring_writer_open(
+  const tf2_shm_namespace_options *options, const char *parent, const char *child,
+  tf2_shm_ring_writer **out);
+
+/** Append a pose for the edge selected at open. Destroy and reopen a stale handle. */
+TF2_SHM_C_API tf2_shm_status tf2_shm_ring_writer_insert(
+  tf2_shm_ring_writer *writer, const tf2_shm_pose *pose);
+
+/** Release the writer claim. NULL is accepted. */
+TF2_SHM_C_API void tf2_shm_ring_writer_destroy(tf2_shm_ring_writer *writer);
 
 /** Insert a parent-from-child pose. A nonzero is_static publishes a static transform. */
 TF2_SHM_C_API tf2_shm_status tf2_shm_writer_insert(

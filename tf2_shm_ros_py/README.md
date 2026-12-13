@@ -1,5 +1,31 @@
 # tf2_shm_ros_py
 
+[Getting started with ROS 2 Python](../docs/ros-python.md)
+
+## Broadcast dynamic transforms
+
+`TransformBroadcaster(node, qos=None)` accepts the same stamped transform,
+list, or iterable in `sendTransform()` as the stock Python broadcaster.
+Configure direct edges in the listener before starting the producer.
+[Direct writers and listener setup](../docs/direct-writers.md)
+
+```python
+from tf2_shm_ros_py import BroadcastMode, TransformBroadcaster
+
+broadcaster = TransformBroadcaster(
+    node, shm_namespace="robot_a", mode=BroadcastMode.SHM_THEN_TF,
+)
+broadcaster.sendTransform(transform)
+```
+
+`SHM_THEN_TF` is the default. It writes configured edges directly before
+publishing the original batch to ROS. `TF_THEN_SHM` reverses that order.
+`SHM_ONLY` creates no ROS publisher and raises if a transform has no direct
+edge available. Both mirroring modes send ordinary, unconfigured transforms
+through ROS. Match the listener's namespace and prefix. The node's ROS
+domain is used by default. These classes are also available through
+`tf2_shm.ros`.
+
 Use this package when Python code expects TF2-style methods, ROS time values,
 or `geometry_msgs.msg.TransformStamped`. It reads history through the native
 Python client. [Native Python API](../tf2_shm_py/README.md)

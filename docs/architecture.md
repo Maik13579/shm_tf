@@ -10,7 +10,10 @@ One ROS 2 listener subscribes to `/tf` and `/tf_static`. It keeps a transform hi
 - **The frame registry** maps names to integer IDs and tells the reader which frames have histories. Readers cache this information locally and refresh it when the registry revision changes.
 - **Frame rings** hold transform samples. The reader maps the rings it needs on first use and keeps the mappings for later lookups. Each mapping is read-only.
 
-The listener is the sole writer. Native readers can discover frames and look up transforms without a ROS node or an executor.
+The listener owns the graph and creates the rings. It normally appends every
+sample and can reserve fixed edges whose producers append directly. Native
+readers can discover frames and look up transforms without a ROS node or an
+executor. [Direct writers](direct-writers.md)
 
 ## Follow a lookup
 
@@ -31,11 +34,11 @@ Each ring has a fixed capacity. Once it fills, a new sample reuses the oldest sl
 
 The reader searches timestamps first and reads the positions and rotations of only the samples it needs. It checks each slot’s version before and after the read so it can retry if the writer overwrote the slot. Dynamic timestamps advance in order. When two dynamic samples have the same timestamp, the first value wins.
 
-Capacity is measured in samples. At the same capacity, a faster publisher leaves a shorter history in seconds. [Choosing ring sizes](getting-started.md#choose-a-ring-size)
+Capacity is measured in samples. At the same capacity, a faster publisher leaves a shorter history in seconds. [Choosing ring sizes](listener-configuration.md#choose-a-ring-size)
 
 ## What happens while waiting
 
-A timed lookup can sleep when the frame or sample it needs is still missing. The reader captures a notification counter before checking for data. The listener advances the counter after publishing an update and wakes waiting readers.
+A timed lookup can sleep when the frame or sample it needs is still missing. The reader captures a notification counter before checking for data. The process publishing an update advances the counter and wakes waiting readers.
 
 ![A reader saves a notification counter and checks the history before sleeping. If the writer commits a sample before the reader enters the kernel, the changed counter makes the wait return immediately.](images/wait-for-transform.svg)
 

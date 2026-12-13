@@ -31,4 +31,4 @@ One or eight independent Python processes each requested 50 latest transforms pe
 
 At eight clients, shared memory used about 85% less total CPU than standard TF2 at the same completed rate. The action clients skipped request slots when earlier lookups ran past their schedule. Every attempted lookup succeeded.
 
-The system benchmark supports this workload with `--client-language python`. The separate `python_bench.py` benchmark measures lookup latency and NumPy batch operations. [Benchmark package](../tf2_shm_benchmarks/README.md)
+The system benchmark supports this workload with `--client-language python`. The separate `python_bench.py` benchmark measures lookup latency and NumPy batch operations. [Benchmark package](../README.md)

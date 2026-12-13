@@ -1,0 +1,41 @@
+# Copyright 2026 Maik Knof
+# SPDX-License-Identifier: Apache-2.0
+# Maintainer: Maik Knof
+
+name: C++ Lint
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  cppcheck:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Install Cppcheck
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends cppcheck
+
+      - name: Check C and C++ sources
+        shell: bash
+        run: |
+          # Analyze the default build, where the optional LTTng provider is disabled.
+          # Cppcheck 2.13 misreads pybind11 keyword defaults written with the _a literal.
+          git ls-files -- '*.c' '*.cc' '*.cpp' '*.cxx' |
+            cppcheck --enable=warning,portability --library=googletest --std=c++17 \
+              --error-exitcode=1 --quiet \
+              -I tf2_shm_core/include -I tf2_shm_c/include -I tf2_shm_ros/include \
+              -UTF2_SHM_ENABLE_TRACING -i tf2_shm_core/src/trace_provider.cpp \
+              --suppress=assignBoolToPointer:tf2_shm_py/src/bindings.cpp \
+              --suppress=assignBoolToPointer:tf2_shm_py/src/writer_bindings.cpp \
+              --file-list=-

@@ -18,6 +18,9 @@ tf2_shm_listener:
       max_shm_bytes: 0
       sim_time_future_tolerance: 1.0
       preallocate_configured: false
+      # Optional fixed parent per child. A direct writer supplies odom samples.
+      # direct_writers:
+      #   odom: map
       capacities:
         odom: 256
         base_link: 2048

@@ -12,7 +12,7 @@ import sys
 import time
 import unittest
 
-from tf2_shm import Buffer, GraphWriter, InsertStatus
+from tf2_shm import Buffer, DirectRingWriter, GraphWriter, InsertStatus
 
 IDENTITY = (0, 0, 0, 1)
 
@@ -25,6 +25,11 @@ def publish(namespace):
         assert sys.stdin.readline().strip() == 'advance'
         assert writer.insert('map', 'sensor', 20, (2, 0, 0), IDENTITY).status == InsertStatus.ACCEPTED
         assert sys.stdin.readline().strip() == 'stop'
+
+
+def publish_direct(namespace):
+    with DirectRingWriter('map', 'odom', domain_id=0, shm_namespace=namespace) as writer:
+        assert writer.insert(10, (1, 0, 0), IDENTITY) == InsertStatus.ACCEPTED
 
 
 class StandaloneTest(unittest.TestCase):
@@ -77,9 +82,30 @@ class StandaloneTest(unittest.TestCase):
         with GraphWriter(domain_id=0, shm_namespace=namespace):
             pass
 
+    def test_direct_writer_claim_and_history(self):
+        opts = {'domain_id': 0, 'shm_namespace': f'python_direct_{time.monotonic_ns()}'}
+        with GraphWriter(**opts, direct_writers={'odom': 'map'}) as owner, Buffer(**opts) as reader:
+            self.assertFalse(reader.can_transform('map', 'odom', 10))
+            self.assertEqual(owner.insert('map', 'odom', 10, (99, 0, 0), IDENTITY).status,
+                             InsertStatus.DELEGATED)
+            with self.assertRaises(ValueError):
+                DirectRingWriter('other', 'odom', **opts)
+            command = [sys.executable, str(Path(__file__).resolve()), '--direct',
+                       opts['shm_namespace']]
+            subprocess.run(command, timeout=5, check=True)
+            self.assertTrue(reader.can_transform('map', 'odom', 10))
+            self.assertEqual(reader.frame_info('odom').newest_ns, 10)
+            with DirectRingWriter('map', 'odom', **opts) as direct:
+                self.assertEqual(direct.insert(10, (1, 0, 0), IDENTITY), InsertStatus.DUPLICATE)
+                self.assertEqual(direct.insert(20, (2, 0, 0), IDENTITY), InsertStatus.ACCEPTED)
+                self.assertTrue(reader.can_transform('map', 'odom', 15))
+                self.assertEqual(reader.frame_info('odom').newest_ns, 20)
+
 
 if __name__ == '__main__':
     if len(sys.argv) == 3 and sys.argv[1] == '--writer':
         publish(sys.argv[2])
+    elif len(sys.argv) == 3 and sys.argv[1] == '--direct':
+        publish_direct(sys.argv[2])
     else:
         unittest.main()

@@ -11,6 +11,7 @@
 #include <cmath>
 #include <limits>
 #include <mutex>
+#include <vector>
 
 #include <diagnostic_msgs/msg/diagnostic_array.hpp>
 #include <rclcpp_components/register_node_macro.hpp>
@@ -178,6 +179,19 @@ struct Listener::State
       if (clock_epoch.load(std::memory_order_relaxed) == epoch) {break;}
       lock.unlock();
     }
+    try {
+      store_message(message, is_static, future_limit);
+    } catch (const std::exception & error) {
+      RCLCPP_ERROR_THROTTLE(logger, warning_clock, throttle_ms,
+        "Could not process shared-memory TF message: %s", error.what());
+    }
+  }
+
+  void store_message(const TfMessage & message, bool is_static, long double future_limit)
+  {
+    const bool single = message.transforms.size() == 1;
+    std::vector<tf2_shm::TransformUpdate> updates;
+    if (!single) {updates.reserve(message.transforms.size());}
     for (const auto & transform : message.transforms) {
       const auto & parent = transform.header.frame_id;
       const auto & child = transform.child_frame_id;
@@ -189,8 +203,6 @@ struct Listener::State
         continue;
       }
       const auto & timestamp = transform.header.stamp;
-      const auto & t = transform.transform.translation;
-      const auto & q = transform.transform.rotation;
       const auto stamp = static_cast<std::int64_t>(timestamp.sec) * 1000000000 +
         timestamp.nanosec;
       TF2_SHM_TRACE(tf_received, stamp, parent.c_str(), child.c_str(), is_static);
@@ -201,36 +213,67 @@ struct Listener::State
           child.c_str(), static_cast<long long>(stamp));
         continue;
       }
-      try {
-        const auto result = writer.insert(parent, child, stamp,
-          {Eigen::Quaterniond(q.w, q.x, q.y, q.z), {t.x, t.y, t.z}}, is_static);
-        if (result.status == tf2_shm::InsertStatus::older) {
-          const auto now = std::chrono::steady_clock::now();
-          auto & last = old_warnings[child];
-          if (last == std::chrono::steady_clock::time_point{} ||
-            std::chrono::duration_cast<std::chrono::milliseconds>(now - last).count() >= throttle_ms)
-          {
-            RCLCPP_WARN(logger, "Rejected out-of-order TF for '%s': %lld ns < %lld ns",
-              child.c_str(), static_cast<long long>(stamp), static_cast<long long>(result.previous));
-            last = now;
-          }
-        } else if (result.status == tf2_shm::InsertStatus::registry_full) {
-          RCLCPP_ERROR_THROTTLE(logger, warning_clock, throttle_ms,
-            "TF shared memory registry is full; rejected '%s' -> '%s'", parent.c_str(), child.c_str());
-        } else if (result.status == tf2_shm::InsertStatus::shm_budget_exceeded) {
-          RCLCPP_ERROR_THROTTLE(logger, warning_clock, throttle_ms,
-            "TF shared memory budget exceeded creating a ring for '%s'", child.c_str());
-        } else if (result.status == tf2_shm::InsertStatus::invalid ||
-          result.status == tf2_shm::InsertStatus::exhausted)
-        {
-          RCLCPP_WARN_THROTTLE(logger, warning_clock, throttle_ms,
-            "Rejected invalid or incompatible TF from '%s' to '%s'", parent.c_str(), child.c_str());
+      const auto & t = transform.transform.translation;
+      const auto & q = transform.transform.rotation;
+      const tf2_shm::Pose pose{Eigen::Quaterniond(q.w, q.x, q.y, q.z), {t.x, t.y, t.z}};
+      if (single) {
+        try {
+          report_insertion(parent, child, stamp, writer.insert(parent, child, stamp, pose, is_static));
+        } catch (const std::exception & error) {
+          report_error(child, error);
         }
-      } catch (const std::exception & error) {
-        RCLCPP_ERROR_THROTTLE(logger, warning_clock, throttle_ms,
-          "Could not store shared-memory TF for '%s': %s", child.c_str(), error.what());
+        return;
+      }
+      updates.push_back({parent, child, stamp, pose, is_static});
+    }
+    if (updates.empty()) {return;}
+    const auto results = writer.insert_batch(updates);
+    for (std::size_t i = 0; i < results.size(); ++i) {
+      const auto & update = updates[i];
+      const auto & result = results[i];
+      if (result.error) {
+        try {
+          std::rethrow_exception(result.error);
+        } catch (const std::exception & error) {
+          report_error(update.child, error);
+        }
+      } else {
+        report_insertion(update.parent, update.child, update.timestamp, result.result);
       }
     }
+  }
+
+  void report_insertion(const std::string & parent, const std::string & child,
+    tf2_shm::Timestamp stamp, const tf2_shm::Insertion & result)
+  {
+    if (result.status == tf2_shm::InsertStatus::older) {
+      const auto now = std::chrono::steady_clock::now();
+      auto & last = old_warnings[child];
+      if (last == std::chrono::steady_clock::time_point{} ||
+        std::chrono::duration_cast<std::chrono::milliseconds>(now - last).count() >= throttle_ms)
+      {
+        RCLCPP_WARN(logger, "Rejected out-of-order TF for '%s': %lld ns < %lld ns",
+          child.c_str(), static_cast<long long>(stamp), static_cast<long long>(result.previous));
+        last = now;
+      }
+    } else if (result.status == tf2_shm::InsertStatus::registry_full) {
+      RCLCPP_ERROR_THROTTLE(logger, warning_clock, throttle_ms,
+        "TF shared memory registry is full; rejected '%s' -> '%s'", parent.c_str(), child.c_str());
+    } else if (result.status == tf2_shm::InsertStatus::shm_budget_exceeded) {
+      RCLCPP_ERROR_THROTTLE(logger, warning_clock, throttle_ms,
+        "TF shared memory budget exceeded creating a ring for '%s'", child.c_str());
+    } else if (result.status == tf2_shm::InsertStatus::invalid ||
+      result.status == tf2_shm::InsertStatus::exhausted)
+    {
+      RCLCPP_WARN_THROTTLE(logger, warning_clock, throttle_ms,
+        "Rejected invalid or incompatible TF from '%s' to '%s'", parent.c_str(), child.c_str());
+    }
+  }
+
+  void report_error(const std::string & child, const std::exception & error)
+  {
+    RCLCPP_ERROR_THROTTLE(logger, warning_clock, throttle_ms,
+      "Could not store shared-memory TF for '%s': %s", child.c_str(), error.what());
   }
 
   Diagnostics diagnostics()

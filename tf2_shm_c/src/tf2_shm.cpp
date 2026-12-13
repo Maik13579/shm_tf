@@ -251,6 +251,29 @@ tf2_shm_status tf2_shm_writer_insert(tf2_shm_writer * writer, const char * paren
   });
 }
 
+tf2_shm_status tf2_shm_writer_insert_batch(tf2_shm_writer * writer,
+  const tf2_shm_transform_update * updates, size_t count, tf2_shm_status * results)
+{
+  if (!writer || (count && (!updates || !results))) {return TF2_SHM_INVALID_ARGUMENT;}
+  return call_native([&] {
+    std::vector<tf2_shm::TransformUpdate> native;
+    native.reserve(count);
+    for (size_t i = 0; i < count; ++i) {
+      const auto & update = updates[i];
+      const bool named = update.parent && update.child;
+      native.push_back({named ? update.parent : "", named ? update.child : "",
+          update.pose.timestamp_ns, native_pose(update.pose), update.is_static != 0});
+    }
+    const auto inserted = writer->impl.insert_batch(native);
+    for (size_t i = 0; i < count; ++i) {
+      results[i] = inserted[i].error ?
+        call_native([&]() -> tf2_shm_status {std::rethrow_exception(inserted[i].error);}) :
+        status_code(inserted[i].result.status);
+    }
+    return TF2_SHM_OK;
+  });
+}
+
 tf2_shm_status tf2_shm_writer_heartbeat(tf2_shm_writer * writer)
 {
   if (!writer) {return TF2_SHM_INVALID_ARGUMENT;}

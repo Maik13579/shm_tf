@@ -88,6 +88,15 @@ typedef struct tf2_shm_pose
   double quaternion_xyzw[4];
 } tf2_shm_pose;
 
+/** One parent-from-child update in a writer batch. */
+typedef struct tf2_shm_transform_update
+{
+  const char *parent;
+  const char *child;
+  tf2_shm_pose pose;
+  uint8_t is_static;
+} tf2_shm_transform_update;
+
 /** Return a static string. The caller does not free it. */
 TF2_SHM_C_API const char *tf2_shm_status_string(tf2_shm_status status);
 
@@ -141,6 +150,14 @@ TF2_SHM_C_API void tf2_shm_ring_writer_destroy(tf2_shm_ring_writer *writer);
 TF2_SHM_C_API tf2_shm_status tf2_shm_writer_insert(
   tf2_shm_writer *writer, const char *parent, const char *child,
   const tf2_shm_pose *pose, uint8_t is_static);
+
+/** Publish topology once for the ordered batch and write one status per update to results.
+ *  TF2_SHM_OK means results were produced, including any per-update errors.
+ *  For count zero, updates and results may both be NULL.
+ */
+TF2_SHM_C_API tf2_shm_status tf2_shm_writer_insert_batch(
+  tf2_shm_writer *writer, const tf2_shm_transform_update *updates,
+  size_t count, tf2_shm_status *results);
 
 /** Renew the writer's lease, including while input is idle. */
 TF2_SHM_C_API tf2_shm_status tf2_shm_writer_heartbeat(tf2_shm_writer *writer);

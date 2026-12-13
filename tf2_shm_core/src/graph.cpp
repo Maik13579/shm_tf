@@ -109,6 +109,39 @@ struct GraphWriter::Frame
   std::uint32_t static_slot{};
 };
 
+struct GraphWriter::Batch
+{
+  Batch(GraphWriter & graph, std::size_t count)
+  : writer(graph), first_new_frame(graph.frames_.size()), max_changes(count) {}
+
+  ~Batch()
+  {
+    if (!open && existing.empty() && first_new_frame == writer.frames_.size()) {return;}
+    begin();
+    for (const auto id : existing) {publish(writer.frames_[id]);}
+    for (auto i = first_new_frame; i < writer.frames_.size(); ++i) {publish(writer.frames_[i]);}
+    writer.commit_graph_change();
+  }
+
+  void begin() noexcept
+  {
+    if (open) {return;}
+    writer.registry_->begin();
+    open = true;
+  }
+
+  void publish(const Frame & frame) noexcept
+  {
+    writer.registry_->publish(frame.info, frame.static_slot);
+  }
+
+  GraphWriter & writer;
+  const std::size_t first_new_frame;
+  const std::size_t max_changes;
+  std::vector<FrameId> existing;
+  bool open{};
+};
+
 GraphWriter::GraphWriter(WriterOptions options)
 : page_size_(detail::system_page_size()), options_(checked(std::move(options), page_size_)),
   registry_(std::make_unique<detail::RegistryOwner>(options_))
@@ -203,6 +236,28 @@ bool GraphWriter::is_delegated(const std::string & child) const noexcept
 Insertion GraphWriter::insert(const std::string & parent, const std::string & child,
   Timestamp timestamp, const Pose & pose, bool is_static)
 {
+  return insert(parent, child, timestamp, pose, is_static, nullptr);
+}
+
+std::vector<BatchInsertion> GraphWriter::insert_batch(const std::vector<TransformUpdate> & updates)
+{
+  std::vector<BatchInsertion> results(updates.size());
+  Batch batch(*this, updates.size());
+  for (std::size_t i = 0; i < updates.size(); ++i) {
+    const auto & update = updates[i];
+    try {
+      results[i].result = insert(update.parent, update.child, update.timestamp,
+          update.pose, update.is_static, &batch);
+    } catch (const std::exception &) {
+      results[i].error = std::current_exception();
+    }
+  }
+  return results;
+}
+
+Insertion GraphWriter::insert(const std::string & parent, const std::string & child,
+  Timestamp timestamp, const Pose & pose, bool is_static, Batch * batch)
+{
   if (is_delegated(child)) {
     if (is_static) {
       ++stats_.received;
@@ -285,6 +340,12 @@ Insertion GraphWriter::insert(const std::string & parent, const std::string & ch
       return reject(InsertStatus::shm_budget_exceeded);
     }
   }
+  if (batch && known_child != ids_.end() && known_child->second < batch->first_new_frame &&
+    (!existing || known_parent == ids_.end() || frames_[known_child->second].info.parent != known_parent->second))
+  {
+    // Reserve room in the change list before any update can alter the graph.
+    batch->existing.reserve(batch->max_changes);
+  }
   auto rollback = [&] {
       while (frames_.size() > previous_size) {
         ids_.erase(frames_.back().info.name);
@@ -335,14 +396,20 @@ Insertion GraphWriter::insert(const std::string & parent, const std::string & ch
   }
 
   const auto previous = frame.ring->latest_sample().timestamp;
-  // Open the registry transaction before the ring can expose a changed parent.
   const bool changed = created || frame.info.parent != parent_id;
-  if (changed) {registry_->begin();}
+  if (changed) {
+    if (!batch) {
+      registry_->begin();
+    } else if (!created && id < batch->first_new_frame) {
+      // Only a ring in the old graph can expose a new parent before the commit.
+      batch->begin();
+    }
+  }
   bool overwritten = false;
   const auto status = frame.ring->insert_normalized({timestamp, parent_id, normalized}, &overwritten);
   if (status == InsertStatus::duplicate || status == InsertStatus::conflict) {++stats_.duplicates;}
   if (status != InsertStatus::accepted) {
-    if (changed) {commit_graph_change();}
+    if (changed && !batch) {commit_graph_change();}
     if (status == InsertStatus::duplicate) {return {status, false, previous};}
     return reject(status, previous);
   }
@@ -350,7 +417,9 @@ Insertion GraphWriter::insert(const std::string & parent, const std::string & ch
   ++stats_.accepted;
   if (overwritten) {++stats_.overwrites;}
   frame.info.parent = parent_id;
-  if (changed) {
+  if (changed && batch) {
+    if (id < batch->first_new_frame) {batch->existing.push_back(id);}
+  } else if (changed) {
     for (std::size_t i = previous_size; i < frames_.size(); ++i) {
       if (i != id) {registry_->publish(frames_[i].info);}
     }

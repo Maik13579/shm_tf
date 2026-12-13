@@ -1,6 +1,6 @@
 # Getting started
 
-[Build and install](install.md), then pick the API you want to use.
+[Build and install](install.md), then pick a tutorial below or see the [API reference](api/README.md).
 
 | With ROS 2 | Without ROS |
 | --- | --- |

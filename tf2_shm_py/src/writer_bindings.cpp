@@ -43,6 +43,11 @@ public:
     });
   }
 
+  std::vector<BatchInsertion> insert_batch(const std::vector<TransformUpdate> & updates)
+  {
+    return use([&](GraphWriter & writer) {return writer.insert_batch(updates);});
+  }
+
   void heartbeat() {use([](GraphWriter & writer) {writer.heartbeat();});}
   void reset() {use([](GraphWriter & writer) {writer.reset();});}
 
@@ -118,6 +123,37 @@ void bind_writer(py::module_ & module)
   .def_readonly("topology_changed", &Insertion::topology_changed)
   .def_readonly("previous_timestamp_ns", &Insertion::previous);
 
+  py::class_<TransformUpdate>(module, "TransformUpdate", "One parent-from-child pose in a batch.")
+  .def(py::init([](std::string parent, std::string child, Timestamp stamp,
+    const std::array<double, 3> & position, const std::array<double, 4> & xyzw, bool is_static) {
+      return TransformUpdate{std::move(parent), std::move(child), stamp,
+        native_pose(position, xyzw), is_static};
+    }), "parent"_a, "child"_a, "timestamp_ns"_a, "translation"_a, "quaternion_xyzw"_a,
+    py::kw_only(), "is_static"_a = false)
+  .def_readonly("parent", &TransformUpdate::parent)
+  .def_readonly("child", &TransformUpdate::child)
+  .def_readonly("timestamp_ns", &TransformUpdate::timestamp)
+  .def_readonly("is_static", &TransformUpdate::is_static)
+  .def_property_readonly("translation", [](const TransformUpdate & update) {
+      const auto & t = update.pose.translation;
+      return py::make_tuple(t.x(), t.y(), t.z());
+    })
+  .def_property_readonly("quaternion_xyzw", [](const TransformUpdate & update) {
+      const auto & q = update.pose.rotation;
+      return py::make_tuple(q.x(), q.y(), q.z(), q.w());
+    });
+
+  py::class_<BatchInsertion>(module, "BatchInsertion", "Outcome for one update in a writer batch.")
+  .def_readonly("result", &BatchInsertion::result)
+  .def_property_readonly("error", [](const BatchInsertion & insertion) -> py::object {
+      if (!insertion.error) {return py::none();}
+      try {
+        std::rethrow_exception(insertion.error);
+      } catch (const std::exception & error) {
+        return py::str(error.what());
+      }
+    });
+
   py::class_<Writer>(module, "GraphWriter", "Native writer for one shared-memory namespace.")
   .def(py::init([](std::optional<std::uint64_t> domain, std::string name, std::string prefix,
     std::uint32_t max_frames, std::uint32_t default_capacity,
@@ -145,6 +181,8 @@ void bind_writer(py::module_ & module)
   .def("insert", &Writer::insert, "parent"_a, "child"_a, "timestamp_ns"_a,
     "translation"_a, "quaternion_xyzw"_a, py::kw_only(), "is_static"_a = false,
     "Publish a pose mapping points from child to parent.")
+  .def("insert_batch", &Writer::insert_batch, "updates"_a,
+    "Insert updates in order and publish all topology changes in one revision.")
   .def("heartbeat", &Writer::heartbeat, "Refresh the listener lease.")
   .def("reset", &Writer::reset, "Clear dynamic history and advance the clock epoch.")
   .def("close", &Writer::close, "Stop the writer, wake readers, and release the namespace.")

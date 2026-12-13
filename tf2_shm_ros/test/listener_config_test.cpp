@@ -6,7 +6,12 @@
 /// \brief Exercise listener startup overrides using the Jazzy parameter parser.
 
 #include <gtest/gtest.h>
+#include <rclcpp/executors/single_threaded_executor.hpp>
+#include <tf2_msgs/msg/tf_message.hpp>
+#include <tf2_ros/qos.hpp>
 #include <unistd.h>
+
+#include <thread>
 
 #include "tf2_shm_core/buffer.hpp"
 #include "tf2_shm_core/direct_ring_writer.hpp"
@@ -14,6 +19,8 @@
 
 namespace
 {
+using namespace std::chrono_literals;
+
 class ListenerConfig : public testing::Test
 {
 protected:
@@ -105,5 +112,59 @@ TEST_F(ListenerConfig, PublishesFixedDirectEdgeAtStartup)
   tf2_shm::DirectRingWriter writer(native, "map", "robot/odom");
   EXPECT_EQ(writer.insert(1, {}), tf2_shm::InsertStatus::accepted);
   EXPECT_EQ(reader.lookupTransform("map", "robot/odom", 0).status, tf2_shm::Status::ok);
+}
+
+TEST_F(ListenerConfig, CommitsOneRevisionPerTfMessage)
+{
+  using TfMessage = tf2_msgs::msg::TFMessage;
+  const auto dynamic_topic = "/" + reader_options.shm_namespace + "/tf";
+  const auto static_topic = "/" + reader_options.shm_namespace + "/tf_static";
+  auto config = options();
+  config.append_parameter_override("common.tf_topic", dynamic_topic);
+  config.append_parameter_override("common.tf_static_topic", static_topic);
+  auto listener = std::make_shared<tf2_shm_ros::Listener>(config);
+  auto dynamic_pub = listener->create_publisher<TfMessage>(dynamic_topic, tf2_ros::DynamicBroadcasterQoS());
+  auto static_pub = listener->create_publisher<TfMessage>(static_topic, tf2_ros::StaticBroadcasterQoS());
+  auto reader_config = reader_options;
+  reader_config.domain_id = context->get_domain_id();
+  tf2_shm::Buffer reader(reader_config);
+  rclcpp::ExecutorOptions executor_options;
+  executor_options.context = context;
+  rclcpp::executors::SingleThreadedExecutor executor(executor_options);
+  executor.add_node(listener);
+
+  const auto until = [&](auto ready) {
+      const auto deadline = std::chrono::steady_clock::now() + 2s;
+      while (!ready() && std::chrono::steady_clock::now() < deadline) {
+        executor.spin_some();
+        std::this_thread::sleep_for(1ms);
+      }
+      return ready();
+    };
+  ASSERT_TRUE(until([&] {return dynamic_pub->get_subscription_count() && static_pub->get_subscription_count();}));
+
+  const auto sample = [](const char * parent, const char * child) {
+      geometry_msgs::msg::TransformStamped tf;
+      tf.header.frame_id = parent;
+      tf.child_frame_id = child;
+      tf.header.stamp.nanosec = 10;
+      tf.transform.rotation.w = 1;
+      tf.transform.translation.x = 1;
+      return tf;
+    };
+  tf2_shm::Buffer::GraphVersion initial, statics, dynamics;
+  ASSERT_EQ(reader.waitForGraphChange({}, initial), tf2_shm::Status::ok);
+  TfMessage message;
+  message.transforms = {sample("map", "mount"), sample("mount", "sensor")};
+  static_pub->publish(message);
+  ASSERT_TRUE(until([&] {return reader.waitForGraphChange(initial, statics) == tf2_shm::Status::ok;}));
+  EXPECT_EQ(statics.revision, initial.revision + 2);
+  message.transforms = {sample("map", "odom"), sample("", "invalid"), sample("odom", "base")};
+  dynamic_pub->publish(message);
+  ASSERT_TRUE(until([&] {return reader.waitForGraphChange(statics, dynamics) == tf2_shm::Status::ok;}));
+  EXPECT_EQ(dynamics.revision, statics.revision + 2);
+  EXPECT_DOUBLE_EQ(reader.lookupTransform("map", "sensor", 10).pose.translation.x(), 2);
+  EXPECT_DOUBLE_EQ(reader.lookupTransform("map", "base", 10).pose.translation.x(), 2);
+  EXPECT_FALSE(reader.getFrameId("invalid"));
 }
 }  // namespace

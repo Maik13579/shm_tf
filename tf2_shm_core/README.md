@@ -30,21 +30,11 @@ if (result) {
 
 If the lookup fails, `tf2_shm::describe(result.status)` gives the reason. A past timestamp may have dropped out of the ring. A future timestamp can succeed if a sample arrives before the timeout. Timeouts use the local monotonic clock. Omit the timeout for an immediate lookup.
 
-## API at a glance
+## API reference
 
-| API                                                 | Use it to                                                                                |
-| --------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| `Buffer::lookupTransform`, `canTransform`           | Look up or check one time, or two times through a fixed frame.                           |
-| `lookupMatrix`, `lookupVelocity`                    | Return a homogeneous matrix or estimate linear and angular velocity from retained poses. |
-| `getFrameId`, `preload`, `prepare`                  | Resolve a frame handle, map its ring, or cache a path.                                   |
-| `batch`                                             | Produce matrices or transform XYZ arrays, with an optional fixed reference frame.        |
-| `frameHistory`, `getParent`, `frameChain`           | Inspect retained time bounds, a historical parent, or the frames along a path.           |
-| `bufferInfo`, `frameTopology`                       | Read listener counts or current parent relationships from the registry.                  |
-| `waitForGraphChange`                                | Wait for a new listener instance or registry revision.                                    |
-| `clearCache`, `close`                               | Forget local mappings or stop this reader.                                               |
-| `GraphWriter::insert`, `heartbeat`, `reset`, `stop` | Supply transform data and control the writer’s lifecycle.                                |
+[Native C++ API reference](../docs/api/cpp.md)
 
-The [ROS C++ wrapper](../tf2_shm_ros/README.md#api-at-a-glance) also accepts ROS time types and returns `TransformStamped`.
+The [ROS C++ wrapper](../docs/api/ros-cpp.md) also accepts ROS time types and returns `TransformStamped`.
 
 ## Wait for a graph change
 

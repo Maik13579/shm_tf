@@ -9,6 +9,7 @@ from dataclasses import dataclass
 
 from . import _native
 
+BatchInsertion = _native.BatchInsertion
 FrameHandle = _native.FrameHandle
 DirectRingWriter = _native.DirectRingWriter
 GraphWriter = _native.GraphWriter
@@ -16,11 +17,12 @@ Insertion = _native.Insertion
 InsertStatus = _native.InsertStatus
 Cancellation = _native.Cancellation
 Status = _native.Status
+TransformUpdate = _native.TransformUpdate
 futex_waitv_supported = _native.futex_waitv_supported
 ring_size_bytes = _native.ring_size_bytes
-__all__ = ['Buffer', 'BufferInfo', 'Cancellation', 'DirectRingWriter', 'FrameHandle', 'FrameInfo',
+__all__ = ['BatchInsertion', 'Buffer', 'BufferInfo', 'Cancellation', 'DirectRingWriter', 'FrameHandle', 'FrameInfo',
            'GraphVersion', 'GraphWriter', 'Insertion', 'InsertStatus', 'LookupInspection', 'Status',
-           'TransformError', 'futex_waitv_supported', 'ring_size_bytes']
+           'TransformError', 'TransformUpdate', 'futex_waitv_supported', 'ring_size_bytes']
 
 
 @dataclass(frozen=True)

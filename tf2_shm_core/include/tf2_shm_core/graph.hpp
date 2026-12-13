@@ -9,6 +9,7 @@
 
 #include "tf2_shm_core/registry.hpp"
 
+#include <exception>
 #include <memory>
 #include <unordered_map>
 #include <vector>
@@ -72,6 +73,21 @@ struct Insertion
   Timestamp previous{};
 };
 
+struct TransformUpdate
+{
+  std::string parent, child;
+  Timestamp timestamp{};
+  Pose pose;
+  bool is_static{};
+};
+
+struct BatchInsertion
+{
+  Insertion result;
+  /// Set when storing this update threw. The batch continues with the next update.
+  std::exception_ptr error;
+};
+
 namespace detail {class RegistryOwner; class DirectControls;}
 
 /// Owns the graph and its objects. Serialize all access to a GraphWriter.
@@ -87,6 +103,9 @@ public:
   /// Dynamic history accepts increasing times. Equal dynamic times keep the first pose.
   Insertion insert(const std::string & parent, const std::string & child,
     Timestamp timestamp, const Pose & pose, bool is_static = false);
+  /// Insert in input order and return one outcome per input. Publish topology in one revision.
+  /// The ring samples themselves are written and signalled individually.
+  std::vector<BatchInsertion> insert_batch(const std::vector<TransformUpdate> & updates);
   bool is_delegated(const std::string & child) const noexcept;
   /// Clear dynamic histories and advance the clock epoch. Static poses stay available.
   /// If a direct append cannot drain, stop the instance and throw a timeout.
@@ -103,7 +122,10 @@ public:
 
 private:
   struct Frame;
+  struct Batch;
   FrameId intern(const std::string & name);
+  Insertion insert(const std::string & parent, const std::string & child,
+    Timestamp timestamp, const Pose & pose, bool is_static, Batch * batch);
   void reserve_static_ring(Frame & frame);
   void commit_graph_change() noexcept;
   std::size_t page_size_;

@@ -12,7 +12,7 @@ import sys
 import time
 import unittest
 
-from tf2_shm import Buffer, DirectRingWriter, GraphWriter, InsertStatus
+from tf2_shm import Buffer, DirectRingWriter, GraphWriter, InsertStatus, TransformUpdate
 
 IDENTITY = (0, 0, 0, 1)
 
@@ -33,6 +33,21 @@ def publish_direct(namespace):
 
 
 class StandaloneTest(unittest.TestCase):
+    def test_batch_inserts_static_and_dynamic_transforms_in_one_revision(self):
+        opts = {'domain_id': 0, 'shm_namespace': f'python_batch_{time.monotonic_ns()}'}
+        with GraphWriter(**opts) as writer, Buffer(**opts) as reader:
+            initial = reader.wait_for_graph_change()
+            inserted = writer.insert_batch([
+                TransformUpdate('map', 'mount', 1, (1, 0, 0), IDENTITY, is_static=True),
+                TransformUpdate('', 'broken', 10, (2, 0, 0), IDENTITY),
+                TransformUpdate('mount', 'sensor', 10, (3, 0, 0), IDENTITY),
+            ])
+            expected = [InsertStatus.ACCEPTED, InsertStatus.INVALID, InsertStatus.ACCEPTED]
+            self.assertEqual([item.result.status for item in inserted], expected)
+            self.assertTrue(all(item.error is None for item in inserted))
+            self.assertEqual(reader.wait_for_graph_change(initial).revision, initial.revision + 2)
+            self.assertTrue(reader.can_transform('map', 'sensor', 10))
+
     def test_waits_for_an_independent_python_writer(self):
         namespace = f'python_writer_{time.monotonic_ns()}'
         command = [sys.executable, str(Path(__file__).resolve()), '--writer', namespace]

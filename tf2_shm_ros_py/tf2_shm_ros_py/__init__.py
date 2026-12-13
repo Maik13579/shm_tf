@@ -26,9 +26,9 @@ from tf2_ros import (
 from tf2_shm import Buffer as NativeBuffer
 from tf2_shm import Status, TransformError, _native, _ns, _timeout_ns
 
-from .transform_broadcaster import BroadcastMode, TransformBroadcaster
+from .transform_broadcaster import BroadcastMode, BroadcastResult, TransformBroadcaster
 
-__all__ = ['BroadcastMode', 'Buffer', 'TransformBroadcaster']
+__all__ = ['BroadcastMode', 'BroadcastResult', 'Buffer', 'TransformBroadcaster']
 
 _EXCEPTIONS = {
     Status.DISCONNECTED: ConnectivityException,

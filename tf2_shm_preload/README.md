@@ -159,4 +159,4 @@ with a different domain, the application needs to construct `Buffer(node=node)`.
 
 The application still runs its own ROS executor when it needs ROS callbacks.
 TF topics, QoS, and history retention come from the shared-memory listener.
-See the [ROS Python API table](../tf2_shm_ros_py/README.md#api-at-a-glance) for the buffer methods.
+See the [ROS 2 Python API reference](../docs/api/ros-python.md) for the buffer methods.

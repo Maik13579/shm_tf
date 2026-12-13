@@ -33,17 +33,9 @@ Pass `return_timestamp=True` to `lookup_pose()` or `lookup_pose_full()` to inclu
 `frame_topology(include_types=True)` returns `(parent, is_static)` for each frame.
 `is_static` is `None` if the frame has no ring. This option reads registry metadata only.
 
-## API at a glance
+## API reference
 
-| API                                                               | Purpose                                         |
-| ----------------------------------------------------------------- | ----------------------------------------------- |
-| `lookup_transform`, `lookup_pose`, `lookup_matrix`, and `_full`     | Read a pose or matrix at one or two times.      |
-| `can_transform`, `can_transform_full`                             | Check availability.                             |
-| `buffer_info`, `frame_topology`, `frame_info`, `frame_chain`         | Inspect the writer, graph, history, or path.    |
-| `wait_for_graph_change`, `watch_pose`                               | Wait for topology or transform changes.        |
-| `lookup_matrices`, `transform_points`, and `_full`                  | Read matrices or transform points in batches.  |
-| `get_frame_id`, `preload`, `prepare`                                | Resolve frame handles or cache a path.          |
-| `GraphWriter.insert`, `heartbeat`, `reset`, `close`                 | Publish transforms and manage writer lifetime. |
+[Native Python API reference](../docs/api/python.md)
 
 ## Wait for a graph change
 

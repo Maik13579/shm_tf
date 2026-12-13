@@ -64,8 +64,15 @@ int main(void)
   CHECK(tf2_shm_writer_open(&writer_options, &writer) == TF2_SHM_OK);
   CHECK(tf2_shm_writer_open(&writer_options, &other_writer) == TF2_SHM_NAMESPACE_IN_USE);
   CHECK(!other_writer && tf2_shm_writer_heartbeat(writer) == TF2_SHM_OK);
-  CHECK(tf2_shm_writer_insert(writer, "map", "base", &mount, 1) == TF2_SHM_OK);
-  CHECK(tf2_shm_writer_insert(writer, "base", "sensor", &sample, 0) == TF2_SHM_OK);
+  const tf2_shm_transform_update updates[] = {
+    {"map", "base", mount, 1}, {NULL, "invalid", sample, 0}, {"base", "sensor", sample, 0}
+  };
+  tf2_shm_status statuses[3];
+  CHECK(tf2_shm_writer_insert_batch(writer, NULL, 0, NULL) == TF2_SHM_OK);
+  CHECK(tf2_shm_writer_insert_batch(writer, updates, 3, NULL) == TF2_SHM_INVALID_ARGUMENT);
+  CHECK(tf2_shm_writer_insert_batch(writer, updates, 3, statuses) == TF2_SHM_OK);
+  CHECK(statuses[0] == TF2_SHM_OK && statuses[1] == TF2_SHM_INVALID_ARGUMENT &&
+    statuses[2] == TF2_SHM_OK);
   CHECK(tf2_shm_writer_insert(writer, "base", "sensor", &sample, 0) == TF2_SHM_DUPLICATE);
   sample.timestamp_ns = 30;
   sample.translation[0] = 3.0;

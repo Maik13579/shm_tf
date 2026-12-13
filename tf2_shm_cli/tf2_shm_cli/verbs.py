@@ -3,7 +3,6 @@
 
 from collections import defaultdict
 import os
-import sys
 import time
 
 from tf2_shm import Status, TransformError

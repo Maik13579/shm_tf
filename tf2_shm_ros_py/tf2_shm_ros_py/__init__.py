@@ -24,7 +24,7 @@ from tf2_ros import (
 )
 
 from tf2_shm import Buffer as NativeBuffer
-from tf2_shm import Status, TransformError, _native, _ns, _timeout_ns, _validate_names
+from tf2_shm import Status, TransformError, _native, _ns, _timeout_ns
 
 from .transform_broadcaster import BroadcastMode, TransformBroadcaster
 

@@ -23,6 +23,8 @@ class RegistryOwner
 {
 public:
   explicit RegistryOwner(const WriterOptions & options);
+  RegistryOwner(const RegistryOwner &) = delete;
+  RegistryOwner & operator=(const RegistryOwner &) = delete;
   ~RegistryOwner();
 
   /// Publish discovery after the writer finishes initializing its registry.

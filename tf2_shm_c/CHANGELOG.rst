@@ -2,6 +2,12 @@
 Changelog for package tf2_shm_c
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+0.2.0 (2026-12-13)
+------------------
+* Allow a C graph writer to reserve fixed-parent edges at startup.
+* Add an opaque ring writer handle for opening, updating, and releasing
+  one reserved edge.
+
 0.1.0 (2026-12-13)
 ------------------
 * Expose the native buffer through a C header and a shared library, with opaque

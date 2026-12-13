@@ -2,6 +2,13 @@
 Changelog for package tf2_shm_ros_py
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+0.2.0 (2026-12-13)
+------------------
+* Add a Python ``TransformBroadcaster`` with direct writes and optional
+  ``/tf`` mirroring.
+* Expose the broadcaster and its modes through ``tf2_shm.ros`` as well as
+  ``tf2_shm_ros_py``.
+
 0.1.0 (2026-12-13)
 ------------------
 * Provide a Python ROS wrapper for lookup, availability checks, velocity

@@ -2,6 +2,13 @@
 Changelog for package tf2_shm_ros
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+0.2.0 (2026-12-13)
+------------------
+* Add the ``buffer.direct_writers`` listener parameter to reserve dynamic
+  rings by child frame and fixed parent.
+* Add a C++ ``TransformBroadcaster`` that can write directly to reserved
+  rings and optionally mirror updates to ``/tf`` before or after the write.
+
 0.1.0 (2026-12-13)
 ------------------
 * Populate shared transform history from the ROS 2 dynamic and static TF

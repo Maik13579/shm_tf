@@ -2,6 +2,11 @@
 Changelog for package tf2_shm_cli
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+0.2.0 (2026-12-13)
+------------------
+* Include direct-writer control allocations in the shared-memory totals
+  reported by ``ros2 tf2_shm info``.
+
 0.1.0 (2026-12-13)
 ------------------
 * Add the ``ros2 tf2_shm`` command for transform lookups and inspection of

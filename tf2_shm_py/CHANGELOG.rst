@@ -2,6 +2,13 @@
 Changelog for package tf2_shm_py
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+0.2.0 (2026-12-13)
+------------------
+* Export ``DirectRingWriter`` and let ``GraphWriter`` reserve direct edges
+  with the ``direct_writers`` option.
+* Test ownership and retained history for direct writes without requiring
+  NumPy.
+
 0.1.0 (2026-12-13)
 ------------------
 * Expose the native read-only buffer and GraphWriter through Python bindings

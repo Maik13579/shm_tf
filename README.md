@@ -63,6 +63,7 @@ With eight threads doing lookups as fast as possible on an Intel Core i5-12500H,
 | [tf2_shm_rviz](tf2_shm_rviz/README.md)             | Shared-memory frame transformer for RViz.                                |
 | [tf2_shm_rqt](tf2_shm_rqt/README.md)               | rqt viewer for the shared-memory TF tree and frame histories.            |
 | [tf2_shm_preload](tf2_shm_preload/README.md)       | Experimental runtime adapters for existing C++ and Python TF2 clients.   |
+| [tf2_shm_broadcaster_preload](tf2_shm_broadcaster_preload/README.md) | Experimental direct writes from existing C++ TF2 broadcasters. |
 | [tf2_shm_benchmarks](tf2_shm_benchmarks/README.md) | Comparisons with standard TF2 and the TF2 action server.                 |
 
 ## Compatibility

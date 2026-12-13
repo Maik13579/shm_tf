@@ -1,0 +1,18 @@
+<?xml version="1.0"?>
+<!-- Copyright 2026 Maik Knof
+     SPDX-License-Identifier: Apache-2.0
+     Maintainer: Maik Knof -->
+<package format="3">
+  <name>tf2_shm_broadcaster_preload</name>
+  <version>0.1.0</version>
+  <description>Experimental Linux preload for direct writes from C++ TF2 broadcasters.</description>
+  <maintainer email="knofm@rwu.de">Maik Knof</maintainer>
+  <license>Apache-2.0</license>
+  <buildtool_depend>ament_cmake</buildtool_depend>
+  <depend>tf2_ros</depend>
+  <depend>tf2_shm_core</depend>
+  <test_depend>ament_cmake_gtest</test_depend>
+  <test_depend>rclcpp</test_depend>
+  <test_depend>tf2_msgs</test_depend>
+  <export><build_type>ament_cmake</build_type></export>
+</package>

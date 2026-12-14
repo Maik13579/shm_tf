@@ -43,6 +43,7 @@ programs can also write and read transforms without ROS.
 | Package | What it provides |
 | --- | --- |
 | [tf2_shm_controllers](adapted/tf2_shm_controllers/README.md) | ros2_control plugins that write mobile base transforms during controller updates. |
+| [tf2_shm_gz_bridge](adapted/tf2_shm_gz_bridge/README.md) | Gazebo Transport pose arrays written directly to dynamic TF rings with optional ROS publication. |
 | [tf2_shm_robot_localization](adapted/tf2_shm_robot_localization/README.md) | EKF and UKF components and executables with shared-memory TF reads and writes. |
 | [tf2_shm_robot_state_publisher](adapted/tf2_shm_robot_state_publisher/README.md) | Joint transforms written directly to shared memory and a URDF-to-YAML generator. |
 

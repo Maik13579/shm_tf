@@ -1,0 +1,85 @@
+<?xml version="1.0"?>
+<robot name="shm_test_robot">
+  <link name="base"/>
+  <link name="arm"/>
+  <link name="finger"/>
+  <link name="mirror"/>
+  <link name="tip"/>
+  <link name="sensor"/>
+  <link name="wrist_yaw"/>
+  <link name="wrist_pitch"/>
+  <link name="wrist_roll"/>
+  <link name="counterweight"/>
+  <link name="tool_tcp"/>
+  <link name="floating_platform"/>
+  <joint name="slide" type="prismatic">
+    <parent link="base"/>
+    <child link="arm"/>
+    <axis xyz="1 0 0"/>
+    <limit lower="-2" upper="2" effort="10" velocity="5"/>
+  </joint>
+  <joint name="grip" type="prismatic">
+    <parent link="arm"/>
+    <child link="finger"/>
+    <axis xyz="0 1 0"/>
+    <limit lower="-2" upper="2" effort="10" velocity="5"/>
+  </joint>
+  <joint name="mirrored_grip" type="prismatic">
+    <parent link="arm"/>
+    <child link="mirror"/>
+    <axis xyz="0 1 0"/>
+    <limit lower="-2" upper="2" effort="10" velocity="5"/>
+    <mimic joint="grip" multiplier="-1" offset="0.1"/>
+  </joint>
+  <joint name="tip_grip" type="prismatic">
+    <parent link="mirror"/>
+    <child link="tip"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-2" upper="2" effort="10" velocity="5"/>
+    <mimic joint="mirrored_grip" multiplier="2" offset="0"/>
+  </joint>
+  <joint name="sensor_mount" type="fixed">
+    <parent link="base"/>
+    <child link="sensor"/>
+    <origin xyz="0 0.5 0"/>
+  </joint>
+
+  <!-- Three co-located rotation axes model a spherical wrist. -->
+  <joint name="wrist_yaw_joint" type="continuous">
+    <parent link="arm"/>
+    <child link="wrist_yaw"/>
+    <origin xyz="0.15 -0.04 0.20"/>
+    <axis xyz="0 0 1"/>
+    <limit effort="10" velocity="5"/>
+  </joint>
+  <joint name="wrist_pitch_joint" type="revolute">
+    <parent link="wrist_yaw"/>
+    <child link="wrist_pitch"/>
+    <axis xyz="0 1 0"/>
+    <limit lower="-1.5" upper="1.5" effort="10" velocity="5"/>
+  </joint>
+  <joint name="wrist_roll_joint" type="revolute">
+    <parent link="wrist_pitch"/>
+    <child link="wrist_roll"/>
+    <axis xyz="1 0 0"/>
+    <limit lower="-2.5" upper="2.5" effort="10" velocity="5"/>
+  </joint>
+  <joint name="counterweight_joint" type="revolute">
+    <parent link="wrist_pitch"/>
+    <child link="counterweight"/>
+    <origin xyz="-0.03 0.065 0.04" rpy="0 0.2 0"/>
+    <axis xyz="1 0 0"/>
+    <limit lower="-2" upper="2" effort="10" velocity="5"/>
+    <mimic joint="wrist_roll_joint" multiplier="-0.5" offset="0.15"/>
+  </joint>
+  <joint name="tool_mount" type="fixed">
+    <parent link="wrist_roll"/>
+    <child link="tool_tcp"/>
+    <origin xyz="0.11 0.02 -0.03" rpy="0.12 -0.20 0.34"/>
+  </joint>
+
+  <joint name="free_joint" type="floating">
+    <parent link="base"/>
+    <child link="floating_platform"/>
+  </joint>
+</robot>

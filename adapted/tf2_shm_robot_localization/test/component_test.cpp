@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Maintainer: Maik Knof
 
-
 #include <gtest/gtest.h>
 
 #include "composition_interfaces/srv/load_node.hpp"
@@ -11,6 +10,7 @@
 #include "lifecycle_msgs/msg/transition.hpp"
 #include "lifecycle_msgs/srv/change_state.hpp"
 #include "nav_msgs/msg/odometry.hpp"
+#include "rclcpp/executors/single_threaded_executor.hpp"
 #include "rclcpp_components/component_manager.hpp"
 #include "tf2_shm_core/buffer.hpp"
 #include "tf2_shm_core/direct_ring_writer.hpp"

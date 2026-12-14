@@ -5,6 +5,7 @@
 #include <gtest/gtest.h>
 
 #include "filter.hpp"
+#include "rclcpp/executors/single_threaded_executor.hpp"
 #include "tf2_msgs/msg/tf_message.hpp"
 #include "tf2_shm_core/buffer.hpp"
 

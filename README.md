@@ -38,6 +38,14 @@ programs can also write and read transforms without ROS.
 | [tf2_shm_preload](tf2_shm_preload/README.md)       | Experimental runtime adapters for C++ and Python TF2 readers and C++ broadcasters. |
 | [tf2_shm_benchmarks](tf2_shm_benchmarks/README.md) | Comparisons with standard TF2 and the TF2 action server.                 |
 
+### [Adapted ROS 2 packages](adapted/README.md)
+
+| Package | What it provides |
+| --- | --- |
+| [tf2_shm_controllers](adapted/tf2_shm_controllers/README.md) | ros2_control plugins that write mobile base transforms during controller updates. |
+| [tf2_shm_robot_localization](adapted/tf2_shm_robot_localization/README.md) | EKF and UKF components and executables with shared-memory TF reads and writes. |
+| [tf2_shm_robot_state_publisher](adapted/tf2_shm_robot_state_publisher/README.md) | Joint transforms written directly to shared memory and a URDF-to-YAML generator. |
+
 ## Compatibility
 
 - ROS 2 CI covers Humble, Jazzy, Lyrical, and Rolling on x86-64, plus Jazzy on ARM64. Targets Linux on x86-64 and ARM64. The listener and compatibility wrappers use ROS 2. Native C, C++, and Python clients can read and write transforms without ROS. [CI workflows](.github/workflows)

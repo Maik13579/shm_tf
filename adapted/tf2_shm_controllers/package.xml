@@ -1,0 +1,27 @@
+<?xml version="1.0"?>
+<!-- Copyright 2026 Maik Knof
+     SPDX-License-Identifier: Apache-2.0 -->
+<package format="3">
+  <name>tf2_shm_controllers</name>
+  <version>0.3.0</version>
+  <description>ros2_control mobile base controllers with direct shared-memory odometry transforms.</description>
+  <maintainer email="knofm@rwu.de">Maik Knof</maintainer>
+  <license>Apache-2.0</license>
+  <buildtool_depend>ament_cmake</buildtool_depend>
+  <depend>ackermann_steering_controller</depend>
+  <depend>bicycle_steering_controller</depend>
+  <depend>diff_drive_controller</depend>
+  <depend>mecanum_drive_controller</depend>
+  <depend condition="$ROS_DISTRO != 'humble'">omni_wheel_drive_controller</depend>
+  <depend>tricycle_steering_controller</depend>
+  <depend>controller_interface</depend>
+  <depend>nav_msgs</depend>
+  <depend>pluginlib</depend>
+  <depend>rclcpp</depend>
+  <depend>rclcpp_lifecycle</depend>
+  <depend>rcpputils</depend>
+  <depend>tf2_shm_core</depend>
+  <test_depend>ament_cmake_gtest</test_depend>
+  <test_depend>hardware_interface</test_depend>
+  <export><build_type>ament_cmake</build_type></export>
+</package>

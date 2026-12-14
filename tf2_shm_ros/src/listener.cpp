@@ -185,6 +185,7 @@ struct Listener::State
       RCLCPP_ERROR_THROTTLE(logger, warning_clock, throttle_ms,
         "Could not process shared-memory TF message: %s", error.what());
     }
+    TF2_SHM_TRACE(tf_message_end, message.transforms.size());
   }
 
   void store_message(const TfMessage & message, bool is_static, long double future_limit)

@@ -2,6 +2,11 @@
 Changelog for package tf2_shm_ros
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+Forthcoming
+-----------
+* Trace the end of each listener TF message so the summary can match batched
+  samples and discard rejected inputs at the message boundary.
+
 0.3.0 (2026-12-13)
 ------------------
 * Process each ``/tf`` or ``/tf_static`` message as one topology update.

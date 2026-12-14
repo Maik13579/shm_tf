@@ -4,6 +4,7 @@
 
 #include "tf2_shm_core/direct_ring_writer.hpp"
 #include "tf2_shm_core/detail/direct_writer_cache.hpp"
+#include "tf2_shm_core/detail/trace.hpp"
 
 #include "direct_internal.hpp"
 #include "registry_internal.hpp"
@@ -287,6 +288,8 @@ struct DirectRingWriter::Impl
     const auto status = detail::append_sample(ring, sequence, last, {timestamp, gate.parent, pose});
     if (status == InsertStatus::accepted) {
       notify_shared(ring.header->notification);
+      TF2_SHM_TRACE(direct_sample_published, timestamp, registry.descriptors[gate.child].name,
+        instance.c_str(), gate.child);
     }
     return status;
   }

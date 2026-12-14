@@ -1,6 +1,6 @@
 # Tracing TF publication and waits
 
-The optional `tf2_shm` LTTng userspace provider records when TF reaches the listener, when it becomes available in shared memory, and what happens while clients wait. The trace clock measures elapsed time. The TF timestamps carried in event fields can come from wall time, simulation, or bag replay. [LTTng userspace tracing](https://lttng.org/docs/v2.13/#doc-tracing-your-own-user-application)
+The optional `tf2_shm` LTTng userspace provider records when the listener processes TF samples, when writers publish samples to rings, when the graph commits, and what happens while clients wait. The trace clock measures elapsed time. The TF timestamps carried in event fields can come from wall time, simulation, or bag replay. [LTTng userspace tracing](https://lttng.org/docs/v2.13/#doc-tracing-your-own-user-application)
 
 ## Enable tracing
 
@@ -61,13 +61,18 @@ Add `--json` for machine-readable event counts and latency summaries. For a smal
 | Event                                         | What it records                                                                                                                |
 | --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
 | `tf_received`                                 | One sample entering the ROS listener's insert path after it acquires the writer mutex. Includes frames, TF stamp, and type.    |
-| `sample_published`                            | An accepted sample after the shared-memory write, required registry commit, and notifications. Includes frame ID and instance. |
+| `sample_published`                            | An accepted ordinary ring write. Includes the TF stamp, child, frame ID, instance, and whether the insertion changed topology. |
+| `graph_committed`                             | A committed registry revision. Includes the instance, revision number, and frame count. A topology-changing batch commits once. |
+| `direct_sample_published`                     | An accepted direct ring write. Includes the TF stamp, child, frame ID, and instance. |
+| `tf_message_end`                             | The listener has finished processing one TF message. Includes its transform count. |
 | `lookup_wait_begin` / `lookup_wait_end`       | One native blocking wait, including discovery or the futex fallback when used. Includes the initial status and wait outcome.   |
 | `async_request` / `async_ready`               | A deferred ROS C++ request entering the pending queue and reaching callback dispatch with a resolved future.                   |
 | `async_callback_begin` / `async_callback_end` | Time inside a deferred ROS C++ user callback.                                                                                  |
 | `async_cancelled`                             | A pending ROS C++ request removed during cancellation or shutdown.                                                             |
 
-The summary pairs listener events by thread, child frame, and TF stamp. It reports publication latency separately for samples that changed the registry. It pairs blocking waits by thread and deferred requests by process and request ID. Each reported percentile uses matched events. Compare its sample counts with the event counts to spot rejected inserts, cancelled requests, or gaps in the capture.
+A new or reparented frame needs a graph commit in addition to its ring write. Use the ring and graph events together when investigating a topology change. To measure when a whole transform chain becomes usable for a particular request, record the lookup result for its exact frame pair and TF stamp.
+
+The summary pairs listener events by process, thread, child frame, and TF stamp. It discards unmatched inputs at each message boundary and skips ambiguous pairs when a message repeats the same child and stamp. It reports receive-to-ring-write latency separately for topology-changing samples and counts direct writes separately. It pairs blocking waits by thread and deferred requests by process and request ID. Each reported percentile uses matched events. Compare its sample counts with the event counts to spot rejected inserts, cancelled requests, or gaps in the capture.
 
 ## Cost
 

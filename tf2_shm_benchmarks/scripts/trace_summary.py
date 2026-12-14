@@ -24,7 +24,7 @@ FIELD = re.compile(r'\b(\w+)\s*=\s*("(?:\\.|[^"\\])*"|-?\d+)')
 def summarize(lines):
     counts = Counter()
     durations = defaultdict(list)
-    receive = {}
+    receive = defaultdict(dict)
     wait = {}
     requested = {}
     ready = {}
@@ -52,15 +52,17 @@ def summarize(lines):
 
         if event in ('tf_received', 'sample_published'):
             key = fields['stamp_ns'], fields['child']
+            pending = receive[thread]
             if event == 'tf_received':
-                # The listener sends one sample at a time through the writer on this thread.
-                receive[thread] = key, now
+                # Multiple inputs with the same identity can precede one accepted write.
+                pending[key] = None if key in pending else now
             else:
-                previous = receive.pop(thread, None)
-                if previous is not None and previous[0] == key and previous[1] <= now:
-                    metric = ('receive_to_topology_publish' if fields['topology_changed'] == '1' else
-                              'receive_to_publish')
-                    durations[metric].append(now - previous[1])
+                metric = ('receive_to_topology_publish' if fields['topology_changed'] == '1' else
+                          'receive_to_publish')
+                finish(pending, key, now, metric)
+        elif event == 'tf_message_end':
+            # Rejected samples did not produce a matching write.
+            receive.pop(thread, None)
         elif event == 'lookup_wait_begin':
             wait[thread] = now
         elif event == 'lookup_wait_end':

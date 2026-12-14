@@ -7,6 +7,7 @@
 
 #include "registry_internal.hpp"
 #include "ring_internal.hpp"
+#include "tf2_shm_core/detail/trace.hpp"
 
 #include <sys/file.h>
 #include <sys/inotify.h>
@@ -272,6 +273,7 @@ void RegistryOwner::commit(std::uint32_t count) noexcept
   revision_ += 2U;
   header_->revision.store(revision_, release);
   notify(header_->notification);
+  TF2_SHM_TRACE(graph_committed, instance_name_.c_str(), revision_, count);
 }
 
 void RegistryOwner::heartbeat() noexcept

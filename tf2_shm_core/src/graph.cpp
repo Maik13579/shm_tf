@@ -414,6 +414,8 @@ Insertion GraphWriter::insert(const std::string & parent, const std::string & ch
     return reject(status, previous);
   }
 
+  TF2_SHM_TRACE(sample_published, timestamp, child.c_str(), registry_->instance_name().c_str(),
+    id, changed);
   ++stats_.accepted;
   if (overwritten) {++stats_.overwrites;}
   frame.info.parent = parent_id;
@@ -426,8 +428,6 @@ Insertion GraphWriter::insert(const std::string & parent, const std::string & ch
     registry_->publish(frame.info, frame.static_slot);
     commit_graph_change();
   }
-  TF2_SHM_TRACE(sample_published, timestamp, child.c_str(), registry_->instance_name().c_str(),
-    id, changed);
   return {status, changed, previous};
 }
 

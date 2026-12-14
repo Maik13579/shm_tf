@@ -26,6 +26,11 @@ LTTNG_UST_TRACEPOINT_EVENT(tf2_shm, tf_received,
   )
 )
 
+LTTNG_UST_TRACEPOINT_EVENT(tf2_shm, tf_message_end,
+  LTTNG_UST_TP_ARGS(std::uint64_t, transform_count),
+  LTTNG_UST_TP_FIELDS(lttng_ust_field_integer(std::uint64_t, transform_count, transform_count))
+)
+
 LTTNG_UST_TRACEPOINT_EVENT(tf2_shm, sample_published,
   LTTNG_UST_TP_ARGS(std::int64_t, stamp_ns, const char *, child, const char *, instance,
     std::uint32_t, frame_id, int, topology_changed),
@@ -35,6 +40,26 @@ LTTNG_UST_TRACEPOINT_EVENT(tf2_shm, sample_published,
     lttng_ust_field_string(instance, instance)
     lttng_ust_field_integer(std::uint32_t, frame_id, frame_id)
     lttng_ust_field_integer(int, topology_changed, topology_changed)
+  )
+)
+
+LTTNG_UST_TRACEPOINT_EVENT(tf2_shm, graph_committed,
+  LTTNG_UST_TP_ARGS(const char *, instance, std::uint64_t, revision, std::uint32_t, frame_count),
+  LTTNG_UST_TP_FIELDS(
+    lttng_ust_field_string(instance, instance)
+    lttng_ust_field_integer(std::uint64_t, revision, revision)
+    lttng_ust_field_integer(std::uint32_t, frame_count, frame_count)
+  )
+)
+
+LTTNG_UST_TRACEPOINT_EVENT(tf2_shm, direct_sample_published,
+  LTTNG_UST_TP_ARGS(std::int64_t, stamp_ns, const char *, child, const char *, instance,
+    std::uint32_t, frame_id),
+  LTTNG_UST_TP_FIELDS(
+    lttng_ust_field_integer(std::int64_t, stamp_ns, stamp_ns)
+    lttng_ust_field_string(child, child)
+    lttng_ust_field_string(instance, instance)
+    lttng_ust_field_integer(std::uint32_t, frame_id, frame_id)
   )
 )
 

@@ -2,6 +2,12 @@
 Changelog for package tf2_shm_core
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+Forthcoming
+-----------
+* Trace graph commits and direct ring writes. Record ordinary sample writes
+  separately from graph publication and match batched listener events in
+  the trace summary.
+
 0.3.0 (2026-12-13)
 ------------------
 * Pack one-sample static transform rings into shared pages. A 4 KiB

@@ -30,6 +30,7 @@ programs can also write and read transforms without ROS.
 | [tf2_shm_core](tf2_shm_core/README.md)             | Native C++ reader, writer, and transform math.                           |
 | [tf2_shm_c](tf2_shm_c/README.md)                   | Native C reader and writer.                                              |
 | [tf2_shm_ros](tf2_shm_ros/README.md)               | ROS 2 listener, diagnostics, and TF2 C++ compatibility.                  |
+| [tf2_shm_controllers](tf2_shm_controllers/README.md) | ros2_control plugins that write mobile base transforms directly to shared memory. |
 | [tf2_shm_py](tf2_shm_py/README.md)                 | Native Python reader and writer, with NumPy outputs for lookups.         |
 | [tf2_shm_ros_py](tf2_shm_ros_py/README.md)         | ROS 2 message, time, and async compatibility for Python.                 |
 | [tf2_shm_cli](tf2_shm_cli/README.md)               | `ros2 tf2_shm` commands for inspecting frames and looking up transforms. |

@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 cmake_minimum_required(VERSION 3.16)
-project(tf2_shm_server VERSION 0.4.0 LANGUAGES CXX)
+project(tf2_shm_server VERSION 0.5.0 LANGUAGES CXX)
 
 include(GNUInstallDirs)
 find_package(tf2_shm_core CONFIG REQUIRED)

@@ -2,12 +2,16 @@
 Changelog for package tf2_shm_core
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-Forthcoming
------------
-* Expose read-only notifications for committed transform writer batches.
-* Add TransformWriter for static and dynamic samples in the same bounded
-  queue. Reserve child prefixes and share one optional worker across queues.
-  Return writer statistics by value. Rebuild C++ consumers.
+0.5.0 (2026-12-15)
+------------------
+* Add ``TransformWriter`` for producers that discover new child frames or
+  change parents at runtime. Reserve child prefixes and submit static and
+  dynamic transforms through bounded shared-memory queues.
+* Start one worker per graph owner when queues are configured. Expose
+  queue statistics, tracepoints and notifications for committed batches.
+* Rebuild C++ consumers. The layouts of ``WriterOptions`` and ``GraphWriter``
+  changed, and ``GraphWriter::stats()`` now returns a snapshot by value.
+  The shared-memory registry layout is unchanged.
 
 0.4.0 (2026-12-15)
 ------------------

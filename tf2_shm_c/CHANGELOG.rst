@@ -2,9 +2,11 @@
 Changelog for package tf2_shm_c
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-Forthcoming
------------
-* Expose named transform writer queues for static and dynamic updates, mixed batches and queue counters.
+0.5.0 (2026-12-15)
+------------------
+* Add ``tf2_shm_writer_open_with_inputs`` to configure named queues alongside
+  direct rings. Claim a queue, submit static and dynamic transforms singly
+  or in mixed batches, and read per-queue statistics from the graph owner.
 
 0.4.0 (2026-12-15)
 ------------------

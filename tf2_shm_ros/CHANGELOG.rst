@@ -2,11 +2,13 @@
 Changelog for package tf2_shm_ros
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-Forthcoming
------------
-* Generate local and imported transform writer queues for distributed launch.
-* Configure transform input queues and report their diagnostics. Skip
-  delegated child prefixes on both TF topics.
+0.5.0 (2026-12-15)
+------------------
+* Configure named input queues with ``buffer.transform_writers``. Report
+  per-queue diagnostics and ignore child frames reserved by prefix on
+  both ``/tf`` and ``/tf_static``.
+* Derive local producer queues and the relay import queue from the shared
+  robot configuration in ``distributed.launch.py``.
 
 0.4.0 (2026-12-15)
 ------------------

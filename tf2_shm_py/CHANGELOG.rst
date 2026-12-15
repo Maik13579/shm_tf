@@ -2,9 +2,11 @@
 Changelog for package tf2_shm_py
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-Forthcoming
------------
-* Expose TransformWriter for static and dynamic updates, mixed batches and owner statistics.
+0.5.0 (2026-12-15)
+------------------
+* Configure named queues on ``GraphWriter`` and inspect them with
+  ``queue_stats()``. Use ``TransformWriter`` to submit static and dynamic
+  transforms individually or in mixed batches.
 
 0.4.0 (2026-12-15)
 ------------------

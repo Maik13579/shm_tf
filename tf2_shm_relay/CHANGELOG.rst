@@ -2,9 +2,13 @@
 Changelog for package tf2_shm_relay
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-Forthcoming
------------
-* Relay newly discovered children and historical parents by producer prefix.
+0.5.0 (2026-12-15)
+------------------
+* Relay dynamically discovered child frames by prefix. Preserve each
+  sample's parent when a child changes parents. On reconnect, send the
+  latest available sample for each child and resume live updates.
+* Keep the existing wire format for fixed edges alone. Upgrade all peers
+  before enabling dynamic exports.
 
 0.4.0 (2026-12-15)
 ------------------

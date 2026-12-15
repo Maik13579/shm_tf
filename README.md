@@ -9,35 +9,54 @@
 [![Native C++](https://github.com/Maik13579/tf2_shm/actions/workflows/native-cpp.yml/badge.svg?branch=main&event=push)](https://github.com/Maik13579/tf2_shm/actions/workflows/native-cpp.yml?query=branch%3Amain+event%3Apush)
 [![Native Python](https://github.com/Maik13579/tf2_shm/actions/workflows/native-python.yml/badge.svg?branch=main&event=push)](https://github.com/Maik13579/tf2_shm/actions/workflows/native-python.yml?query=branch%3Amain+event%3Apush)
 
-[TF2](https://docs.ros.org/en/jazzy/Concepts/Intermediate/About-Tf2.html) is
-the ROS 2 library that tracks how coordinate frames relate over time.
-If a lidar detects a point, TF2 lets you express that point in map coordinates
-using the robot’s pose when the scan was taken.
+`tf2_shm` lets C, C++, and Python applications on the same Linux machine share
+one history of coordinate transforms. Applications can look up the latest
+transform or go back to a specific time, for example to place a lidar point
+on a map using the robot’s pose when the scan was taken.
 
-`tf2_shm` lets applications on the same Linux host share a transform history.
-One ROS 2 listener collects `/tf` and `/tf_static`, and clients look up the
-latest or historical transforms directly in shared memory. C, C++, and Python
-programs can also write and read transforms without ROS.
+In ROS 2, one listener collects `/tf` and `/tf_static`. C++ and Python nodes
+use [TF2](https://docs.ros.org/en/jazzy/Concepts/Intermediate/About-Tf2.html)-compatible
+lookup APIs to read directly from shared memory without maintaining a separate
+copy of the transform history. The native C, C++, and Python APIs also work
+without ROS.
 
-[Overview](docs/overview.md) · [Build and install](docs/install.md) · [Getting started](docs/getting-started.md) · [Direct writers](docs/direct-writers.md)
+[Choose a setup](docs/overview.md#which-setup-fits-my-robot) · [Build and install](docs/install.md) · [Getting started](docs/getting-started.md) · [Direct writers](docs/direct-writers.md) · [One robot, multiple PCs](docs/distributed.md)
 
-[API reference](docs/api/README.md) · [Architecture](docs/architecture.md) · [Tracing](docs/tracing.md) · [Benchmarks](tf2_shm_benchmarks/README.md)
+[Two-PC example](docs/examples/README.md) · [API reference](docs/api/README.md) · [Architecture](docs/architecture.md) · [Tracing](docs/tracing.md) · [Benchmarks](tf2_shm_benchmarks/README.md)
 
 ## Packages
 
-| Package                                            | What it provides                                                         |
-| -------------------------------------------------- | ------------------------------------------------------------------------ |
-| [tf2_shm_core](tf2_shm_core/README.md)             | Native C++ reader, writer, and transform math.                           |
-| [tf2_shm_c](tf2_shm_c/README.md)                   | Native C reader and writer.                                              |
-| [tf2_shm_ros](tf2_shm_ros/README.md)               | ROS 2 listener, diagnostics, and TF2 C++ compatibility.                  |
-| [tf2_shm_bridge](tf2_shm_bridge/README.md)         | ROS 2 components and a C++ writer for odometry, poses and transforms.   |
-| [tf2_shm_py](tf2_shm_py/README.md)                 | Native Python reader and writer, with NumPy outputs for lookups.         |
-| [tf2_shm_ros_py](tf2_shm_ros_py/README.md)         | ROS 2 message, time, and async compatibility for Python.                 |
-| [tf2_shm_cli](tf2_shm_cli/README.md)               | `ros2 tf2_shm` commands for inspecting frames and looking up transforms. |
-| [tf2_shm_rviz](tf2_shm_rviz/README.md)             | Shared-memory frame transformer and compatible displays for RViz.         |
-| [tf2_shm_rqt](tf2_shm_rqt/README.md)               | rqt viewer for the shared-memory TF tree and frame histories.            |
-| [tf2_shm_preload](tf2_shm_preload/README.md)       | Experimental runtime adapters for C++ and Python TF2 readers and C++ broadcasters. |
-| [tf2_shm_benchmarks](tf2_shm_benchmarks/README.md) | Comparisons with standard TF2 and the TF2 action server.                 |
+### Native packages
+
+These packages work without ROS.
+
+| Package | What it provides |
+| --- | --- |
+| [tf2_shm_core](tf2_shm_core/README.md) | Native C++ reader, writer, and transform math. |
+| [tf2_shm_c](tf2_shm_c/README.md) | Native C reader and writer. |
+| [tf2_shm_py](tf2_shm_py/README.md) | Native Python reader and writer, with NumPy outputs for lookups. |
+| [tf2_shm_model](docs/model-loaders.md) | Load fixed transforms from URDF, YAML and JSON files or define them in code. |
+| [tf2_shm_relay](tf2_shm_relay/README.md) | Native TCP relay for fixed-parent transforms between PCs on one robot. |
+
+### ROS 2 packages
+
+| Package | What it provides |
+| --- | --- |
+| [tf2_shm_ros](tf2_shm_ros/README.md) | ROS 2 listener, diagnostics, and TF2 C++ compatibility. |
+| [tf2_shm_ros_py](tf2_shm_ros_py/README.md) | ROS 2 message, time, and async compatibility for Python. |
+| [tf2_shm_bridge](tf2_shm_bridge/README.md) | ROS 2 components and a C++ writer for odometry, poses and transforms. |
+| [tf2_shm_client](tf2_shm_client/README.md) | C++ and Python service clients for nodes without shared-memory access. |
+| [tf2_shm_interfaces](tf2_shm_interfaces/README.md) | ROS 2 service definitions for the read-only lookup provider. |
+
+### Tools and visualization
+
+| Package | What it provides |
+| --- | --- |
+| [tf2_shm_cli](tf2_shm_cli/README.md) | `ros2 tf2_shm` commands for inspecting frames and looking up transforms. |
+| [tf2_shm_rviz](tf2_shm_rviz/README.md) | Shared-memory frame transformer and compatible displays for RViz. |
+| [tf2_shm_rqt](tf2_shm_rqt/README.md) | rqt viewer for the shared-memory TF tree and frame histories. |
+| [tf2_shm_benchmarks](tf2_shm_benchmarks/README.md) | Comparisons with standard TF2 and the TF2 action server. |
+| [tf2_shm_preload](tf2_shm_preload/README.md) | Experimental runtime adapters for C++ and Python TF2 readers and C++ broadcasters. |
 
 ### [Adapted ROS 2 packages](adapted/README.md)
 
@@ -51,6 +70,6 @@ programs can also write and read transforms without ROS.
 ## Compatibility
 
 - ROS 2 CI covers Humble, Jazzy, Lyrical, and Rolling on x86-64, plus Jazzy on ARM64. Targets Linux on x86-64 and ARM64. The listener and compatibility wrappers use ROS 2. Native C, C++, and Python clients can read and write transforms without ROS. [CI workflows](.github/workflows)
-- The C++ wrapper implements TF2’s buffer interfaces and supports `tf2_ros::MessageFilter`. The Python ROS wrapper supports TF2 lookup, transform, and async methods. Code that writes transforms or requires a concrete `tf2_ros::Buffer` needs an adapter.
+- The C++ wrapper implements TF2’s buffer interfaces and supports `tf2_ros::MessageFilter`. The Python ROS wrapper supports TF2 lookup, transform, and async methods. For libraries that take a concrete `tf2_ros::Buffer`, use the [read-only C++ adapter](docs/api/ros-cpp.md#compatiblebuffer).
 
 [Apache License 2.0](LICENSE)

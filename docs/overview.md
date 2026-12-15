@@ -36,13 +36,46 @@ RViz and rqt. On the publishing side, a local producer can append directly to
 a configured fixed-parent edge to make new samples available sooner.
 [Direct writers](direct-writers.md)
 
-## When to use it
+## Which setup fits my robot?
 
-| Choose | When it fits |
+| What you need | Start here |
 | --- | --- |
-| `tf2_shm` | Several local processes need the same TF history, or your workload frequently queries a deep history. |
-| Standard TF2 buffer | A few clients need transforms, or your application requires a writable or concrete `tf2_ros::Buffer`. |
-| TF2 action server | Clients on different hosts need access to one TF history. Each lookup goes through a ROS action. |
+| Several processes on one PC need TF | [One listener and local buffers](getting-started.md) |
+| The controller or localization node should make TF available immediately | [Direct writers](direct-writers.md) and [adapted packages](../adapted/README.md) |
+| An existing topic already carries odometry, poses or transforms | [ROS message bridge](../tf2_shm_bridge/README.md) |
+| Several PCs on one robot each need local lookups | [Relay selected edges over TCP](distributed.md) |
+| A node cannot open the shared memory and only needs occasional lookups | [ROS lookup provider and service clients](../tf2_shm_client/README.md) |
+| Try an existing binary without rebuilding | [Experimental preload adapters](../tf2_shm_preload/README.md) |
+| Applications run without ROS | [Native C](standalone-c.md), [C++](standalone-cpp.md) or [Python](standalone-python.md) |
+
+A standard TF2 buffer can be simpler for a few clients or when you need a
+writable `tf2_ros::Buffer`. The standard TF2 action server also supports remote
+queries. See the [benchmark comparisons](../tf2_shm_benchmarks/README.md).
+
+## How the pieces fit together
+
+```mermaid
+flowchart LR
+  subgraph A["Control PC"]
+    TF["/tf and /tf_static"] --> L["Listener"]
+    L -->|owns| H["Shared history"]
+    D["Controller or bridge"] -->|direct write| H
+    H --> B["Local buffers"]
+    H <--> R["Relay"]
+    H --> P["Lookup provider"]
+  end
+  subgraph N["Navigation PC"]
+    S["Relay"] <--> T["Local shared history"]
+    T --> C["Local buffers"]
+  end
+  R <-->|TCP| S
+  P <-->|ROS services| X["Client without shared memory"]
+```
+
+Each PC has its own graph owner. A relay copies selected dynamic edges into
+that PC's history so local lookups can continue during a disconnect. A service
+client sends each query to the host that owns the history. You can use either
+option independently. [Try the two-PC example](examples/README.md).
 
 Publish dynamic samples in timestamp order for each child frame. The shared
 history drops older samples and keeps the first transform received for a given

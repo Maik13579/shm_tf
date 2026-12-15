@@ -8,6 +8,24 @@
 | [Python](ros-python.md) | [Python](standalone-python.md) |
 | | [C](standalone-c.md) |
 
+## Local or remote lookups?
+
+Use a local buffer whenever your process can open the shared history. If a
+node cannot access it, the [service client](../tf2_shm_client/README.md)
+provides the same basic lookups through a ROS executor.
+
+| Behavior | Local ROS buffer | Service client |
+| --- | --- | --- |
+| Blocking lookup | Reads memory directly, no executor required. | Needs an executor thread free to deliver replies. |
+| Zero timeout | Checks the local history once. | Checks once at the provider. The round trip still takes time. |
+| Deferred result | C++ may complete inline. A node-backed buffer delivers deferred callbacks on its executor. Python also supports asyncio. | The client executor processes responses. Use the async API inside callbacks. |
+| Cancellation | Stops the local wait. | Stops local delivery. A deferred provider request can remain pending until its deadline. |
+
+Both use elapsed steady time for wait deadlines, even if simulation time
+pauses. The provider defaults to a maximum wait of five seconds. The client
+allows another two seconds for transport and scheduling. For frequent lookups
+across PCs, consider [keeping a local history on each PC](distributed.md).
+
 ## Start a ROS 2 listener
 
 The ROS examples below use `map` as the target frame and `lidar` as the source

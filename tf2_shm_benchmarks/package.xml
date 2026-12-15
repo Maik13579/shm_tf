@@ -17,6 +17,7 @@
   <depend>tf2_msgs</depend>
   <depend>tf2_ros</depend>
   <depend>tf2_sensor_msgs</depend>
+  <depend>tf2_shm_client</depend>
   <depend>tf2_shm_core</depend>
   <depend>tf2_shm_ros</depend>
   <exec_depend>tf2_shm_py</exec_depend>

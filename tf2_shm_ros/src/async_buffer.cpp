@@ -98,13 +98,6 @@ auto create_frame_service(Node & node, ServiceCallback && callback, const rclcpp
     "tf2_frames", std::forward<ServiceCallback>(callback), qos.get_rmw_qos_profile());
 }
 
-bool can_wait(Status status)
-{
-  return status == Status::empty || status == Status::future || status == Status::unknown_frame ||
-         status == Status::disconnected || status == Status::busy ||
-         status == Status::listener_unavailable;
-}
-
 void remove_timer(const Timer::SharedPtr & timer, tf2_ros::TimerHandle handle) noexcept
 {
   try {
@@ -286,7 +279,7 @@ struct Buffer::AsyncState : std::enable_shared_from_this<AsyncState>
                   timeout, &*request->cancellation) :
                 native->lookupTransform(request->target, request->target_stamp, request->source,
                   request->stamp, request->fixed, timeout, &*request->cancellation);
-              if (remaining <= 0ns && can_wait(result.status)) {result.status = Status::timeout;}
+              if (remaining <= 0ns && detail::can_wait(result.status)) {result.status = Status::timeout;}
               request->resolve(result);
             } catch (...) {
               request->fail(std::current_exception());
@@ -465,10 +458,10 @@ Future Buffer::wait(const std::string & target, const std::string & source,
     result = fixed ? native_->lookupTransform(target, target_stamp, source, stamp, *fixed) :
       native_->lookupTransform(target, source, stamp);
   }
-  if (!can_wait(result.status) || timeout <= tf2::Duration::zero()) {
+  if (!detail::can_wait(result.status) || timeout <= tf2::Duration::zero()) {
     std::promise<Message> immediate;
     Future future(immediate.get_future().share());
-    if (can_wait(result.status)) {result.status = Status::timeout;}
+    if (detail::can_wait(result.status)) {result.status = Status::timeout;}
     try {
       immediate.set_value(detail::to_transform(result, target, source));
     } catch (...) {

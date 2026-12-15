@@ -23,6 +23,17 @@ to this buffer. The adapter handles virtual reads and stock message filters.
 Some TF2 methods access local state directly. Check the
 [API limits](../docs/api/ros-cpp.md#compatiblebuffer) before using it with a library.
 
+## Provide TF lookups over ROS services
+
+**Start the lookup provider only for nodes that cannot access the listener's
+shared memory**, such as nodes on another machine or in an isolated container.
+Nodes with direct access should use the [direct buffer](../docs/getting-started.md).
+
+Run `ros2 run tf2_shm_ros tf2_shm_lookup_provider` alongside the listener or
+load the `tf2_shm_ros::LookupProvider` component. The provider uses a read-only buffer.
+
+[Configuration, C++ and Python clients, and measurements](../tf2_shm_client/README.md)
+
 ## Broadcast dynamic transforms
 
 `tf2_shm_ros::TransformBroadcaster` accepts the same node, QoS, publisher options,

@@ -16,6 +16,7 @@ find_package(tf2 REQUIRED)
 find_package(tf2_msgs REQUIRED)
 find_package(tf2_ros REQUIRED)
 find_package(tf2_shm_core REQUIRED)
+find_package(tf2_shm_interfaces REQUIRED)
 
 add_library(tf2_shm_ros SHARED src/buffer.cpp src/async_buffer.cpp src/frame_graph.cpp src/listener.cpp)
 target_sources(tf2_shm_ros PRIVATE src/compatible_buffer.cpp src/transform_broadcaster.cpp)
@@ -31,6 +32,15 @@ target_link_libraries(tf2_shm_ros PUBLIC
   ${rcl_interfaces_TARGETS} ${diagnostic_msgs_TARGETS})
 rclcpp_components_register_nodes(tf2_shm_ros "tf2_shm_ros::Listener")
 
+# Keep service type support out of processes that only use the direct buffer.
+add_library(tf2_shm_lookup_provider_component SHARED src/lookup_provider.cpp)
+target_link_libraries(tf2_shm_lookup_provider_component PRIVATE tf2_shm_ros rclcpp_components::component
+  ${tf2_shm_interfaces_TARGETS} ${rcl_interfaces_TARGETS})
+target_compile_options(tf2_shm_lookup_provider_component PRIVATE -Wall -Wextra -Wpedantic)
+rclcpp_components_register_node(tf2_shm_lookup_provider_component
+  PLUGIN "tf2_shm_ros::LookupProvider" EXECUTABLE tf2_shm_lookup_provider)
+install(TARGETS tf2_shm_lookup_provider_component LIBRARY DESTINATION lib)
+
 add_executable(tf2_shm_listener src/main.cpp)
 target_link_libraries(tf2_shm_listener PRIVATE tf2_shm_ros)
 add_executable(tf2_shm_echo src/echo.cpp)
@@ -43,6 +53,9 @@ ament_export_targets(export_tf2_shm_ros HAS_LIBRARY_TARGET)
 ament_export_dependencies(geometry_msgs rclcpp tf2_msgs tf2_ros tf2_shm_core)
 if(BUILD_TESTING)
   find_package(ament_cmake_gtest REQUIRED)
+  find_package(ament_cmake_pytest REQUIRED)
+  ament_add_pytest_test(lookup_provider_test test/test_lookup_provider.py TIMEOUT 40
+    ENV PYTHONDONTWRITEBYTECODE=1 "TF2_SHM_PROVIDER=$<TARGET_FILE:tf2_shm_lookup_provider>")
   ament_add_gtest(compatibility_test test/compatibility_test.cpp)
   target_link_libraries(compatibility_test tf2_shm_ros tf2::tf2)
   ament_add_gtest(timed_lookup_test test/timed_lookup_test.cpp)

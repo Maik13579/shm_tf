@@ -8,3 +8,5 @@
 - [ROS 2 Python](ros-python.md) covers ROS messages, futures, and broadcasting.
 
 For installation and runnable examples, start with [Getting started](../getting-started.md).
+
+[Service clients](../../tf2_shm_client/README.md) provide C++ and Python lookups without a local mapping.

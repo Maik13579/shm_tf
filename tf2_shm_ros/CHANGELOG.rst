@@ -6,6 +6,8 @@ Forthcoming
 -----------
 * Add ``CompatibleBuffer`` for shared-memory lookups through concrete TF2
   buffer types, including stock message filters and lifecycle callback groups.
+* Add the read-only ``tf2_shm_lookup_provider`` component and executable with
+  deferred transform lookup and availability services.
 * Support two-time ``waitForTransform()`` calls through a fixed frame with one
   timeout and cancellation handle.
 * Trace the end of each listener TF message so the summary can match batched

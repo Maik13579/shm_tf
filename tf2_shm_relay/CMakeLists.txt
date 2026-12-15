@@ -32,5 +32,7 @@ if(BUILD_TESTING)
   set_tests_properties(relay_test PROPERTIES TIMEOUT 40)
   add_test(NAME relay_benchmark_smoke COMMAND tf2_shm_relay_bench
     --relay $<TARGET_FILE:tf2_shm_relay> --hosts 4 --hz 100 --seconds 1)
-  set_tests_properties(relay_benchmark_smoke PROPERTIES TIMEOUT 20)
+  add_test(NAME relay_dynamic_smoke COMMAND tf2_shm_relay_bench
+    --relay $<TARGET_FILE:tf2_shm_relay> --hosts 2 --dynamic --hz 100 --seconds 1)
+  set_tests_properties(relay_benchmark_smoke relay_dynamic_smoke PROPERTIES TIMEOUT 20)
 endif()

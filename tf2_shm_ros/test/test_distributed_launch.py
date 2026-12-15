@@ -13,7 +13,7 @@ from geometry_msgs.msg import TransformStamped
 import pytest
 import rclpy
 from tf2_msgs.msg import TFMessage
-from tf2_shm import Buffer, DirectRingWriter, InsertStatus, TransformError
+from tf2_shm import Buffer, DirectRingWriter, EnqueueStatus, InsertStatus, TransformError, TransformWriter
 import yaml
 
 
@@ -97,6 +97,12 @@ def test_no_host_starts_listener_alone(robot):
 
 def test_listener_and_component_exchange_transforms(robot):
     path, name = robot
+    config = yaml.safe_load(path.read_text())
+    config['relay']['hosts']['control']['transform_writers'] = {
+        'camera': {'child_prefixes': ['tag_'], 'queue_capacity': 16, 'ring_capacity': 8},
+    }
+    config['relay']['import_queue_capacity'] = 32
+    path.write_text(yaml.safe_dump(config))
     local = dict(shm_prefix='dist_test', shm_namespace=f'{name}_control')
     remote = dict(shm_prefix='dist_test', shm_namespace=f'{name}_navigation')
     with launch(path, 'host:=control'), launch(path, 'host:=navigation', 'use_composition:=true'), \
@@ -112,6 +118,18 @@ def test_listener_and_component_exchange_transforms(robot):
             assert navigation.can_transform('odom', 'base_link', 10, 6)
         with pytest.raises(TransformError):
             navigation.get_frame_id('imu_link')
+        with TransformWriter('camera', **local) as camera:
+            assert camera.try_enqueue_static(
+                'base_link', 'tag_mount', (0, 0, 1), (0, 0, 0, 1)) == EnqueueStatus.QUEUED
+            assert control.can_transform('base_link', 'tag_mount', 100, 1)
+            for stamp, parent in enumerate(('front', 'rear'), 1):
+                assert camera.try_enqueue(parent, 'tag_42', stamp, (1, 0, 0), (0, 0, 0, 1)) == EnqueueStatus.QUEUED
+                assert navigation.can_transform(parent, 'tag_42', stamp, 6)
+        assert control.frame_info('tag_42').capacity == 8
+        assert navigation.can_transform('front', 'tag_42', 1)
+        # The relay forwards the dynamic samples from this queue, not its static mount.
+        with pytest.raises(TransformError):
+            navigation.get_frame_id('tag_mount')
 
         # Both listeners see the topic. Only navigation accepts this child
         # through ROS, and control must get the sample from its relay.

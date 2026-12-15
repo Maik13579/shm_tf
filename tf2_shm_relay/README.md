@@ -5,11 +5,9 @@ It forwards live dynamic transforms between those PCs. Each PC keeps its own
 shared-memory graph, so readers keep using the local buffer. The relay uses
 the native C++ core and yaml-cpp and runs without ROS.
 
-**Only preconfigured dynamic rings with a fixed parent are supported.**
-The pose can change, but each child frame and its parent must be listed in
-the configuration before startup. For example, if an AprilTag detector creates
-a frame for each new tag ID it sees, the relay skips unconfigured IDs. You can
-relay known tags by listing each one with a fixed parent such as `camera_link`.
+Configure fixed edges for known children or [dynamic exports](#dynamic-exports)
+for new child IDs and changing parents. Unconfigured children stay local.
+Each host provides its own static transforms.
 
 **Use a separate relay mesh for each robot.** Each pair of PCs shares one
 bidirectional TCP connection. Four PCs need 6 connections in total, while
@@ -66,7 +64,7 @@ tf2_shm_relay --host perception --config robot.yaml --print-reservations
 
 Start a [native GraphWriter](../docs/standalone-cpp.md) or a
 [listener](../docs/listener-configuration.md) on each computer. The graph
-owner must reserve every imported edge for a direct writer at startup.
+owner must reserve each imported fixed edge for a direct writer at startup.
 The relay claims those rings even while the remote peer is offline.
 
 | Host | Reserve for the relay | Locally produced |
@@ -88,7 +86,54 @@ mapping under `buffer.direct_writers`. The owner also needs reservations
 for any local [direct writers](../docs/direct-writers.md). Ordinary local
 graph inserts need no reservation. The relay can export either kind.
 
-### Start the relays
+## Dynamic exports
+
+Add this mapping under one host, such as `hosts.perception`, in the native
+file. The [ROS launch example](../docs/distributed.md#relay-dynamically-discovered-children)
+uses the same host settings under `relay.hosts`.
+
+```yaml
+transform_writers:
+  camera:
+    child_prefixes: ["tag_"]
+    queue_capacity: 128
+    ring_capacity: 32
+    max_children: 512
+```
+
+Use `--print-reservations` on each host to see the settings its graph owner
+needs. On the producer, add the following queue before creating the owner.
+
+```cpp
+options.transform_writers["camera"] = {{"tag_"}, 128, 32, 512};
+```
+
+On each receiving PC, combine all remote prefixes in a single queue.
+
+```cpp
+options.transform_writers["relay"] = {{"tag_"}, 128};
+```
+
+Only dynamic transforms travel over the relay. Static entries in a writer
+queue stay local. Load shared mounts on each host outside reserved prefixes.
+
+The [producer](../docs/transform-writers.md) claims `camera`. The relay
+observes committed samples without claiming this queue. On receiving PCs
+the relay claims `relay` and checks each peer's prefixes before submission.
+The producer and graph owner must agree on queue names, capacities and
+prefixes. The receiving graph owner chooses its own per-child history.
+The root setting `import_queue_capacity` defaults to 128 samples. In a shared
+ROS file it belongs under `relay`. A full queue refuses new observations
+without delaying fixed edges or waiting for the consumer to catch up.
+
+Fixed-only senders keep the TFR1 greeting and 65-byte records. A sender
+with dynamic exports uses TFR2 and advertises its sorted prefixes. Dynamic
+records carry the timestamp, pose and both frame names, for 67 bytes plus
+the two names. Each sample keeps its own parent across a burst. Update all
+peers before enabling dynamic exports. Mismatched greetings cannot establish
+a compatible session.
+
+## Start the relays
 
 Run the corresponding command on each computer with the same shared-memory
 access as the local graph owner.
@@ -154,6 +199,11 @@ heartbeats and transport headers. `late` counts writes delayed by at least
 one period. The benchmark allows one second for final deliveries and exits
 with an error if any reader missed samples.
 
+Add `--dynamic` to benchmark a queued detector that alternates between
+two camera parents on each sample. This includes both graph workers in
+the measured delivery time. CPU columns cover the relay processes alone.
+Received KiB/s includes the two explicit names in this mode.
+
 ### Example results
 
 One five-second Release run per configuration on an Intel Core i5-12500H.
@@ -179,24 +229,26 @@ its own latency and jitter.
   configured owner exports an edge. Imported samples are never forwarded.
 - The watcher sleeps on ring notifications. On wakeup the relay reads all
   retained new sequences for connected peers, including bursts. With
-  `futex_waitv` it uses one watcher thread. Otherwise it uses one per exported
-  ring. The current limit is 127 exports per host.
-- The relay checks for newly created export rings every 250 ms. This can
-  delay the first sample. Established rings use notifications for new data.
-  If a child becomes static or changes parent, the relay pauses just that
+  `futex_waitv` it uses one watcher thread. Otherwise it uses one per fixed
+  export or dynamic producer queue. A host supports 127 fixed exports and
+  dynamic producer queues combined and up to 255 child prefixes.
+- A dynamic producer wakes the relay after a successful graph batch,
+  including the first observation of a child. The relay checks for new
+  ordinary fixed rings every 250 ms. If a fixed child becomes static or
+  changes parent, the relay pauses just that
   export. It resumes when the configured dynamic edge returns.
 - Rejected imports such as older or conflicting timestamps produce a warning
   at most once every five seconds per imported edge. Each warning includes the
   running rejection count. The relay prints final counts when it releases the
   local graph. Identical duplicates on reconnect do not count as rejections.
 - A stalled peer cannot block the others. Each connection has a bounded
-  256 KiB application send queue. Overflow drops that connection. A ring
+  256 KiB application send queue. Dynamic records resume after the queue
+  drains. Fixed record overflow drops that connection. A ring
   overrun skips overwritten samples. Idle peers exchange heartbeats. After
   three seconds without traffic the relay disconnects and retries.
 - **A stale transform remains readable.** Check its timestamp if freshness
   matters. Lookups can interpolate across a network outage. Older samples
   after a remote clock rewind are subject to the normal local ring policy.
   Keep host clocks aligned and coordinate clock resets separately.
-- Only fixed-parent dynamic edges are supported. Provision static transforms
-  locally. Use a trusted network. The protocol is plain TCP without
+- Provision static transforms locally. Use a trusted network. The protocol is plain TCP without
   authentication or encryption.

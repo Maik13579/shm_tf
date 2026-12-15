@@ -20,6 +20,7 @@
   <depend>tf2_shm_client</depend>
   <depend>tf2_shm_core</depend>
   <depend>tf2_shm_ros</depend>
+  <exec_depend>tf2_shm_relay</exec_depend>
   <exec_depend>tf2_shm_py</exec_depend>
   <exec_depend>tf2_shm_ros_py</exec_depend>
   <exec_depend>tf2_ros_py</exec_depend>

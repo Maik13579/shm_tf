@@ -128,6 +128,7 @@ space. Run the executable directly.
 
 ## Loopback benchmark
 
+For a comparison with ROS TF publication, see [DDS and relay measurements](../tf2_shm_benchmarks/docs/delivery.md).
 
 Run this after building and sourcing the workspace, or after the native
 installation above. No ROS graph or running listener is needed.

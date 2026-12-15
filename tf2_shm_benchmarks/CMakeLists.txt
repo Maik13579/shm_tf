@@ -49,7 +49,11 @@ foreach(mode empty direct service)
 endforeach()
 target_link_libraries(lookup_direct PRIVATE tf2_shm_ros::tf2_shm_ros)
 target_link_libraries(lookup_service PRIVATE tf2_shm_client::tf2_shm_client)
-install(PROGRAMS scripts/lookup_bench.py scripts/run_system.py
+add_executable(delivery src/delivery.cpp)
+target_link_libraries(delivery PRIVATE tf2_shm_ros::tf2_shm_ros)
+target_compile_options(delivery PRIVATE -Wall -Wextra -Wpedantic)
+install(TARGETS delivery DESTINATION lib/${PROJECT_NAME})
+install(PROGRAMS scripts/delivery_bench.py scripts/lookup_bench.py scripts/run_system.py
   scripts/python_bench.py scripts/python_async.py scripts/cloud_bench.py scripts/plot.py
   scripts/trace_summary.py
   DESTINATION lib/${PROJECT_NAME})
@@ -58,6 +62,7 @@ install(DIRECTORY config launch DESTINATION share/${PROJECT_NAME})
 if(BUILD_TESTING)
   find_package(ament_cmake_pytest REQUIRED)
   ament_add_pytest_test(trace_summary test/test_trace_summary.py)
+  ament_add_pytest_test(delivery_bench test/test_delivery_bench.py TIMEOUT 65)
 endif()
 
 ament_package()

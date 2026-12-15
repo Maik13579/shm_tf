@@ -150,4 +150,4 @@ capacity to see whether a burst filled the queue. [Trace queue delays](tracing.m
 to distinguish waiting for the worker from inserting into the graph.
 
 [Native C](api/c.md#transform-writers) · [C++](api/cpp.md#transform-writers) ·
-[Python](api/python.md#transform-writers) · [Benchmark](../tf2_shm_benchmarks/README.md#transform-writer-batches)
+[Python](api/python.md#transform-writers) · [Rust](native/rust.md#queue-a-detection) · [Benchmark](../tf2_shm_benchmarks/README.md#transform-writer-batches)

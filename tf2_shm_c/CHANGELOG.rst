@@ -2,6 +2,14 @@
 Changelog for package tf2_shm_c
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+Forthcoming
+-----------
+* Add two-time and handle lookups, batched matrices and points, velocity,
+  pose math, graph inspection, cancellation and pollable lookup requests.
+* Expose per-child ring sizing, insertion details, writer and queue
+  statistics, queue notifications and static model inspection and merging.
+  Existing handle creation functions and option layouts remain compatible.
+
 0.5.0 (2026-12-15)
 ------------------
 * Add ``tf2_shm_writer_open_with_inputs`` to configure named queues alongside

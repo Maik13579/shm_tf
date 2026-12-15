@@ -5,7 +5,8 @@
 - [Native C++](cpp.md) covers the buffer, graph owner, queued and direct writers, and pose utilities.
 - [Native C](c.md) covers opaque handles, status codes, and the C ABI.
 - [Native Python](python.md) covers lookups, NumPy batches, and writers.
-- [Static models](../model-loaders.md) covers URDF, YAML and JSON loaders for C++, C and Python.
+- [Native Rust](rust.md) covers typed queries, batches, waits, writers and models.
+- [Static models](../model-loaders.md) covers URDF, YAML and JSON loaders for C++, C, Python and Rust.
 
 ## ROS 2
 

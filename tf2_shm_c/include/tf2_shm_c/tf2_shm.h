@@ -54,7 +54,9 @@ enum
   TF2_SHM_SYSTEM_ERROR = 24,
   TF2_SHM_INTERNAL_ERROR = 25,
   TF2_SHM_DELEGATED = 26,
-  TF2_SHM_QUEUE_FULL = 27
+  TF2_SHM_QUEUE_FULL = 27,
+  TF2_SHM_BUFFER_TOO_SMALL = 28,
+  TF2_SHM_PENDING = 29
 };
 
 /** Zero-initialize options to use defaults. Strings are copied during open. */
@@ -218,4 +220,6 @@ TF2_SHM_C_API void tf2_shm_writer_destroy(tf2_shm_writer *writer);
 #ifdef __cplusplus
 }
 #endif
+#include "tf2_shm_c/extended.h"
+
 #endif  /* TF2_SHM_C_TF2_SHM_H_ */

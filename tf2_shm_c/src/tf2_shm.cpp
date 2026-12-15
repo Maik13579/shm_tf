@@ -5,163 +5,9 @@
 /// \file
 /// \brief Translate C handles, poses, and status codes to the native implementation.
 
-#include "tf2_shm_c/tf2_shm.h"
+#include "internal.hpp"
 
-#include <chrono>
-#include <iterator>
-#include <new>
-#include <stdexcept>
-#include <system_error>
-#include <utility>
-
-#include "tf2_shm_core/buffer.hpp"
-#include "tf2_shm_core/direct_ring_writer.hpp"
-#include "tf2_shm_core/transform_writer.hpp"
-
-#ifdef TF2_SHM_WITH_MODEL
-#include "tf2_shm_c/model.h"
-#include "tf2_shm_model/model.hpp"
-
-struct tf2_shm_model
-{
-  tf2_shm::Model impl;
-};
-#endif
-
-struct tf2_shm_buffer
-{
-  tf2_shm::Buffer impl;
-};
-
-struct tf2_shm_writer
-{
-  tf2_shm::GraphWriter impl;
-};
-
-struct tf2_shm_transform_writer
-{
-  tf2_shm::TransformWriter impl;
-};
-
-struct tf2_shm_ring_writer
-{
-  tf2_shm::DirectRingWriter impl;
-};
-
-namespace
-{
-void configure_namespace(tf2_shm::NamespaceOptions & out, const tf2_shm_namespace_options * in)
-{
-  if (!in) {return;}
-  if (in->shm_namespace) {out.shm_namespace = in->shm_namespace;}
-  if (in->shm_prefix) {out.shm_prefix = in->shm_prefix;}
-  if (in->use_domain_id) {out.domain_id = in->domain_id;}
-}
-
-tf2_shm_status status_code(tf2_shm::Status status) noexcept
-{
-  using tf2_shm::Status;
-  switch (status) {
-    case Status::ok: return TF2_SHM_OK;
-    case Status::unknown_frame: return TF2_SHM_UNKNOWN_FRAME;
-    case Status::disconnected: return TF2_SHM_DISCONNECTED;
-    case Status::past: return TF2_SHM_PAST;
-    case Status::future: return TF2_SHM_FUTURE;
-    case Status::empty: return TF2_SHM_EMPTY;
-    case Status::busy: return TF2_SHM_BUSY;
-    case Status::cycle: return TF2_SHM_CYCLE;
-    case Status::listener_unavailable: return TF2_SHM_LISTENER_UNAVAILABLE;
-    case Status::mapping_error: return TF2_SHM_MAPPING_ERROR;
-    case Status::stale_handle: return TF2_SHM_STALE_HANDLE;
-    case Status::stopped: return TF2_SHM_STOPPED;
-    case Status::timeout: return TF2_SHM_TIMEOUT;
-    case Status::invalid_argument: return TF2_SHM_INVALID_ARGUMENT;
-    case Status::wait_error: return TF2_SHM_WAIT_ERROR;
-    case Status::cancelled: return TF2_SHM_CANCELLED;
-  }
-  return TF2_SHM_INTERNAL_ERROR;
-}
-
-tf2_shm_status status_code(tf2_shm::InsertStatus status) noexcept
-{
-  using tf2_shm::InsertStatus;
-  switch (status) {
-    case InsertStatus::accepted: return TF2_SHM_OK;
-    case InsertStatus::older: return TF2_SHM_OLDER;
-    case InsertStatus::duplicate: return TF2_SHM_DUPLICATE;
-    case InsertStatus::conflict: return TF2_SHM_CONFLICT;
-    case InsertStatus::invalid: return TF2_SHM_INVALID_ARGUMENT;
-    case InsertStatus::exhausted: return TF2_SHM_EXHAUSTED;
-    case InsertStatus::registry_full: return TF2_SHM_REGISTRY_FULL;
-    case InsertStatus::shm_budget_exceeded: return TF2_SHM_SHM_BUDGET_EXCEEDED;
-    case InsertStatus::delegated: return TF2_SHM_DELEGATED;
-    case InsertStatus::busy: return TF2_SHM_BUSY;
-    case InsertStatus::listener_unavailable: return TF2_SHM_LISTENER_UNAVAILABLE;
-    case InsertStatus::stale_handle: return TF2_SHM_STALE_HANDLE;
-  }
-  return TF2_SHM_INTERNAL_ERROR;
-}
-
-tf2_shm_status status_code(tf2_shm::EnqueueStatus status) noexcept
-{
-  using tf2_shm::EnqueueStatus;
-  switch (status) {
-    case EnqueueStatus::queued: return TF2_SHM_OK;
-    case EnqueueStatus::full: return TF2_SHM_QUEUE_FULL;
-    case EnqueueStatus::invalid: return TF2_SHM_INVALID_ARGUMENT;
-    case EnqueueStatus::busy: return TF2_SHM_BUSY;
-    case EnqueueStatus::listener_unavailable: return TF2_SHM_LISTENER_UNAVAILABLE;
-    case EnqueueStatus::stale_handle: return TF2_SHM_STALE_HANDLE;
-  }
-  return TF2_SHM_INTERNAL_ERROR;
-}
-
-tf2_shm::Pose native_pose(const tf2_shm_pose & pose)
-{
-  const auto & t = pose.translation;
-  const auto & q = pose.quaternion_xyzw;
-  return {{q[3], q[0], q[1], q[2]}, {t[0], t[1], t[2]}};
-}
-
-std::vector<tf2_shm::TransformUpdate> native_batch(
-  const tf2_shm_transform_update * updates, size_t count)
-{
-  std::vector<tf2_shm::TransformUpdate> native;
-  native.reserve(count);
-  for (size_t i = 0; i < count; ++i) {
-    const auto & update = updates[i];
-    const bool named = update.parent && update.child;
-    native.push_back({named ? update.parent : "", named ? update.child : "",
-        update.pose.timestamp_ns, native_pose(update.pose), update.is_static != 0});
-  }
-  return native;
-}
-
-// Keep native error exceptions inside the library. Thread cancellation must still unwind.
-template<typename Operation>
-tf2_shm_status call_native(Operation operation, bool acquiring_writer = false)
-{
-  try {
-    return operation();
-#ifdef TF2_SHM_WITH_MODEL
-  } catch (const tf2_shm::ModelWriteError & error) {
-    return status_code(error.status);
-#endif
-  } catch (const std::invalid_argument &) {
-    return TF2_SHM_INVALID_ARGUMENT;
-  } catch (const std::bad_alloc &) {
-    return TF2_SHM_NO_MEMORY;
-  } catch (const std::system_error & error) {
-    if (acquiring_writer && error.code() == std::errc::resource_unavailable_try_again) {
-      return TF2_SHM_NAMESPACE_IN_USE;
-    }
-    if (error.code() == std::errc::timed_out) {return TF2_SHM_TIMEOUT;}
-    return TF2_SHM_SYSTEM_ERROR;
-  } catch (const std::exception &) {
-    return TF2_SHM_INTERNAL_ERROR;
-  }
-}
-}  // namespace
+using namespace c_api;
 
 const char * tf2_shm_status_string(tf2_shm_status status)
 {
@@ -172,9 +18,10 @@ const char * tf2_shm_status_string(tf2_shm_status status)
     "invalid argument", "wait error", "cancelled", "older transform", "duplicate transform",
     "conflicting transform", "ring sequence exhausted", "registry full",
     "shared memory budget exceeded", "writer namespace in use", "out of memory",
-    "system error", "internal error", "child reserved for another writer", "input queue full"
+    "system error", "internal error", "child reserved for another writer", "input queue full",
+    "buffer too small", "pending"
   };
-  static_assert(std::size(messages) == TF2_SHM_QUEUE_FULL + 1);
+  static_assert(std::size(messages) == TF2_SHM_PENDING + 1);
   return status >= 0 && static_cast<std::size_t>(status) < std::size(messages) ?
          messages[status] : "unknown status";
 }
@@ -182,39 +29,30 @@ const char * tf2_shm_status_string(tf2_shm_status status)
 tf2_shm_status tf2_shm_buffer_open(
   const tf2_shm_namespace_options * options, tf2_shm_buffer ** out)
 {
-  if (!out) {return TF2_SHM_INVALID_ARGUMENT;}
-  *out = nullptr;
-  return call_native([&] {
-    tf2_shm::BufferOptions native;
-    configure_namespace(native, options);
-    *out = new tf2_shm_buffer{tf2_shm::Buffer(std::move(native))};
-    return TF2_SHM_OK;
-  });
+  tf2_shm_buffer_options config{};
+  if (options) {config.namespace_options = *options;}
+  return tf2_shm_buffer_open_with_options(&config, out);
 }
 
 void tf2_shm_buffer_stop(tf2_shm_buffer * buffer)
 {
-  if (buffer) {buffer->impl.close();}
+  if (!buffer) {return;}
+  buffer->impl->close();
+  std::lock_guard lock(buffer->mutex);
+  if (buffer->waiter) {buffer->waiter->interrupt();}
 }
 
 void tf2_shm_buffer_destroy(tf2_shm_buffer * buffer)
 {
+  tf2_shm_buffer_stop(buffer);
   delete buffer;
 }
 
 tf2_shm_status tf2_shm_lookup(const tf2_shm_buffer * buffer, const char * target,
   const char * source, int64_t timestamp_ns, int64_t timeout_ns, tf2_shm_pose * out)
 {
-  if (!buffer || !target || !source || !out || timeout_ns < 0) {return TF2_SHM_INVALID_ARGUMENT;}
-  return call_native([&]() -> tf2_shm_status {
-    const auto result = buffer->impl.lookupTransform(
-      target, source, timestamp_ns, tf2_shm::Buffer::Timeout(timeout_ns));
-    if (!result) {return status_code(result.status);}
-    const auto & t = result.pose.translation;
-    const auto & q = result.pose.rotation;
-    *out = {result.timestamp, {t.x(), t.y(), t.z()}, {q.x(), q.y(), q.z(), q.w()}};
-    return TF2_SHM_OK;
-  });
+  const tf2_shm_query query{target, source, timestamp_ns, nullptr, 0};
+  return tf2_shm_lookup_query(buffer, &query, timeout_ns, nullptr, out);
 }
 
 tf2_shm_status tf2_shm_writer_open(const tf2_shm_writer_options * options, tf2_shm_writer ** out)
@@ -233,22 +71,46 @@ tf2_shm_status tf2_shm_writer_open_with_inputs(
   const tf2_shm_writer_options * options, const tf2_shm_direct_edge * edges, size_t edge_count,
   const tf2_shm_transform_queue * queues, size_t queue_count, tf2_shm_writer ** out)
 {
+  tf2_shm_writer_config config{};
+  if (options) {config.options = *options;}
+  config.edges = edges;
+  config.edge_count = edge_count;
+  config.queues = queues;
+  config.queue_count = queue_count;
+  return tf2_shm_writer_open_configured(&config, out);
+}
+
+tf2_shm_status tf2_shm_writer_open_configured(
+  const tf2_shm_writer_config * config, tf2_shm_writer ** out)
+{
   if (!out) {return TF2_SHM_INVALID_ARGUMENT;}
   *out = nullptr;
+  if (!config) {return TF2_SHM_INVALID_ARGUMENT;}
+  const auto * options = &config->options;
+  const auto * edges = config->edges;
+  const auto edge_count = config->edge_count;
+  const auto * queues = config->queues;
+  const auto queue_count = config->queue_count;
   if ((!queues && queue_count) || (!edges && edge_count) || edge_count > tf2_shm::max_registry_frames) {
     return TF2_SHM_INVALID_ARGUMENT;
   }
   return call_native([&]() -> tf2_shm_status {
     tf2_shm::WriterOptions native;
-    if (options) {
-      configure_namespace(native, &options->namespace_options);
-      if (options->max_frames) {native.max_frames = options->max_frames;}
-      if (options->default_capacity) {native.default_capacity = options->default_capacity;}
-      if (options->liveness_lease_ms) {
-        native.liveness_lease = std::chrono::milliseconds(options->liveness_lease_ms);
+    native.preallocate_configured = config->preallocate_configured;
+    if (!config->capacities && config->capacity_count) {return TF2_SHM_INVALID_ARGUMENT;}
+    for (size_t i = 0; i < config->capacity_count; ++i) {
+      const auto & entry = config->capacities[i];
+      if (!entry.child || !native.capacities.emplace(entry.child, entry.capacity).second) {
+        return TF2_SHM_INVALID_ARGUMENT;
       }
-      native.max_shm_bytes = options->max_shm_bytes;
     }
+    configure_namespace(native, &options->namespace_options);
+    if (options->max_frames) {native.max_frames = options->max_frames;}
+    if (options->default_capacity) {native.default_capacity = options->default_capacity;}
+    if (options->liveness_lease_ms) {
+      native.liveness_lease = std::chrono::milliseconds(options->liveness_lease_ms);
+    }
+    native.max_shm_bytes = options->max_shm_bytes;
     for (size_t i = 0; i < edge_count; ++i) {
       const auto & edge = edges[i];
       if (!edge.parent || !edge.child ||
@@ -256,7 +118,9 @@ tf2_shm_status tf2_shm_writer_open_with_inputs(
       {
         return TF2_SHM_INVALID_ARGUMENT;
       }
-      if (edge.capacity) {native.capacities.emplace(edge.child, edge.capacity);}
+      if (edge.capacity && !native.capacities.emplace(edge.child, edge.capacity).second) {
+        return TF2_SHM_INVALID_ARGUMENT;
+      }
     }
     for (size_t i = 0; i < queue_count; ++i) {
       const auto & queue = queues[i];
@@ -284,8 +148,7 @@ tf2_shm_status tf2_shm_writer_queue_stats(
   return call_native([&] {
     for (const auto & queue : writer->impl.queue_stats()) {
       if (queue.name == name) {
-        *out = {queue.submitted, queue.depth, queue.high_water, queue.refused, queue.accepted,
-          queue.rejected, queue.stale_epoch, queue.discarded, queue.children};
+        *out = export_queue(queue);
         return TF2_SHM_OK;
       }
     }
@@ -381,19 +244,37 @@ tf2_shm_status tf2_shm_writer_insert(tf2_shm_writer * writer, const char * paren
   });
 }
 
-tf2_shm_status tf2_shm_writer_insert_batch(tf2_shm_writer * writer,
-  const tf2_shm_transform_update * updates, size_t count, tf2_shm_status * results)
+static tf2_shm_status insert_batch(tf2_shm_writer * writer,
+  const tf2_shm_transform_update * updates, size_t count, tf2_shm_status * results,
+  tf2_shm_insertion * details)
 {
-  if (!writer || (count && (!updates || !results))) {return TF2_SHM_INVALID_ARGUMENT;}
+  if (!writer || (count && (!updates || (!results && !details)))) {
+    return TF2_SHM_INVALID_ARGUMENT;
+  }
   return call_native([&] {
     const auto inserted = writer->impl.insert_batch(native_batch(updates, count));
     for (size_t i = 0; i < count; ++i) {
-      results[i] = inserted[i].error ?
-        call_native([&]() -> tf2_shm_status {std::rethrow_exception(inserted[i].error);}) :
-        status_code(inserted[i].result.status);
+      const auto & entry = inserted[i];
+      const auto status = entry.error ?
+        call_native([&]() -> tf2_shm_status {std::rethrow_exception(entry.error);}) :
+        status_code(entry.result.status);
+      if (results) {results[i] = status;}
+      if (details) {details[i] = {status, entry.result.topology_changed, entry.result.previous};}
     }
     return TF2_SHM_OK;
   });
+}
+
+tf2_shm_status tf2_shm_writer_insert_detailed(tf2_shm_writer * writer,
+  const tf2_shm_transform_update * updates, size_t count, tf2_shm_insertion * results)
+{
+  return insert_batch(writer, updates, count, nullptr, results);
+}
+
+tf2_shm_status tf2_shm_writer_insert_batch(tf2_shm_writer * writer,
+  const tf2_shm_transform_update * updates, size_t count, tf2_shm_status * results)
+{
+  return insert_batch(writer, updates, count, results, nullptr);
 }
 
 tf2_shm_status tf2_shm_writer_heartbeat(tf2_shm_writer * writer)
@@ -458,6 +339,29 @@ tf2_shm_status tf2_shm_model_add(tf2_shm_model * model, const char * parent,
     model->impl.add(parent, child, native_pose(*pose));
     return TF2_SHM_OK;
   });
+}
+
+tf2_shm_status tf2_shm_model_merge(tf2_shm_model * model, const tf2_shm_model * other)
+{
+  if (!model || !other) {return TF2_SHM_INVALID_ARGUMENT;}
+  return call_native([&] {
+    if (model != other) {model->impl.merge(other->impl);}
+    return TF2_SHM_OK;
+  });
+}
+
+size_t tf2_shm_model_size(const tf2_shm_model * model)
+{
+  return model ? model->impl.transforms().size() : 0;
+}
+
+tf2_shm_status tf2_shm_model_get(const tf2_shm_model * model, size_t index,
+  tf2_shm_transform_update * out)
+{
+  if (!model || !out || index >= tf2_shm_model_size(model)) {return TF2_SHM_INVALID_ARGUMENT;}
+  const auto & edge = model->impl.transforms()[index];
+  *out = {edge.parent.c_str(), edge.child.c_str(), export_pose(edge.pose, edge.timestamp), 1};
+  return TF2_SHM_OK;
 }
 
 tf2_shm_status tf2_shm_model_apply(const tf2_shm_model * model, tf2_shm_writer * writer)

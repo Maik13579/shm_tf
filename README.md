@@ -8,8 +8,9 @@
 [![Native C](https://github.com/Maik13579/tf2_shm/actions/workflows/native-c.yml/badge.svg?branch=main&event=push)](https://github.com/Maik13579/tf2_shm/actions/workflows/native-c.yml?query=branch%3Amain+event%3Apush)
 [![Native C++](https://github.com/Maik13579/tf2_shm/actions/workflows/native-cpp.yml/badge.svg?branch=main&event=push)](https://github.com/Maik13579/tf2_shm/actions/workflows/native-cpp.yml?query=branch%3Amain+event%3Apush)
 [![Native Python](https://github.com/Maik13579/tf2_shm/actions/workflows/native-python.yml/badge.svg?branch=main&event=push)](https://github.com/Maik13579/tf2_shm/actions/workflows/native-python.yml?query=branch%3Amain+event%3Apush)
+[![Native Rust](https://github.com/Maik13579/tf2_shm/actions/workflows/native-rust.yml/badge.svg?branch=main&event=push)](https://github.com/Maik13579/tf2_shm/actions/workflows/native-rust.yml?query=branch%3Amain+event%3Apush)
 
-`tf2_shm` lets C, C++, and Python applications on the same Linux machine share
+`tf2_shm` lets C, C++, Python, and Rust applications on the same Linux machine share
 one history of coordinate transforms. Applications can look up the latest
 transform or go back to a specific time, for example to place a lidar point
 on a map using the robot’s pose when the scan was taken.
@@ -17,7 +18,7 @@ on a map using the robot’s pose when the scan was taken.
 In ROS 2, one listener collects `/tf` and `/tf_static`. C++ and Python nodes
 use [TF2](https://docs.ros.org/en/jazzy/Concepts/Intermediate/About-Tf2.html)-compatible
 lookup APIs to read directly from shared memory without maintaining a separate
-copy of the transform history. The native C, C++, and Python APIs also work
+copy of the transform history. The native C, C++, Python, and Rust APIs also work
 without ROS.
 
 [![The map frame leads to odom and base_link, each with a dynamic ring buffer. The lidar and camera mounts share a static page.](docs/images/frame-histories.svg)](docs/architecture.md#follow-a-lookup)
@@ -38,6 +39,7 @@ These packages work without ROS.
 | --- | --- |
 | [tf2_shm_core](tf2_shm_core/README.md) | Native C++ reader, writer, and transform math. |
 | [tf2_shm_c](tf2_shm_c/README.md) | Native C reader and writer. |
+| [tf2_shm_rust](tf2_shm_rust/README.md) | Safe Rust readers and writers backed by the C library. |
 | [tf2_shm_py](tf2_shm_py/README.md) | Native Python reader and writer, with NumPy outputs for lookups. |
 | [tf2_shm_server](tf2_shm_server/README.md) | Run a standalone graph owner with a YAML configuration, model files and native writers. |
 | [tf2_shm_model](docs/model-loaders.md) | Load fixed transforms from URDF, YAML and JSON files or define them in code. |
@@ -74,7 +76,7 @@ These packages work without ROS.
 
 ## Compatibility
 
-- ROS 2 CI covers Humble, Jazzy, Lyrical, and Rolling on x86-64, plus Jazzy on ARM64. Targets Linux on x86-64 and ARM64. The listener and compatibility wrappers use ROS 2. Native C, C++, and Python clients can read and write transforms without ROS. [CI workflows](.github/workflows)
+- ROS 2 CI covers Humble, Jazzy, Lyrical, and Rolling on x86-64, plus Jazzy on ARM64. Targets Linux on x86-64 and ARM64. The listener and compatibility wrappers use ROS 2. Native C, C++, Python, and Rust clients can read and write transforms without ROS. [CI workflows](.github/workflows)
 - The C++ wrapper implements TF2’s buffer interfaces and supports `tf2_ros::MessageFilter`. The Python ROS wrapper supports TF2 lookup, transform, and async methods. For libraries that take a concrete `tf2_ros::Buffer`, use the [read-only C++ adapter](docs/api/ros-cpp.md#compatiblebuffer).
 
 [Apache License 2.0](LICENSE)

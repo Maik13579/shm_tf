@@ -2,6 +2,12 @@
 Changelog for package tf2_shm_ros
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+Forthcoming
+-----------
+* Generate local and imported transform writer queues for distributed launch.
+* Configure transform input queues and report their diagnostics. Skip
+  delegated child prefixes on both TF topics.
+
 0.4.0 (2026-12-15)
 ------------------
 * Load fixed transforms from ``model.files`` and ``robot_description``

@@ -22,6 +22,8 @@ The supported ABI is native-endian, IEEE 754 double on Linux x86-64 and ARM64, u
 | Registry  | One 64-byte header, followed by 320-byte aligned descriptors. Index zero is reserved                                                     |
 | Ring      | One 64-byte header, 16 bytes of timestamp and version metadata per slot, padding to 64-byte alignment, then 64 bytes of payload per slot |
 | Direct writer controls | One 64-byte header and a 12-byte entry per reserved direct edge in `<instance>_direct`. Present only when direct writers are configured. |
+| Transform input control | Optional `<instance>_queues` holds a reset generation, reserved bytes and a shared notification word. |
+| Transform input queue | `<instance>_queue_<name>` holds a 128-byte header and a power of two 592-byte slots. |
 | Static page | One host page containing as many 192-byte, one-sample rings as fit.                                                         |
 
 Descriptors are indexed by stable 32-bit frame ID. Each frame name is immutable after publication and limited to 255 bytes. Descriptor fields that may change are atomic. Zero capacity means no client-visible ring. When startup reservations are enabled, the writer publishes the configured frame names with zero capacity in the initial registry. The first accepted sample publishes the ring with its final mode and capacity. If the first sample is static, the writer releases the unpublished dynamic reservation and assigns a slot on a static page. The descriptor's one-based static slot identifies the page and offset. Each static ring keeps its own sequence and futex word. Matching client buffers share the read-only page mapping for all rings they use on that page.
@@ -70,3 +72,23 @@ shared counters into one interruptible wait.
 Incoming frame IDs must be nonempty and cannot start with a slash. Quaternions within TF2's near-unit tolerance are normalized once. A static edge is valid at every query time and may be updated. Switching a child between static and dynamic publication is rejected. Dynamic stamps are append-only, with exact duplicates ignored and conflicting equal timestamps rejected. History is sized in samples, so retained seconds depend on publish rate. Confirmed backward ROS clock jumps and ROS clock source changes advance the epoch and clear dynamic histories. While simulation time is active, the listener can reject samples beyond the configured future tolerance. The sample timestamp alone cannot identify packets from a previous epoch that fall inside this tolerance. Independent rings do not provide a single atomic timestamp snapshot across publishers. Traversal enforces a configured depth bound and rejects cycles encountered while resolving ancestry. Identity lookups require a known frame. Offset-point velocity uses the rigid-body term `angular × offset`, expressed in the requested reference axes. This can differ from upstream TF2 versions that multiply those vectors component-wise.
 
 The ROS layer implements synchronous and asynchronous TF2 buffer interfaces. A pending async request adds a process-local futex and an event descriptor so cancellation can interrupt both a transform wait and the initial discovery wait. The optional ROS executor handoff runs the callback after the native wait finishes. Synchronous Python checks for signals before sleeping and when the wait is interrupted. The ROS C++ wrapper releases its pending lookups on context shutdown. The listener alone subscribes to TF and publishes diagnostics. [ROS 2 Jazzy TF2 documentation](https://docs.ros.org/en/jazzy/Concepts/Intermediate/About-Tf2.html)
+
+## Optional input queues
+
+A lifetime file lock admits one producer per named queue. Each queue is
+single-producer, single-consumer. Each 592-byte slot has a one-byte static
+flag in the former padding. The queue magic changed so older producers cannot
+publish uninitialized flags. The producer fills slots before publishing
+the new head with release ordering. The owner acquires that head, reads at
+most 32 samples and releases the tail before the producer can reuse them.
+The owner rotates the starting queue between scans. It observes one shared
+futex before scanning, so submissions racing the transition to sleep are
+visible. A 250 ms idle deadline recovers published batches if a producer dies
+before notifying. No queue objects or worker exist by default.
+
+Reset changes the even generation to odd while clearing dynamic histories,
+then publishes the next even generation. The owner rejects stale slots even
+if reset raced a producer's final store. Queue objects belong to an owner
+instance. A replacement owner creates fresh objects. Readers keep the same
+registry and ring layout. Rebuild C++ dependents because the writer options,
+writer class layout and statistics return type changed.

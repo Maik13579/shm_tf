@@ -1,6 +1,6 @@
 # Copyright 2026 Maik Knof
 # SPDX-License-Identifier: Apache-2.0
-"""Start a local listener and optionally relay the robot's fixed-parent rings."""
+"""Start a local listener and optionally relay the robot's transform rings."""
 
 from pathlib import Path
 import shutil
@@ -63,6 +63,11 @@ def _start(context):
             params[f'common.{key}'] = ParameterValue(plan[key], value_type=str)
         for child, parent in plan['direct_writers'].items():
             params[f'buffer.direct_writers.{child}'] = ParameterValue(parent, value_type=str)
+        for queue, settings in plan.get('transform_writers', {}).items():
+            root = f'buffer.transform_writers.{queue}'
+            if any(key == root or key.startswith(root + '.') for key in params):
+                raise ValueError(f'Queue {queue} already configured in listener.buffer.transform_writers')
+            params.update(_parameters(settings, root + '.'))
         actions.append(ExecuteProcess(cmd=command, output='screen'))
 
     if IfCondition(LaunchConfiguration('use_composition')).evaluate(context):

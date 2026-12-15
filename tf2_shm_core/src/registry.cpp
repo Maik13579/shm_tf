@@ -6,6 +6,7 @@
 /// \brief Create, publish, and retire shared discovery and registry objects.
 
 #include "registry_internal.hpp"
+#include "queue_internal.hpp"
 #include "ring_internal.hpp"
 #include "tf2_shm_core/detail/trace.hpp"
 
@@ -113,6 +114,8 @@ bool instance_file(std::string_view suffix)
     return false;
   }
   suffix.remove_prefix(17);
+  if (suffix == "queues") {return true;}
+  if (suffix.substr(0, 6) == "queue_") {return detail::valid_queue_name(suffix.substr(6));}
   if (suffix == "registry" || suffix == "pending" || suffix == "direct") {return true;}
   if (suffix.substr(0, 6) == "frame_") {suffix.remove_prefix(6);}
   else if (suffix.substr(0, 7) == "static_") {suffix.remove_prefix(7);}

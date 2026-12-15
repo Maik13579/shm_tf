@@ -20,9 +20,11 @@ lookup APIs to read directly from shared memory without maintaining a separate
 copy of the transform history. The native C, C++, and Python APIs also work
 without ROS.
 
-[Choose a setup](docs/overview.md#which-setup-fits-my-robot) · [Build and install](docs/install.md) · [Getting started](docs/getting-started.md) · [Direct writers](docs/direct-writers.md) · [One robot, multiple PCs](docs/distributed.md)
+**[Get started without ROS](docs/native/README.md)** · **[Get started with ROS 2](docs/ros/README.md)**
 
-[Two-PC example](docs/examples/README.md) · [API reference](docs/api/README.md) · [Architecture](docs/architecture.md) · [Tracing](docs/tracing.md) · [Benchmarks](tf2_shm_benchmarks/README.md)
+[Choose a setup](docs/overview.md#which-setup-fits-my-robot) · [API reference](docs/api/README.md) · [Architecture](docs/architecture.md) · [Tracing](docs/tracing.md) · [Benchmarks](tf2_shm_benchmarks/README.md)
+
+[Direct writers](docs/direct-writers.md) · [Transform writers](docs/transform-writers.md) · [One robot, multiple PCs](docs/distributed.md) · [Two-PC example](docs/examples/README.md)
 
 ## Packages
 
@@ -35,8 +37,9 @@ These packages work without ROS.
 | [tf2_shm_core](tf2_shm_core/README.md) | Native C++ reader, writer, and transform math. |
 | [tf2_shm_c](tf2_shm_c/README.md) | Native C reader and writer. |
 | [tf2_shm_py](tf2_shm_py/README.md) | Native Python reader and writer, with NumPy outputs for lookups. |
+| [tf2_shm_server](tf2_shm_server/README.md) | Run a standalone graph owner with a YAML configuration, model files and native writers. |
 | [tf2_shm_model](docs/model-loaders.md) | Load fixed transforms from URDF, YAML and JSON files or define them in code. |
-| [tf2_shm_relay](tf2_shm_relay/README.md) | Native TCP relay for fixed-parent transforms between PCs on one robot. |
+| [tf2_shm_relay](tf2_shm_relay/README.md) | Native TCP relay for fixed edges and dynamically discovered children between PCs on one robot. |
 
 ### ROS 2 packages
 

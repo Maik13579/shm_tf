@@ -1,6 +1,10 @@
 # How tf2_shm works
 
-One ROS 2 listener subscribes to `/tf` and `/tf_static`. It keeps a transform history for each child frame in shared memory. C++ and Python readers on the same host look up transforms directly from those histories.
+Each namespace has one graph owner. Native applications can start the
+[standalone server](../tf2_shm_server/README.md) or create a `GraphWriter`
+in their own process.
+
+In ROS 2, the listener subscribes to `/tf` and `/tf_static`. It keeps a transform history for each child frame in shared memory. C++ and Python readers on the same host look up transforms directly from those histories.
 
 ![ROS publishers feed one listener. Independent C++ and Python readers map the discovery object, frame registry, and histories read-only.](images/shared-memory-flow.svg)
 
@@ -14,6 +18,11 @@ The listener owns the graph and creates the rings. It normally appends every
 sample and can reserve fixed edges whose producers append directly. Native
 readers can discover frames and look up transforms without a ROS node or an
 executor. [Direct writers](direct-writers.md)
+
+[Transform writers](transform-writers.md) can submit static mounts, new children
+and parent changes to the same graph owner. One optional native worker drains all input
+queues. The owner serializes graph mutations with the worker. Readers continue
+to access their normal mappings.
 
 ## Follow a lookup
 
@@ -34,7 +43,7 @@ Each ring has a fixed capacity. Once it fills, a new sample reuses the oldest sl
 
 The reader searches timestamps first and reads the positions and rotations of only the samples it needs. It checks each slot’s version before and after the read so it can retry if the writer overwrote the slot. Dynamic timestamps advance in order. When two dynamic samples have the same timestamp, the first value wins.
 
-Capacity is measured in samples. At the same capacity, a faster publisher leaves a shorter history in seconds. [Choosing ring sizes](listener-configuration.md#choose-a-ring-size)
+Capacity is measured in samples. At the same capacity, a faster publisher leaves a shorter history in seconds. [Choosing ring sizes](ros/listener-configuration.md#choose-a-ring-size)
 
 ## What happens while waiting
 

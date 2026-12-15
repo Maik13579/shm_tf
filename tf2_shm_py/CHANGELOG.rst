@@ -2,6 +2,10 @@
 Changelog for package tf2_shm_py
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+Forthcoming
+-----------
+* Expose TransformWriter for static and dynamic updates, mixed batches and owner statistics.
+
 0.4.0 (2026-12-15)
 ------------------
 * Add optional ``tf2_shm_model.Model`` bindings to load, merge and inspect

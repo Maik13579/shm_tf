@@ -2,6 +2,13 @@
 Changelog for package tf2_shm_core
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+Forthcoming
+-----------
+* Expose read-only notifications for committed transform writer batches.
+* Add TransformWriter for static and dynamic samples in the same bounded
+  queue. Reserve child prefixes and share one optional worker across queues.
+  Return writer statistics by value. Rebuild C++ consumers.
+
 0.4.0 (2026-12-15)
 ------------------
 * Add tracepoints for graph commits and direct ring writes. Distinguish

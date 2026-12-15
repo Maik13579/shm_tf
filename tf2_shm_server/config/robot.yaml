@@ -1,0 +1,15 @@
+buffer:
+  max_frames: 4096
+  default_capacity: 1024
+  direct_writers:
+    odom: map
+    base_link: odom
+  transform_writers:
+    perception:
+      child_prefixes: ["tag_", "object_"]
+      queue_capacity: 128
+      ring_capacity: 32
+      max_children: 512
+
+model:
+  files: [mounts.yaml]

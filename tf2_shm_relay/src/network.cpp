@@ -54,7 +54,7 @@ struct Peer
   const std::string expected;
   const std::string greeting;
   Fd socket_fd;
-  bool connecting{}, ready{};
+  bool connecting{}, ready{}, refill{};
   Clock::time_point retry{}, received{}, sent{};
   std::string input, output;
   std::vector<uint64_t> next;
@@ -67,7 +67,7 @@ struct Peer
   {
     if (ready) {std::cerr << remote.name << " disconnected\n";}
     socket_fd.reset();
-    connecting = ready = false;
+    connecting = ready = refill = false;
     input.clear();
     output.clear();
     retry = Clock::now() + 1s;
@@ -101,6 +101,10 @@ struct Peer
 
   bool collect(const Rings & rings)
   {
+    // A newly discovered child on an existing connection may already have
+    // several samples. Only a fresh session starts from the latest one.
+    next.resize(rings.sources().size(), 1);
+    refill = false;
     for (size_t i = 0; i < next.size(); ++i) {
       const auto & src = rings.sources()[i];
       auto & seq = next[i];
@@ -117,11 +121,23 @@ struct Peer
         seq = first;
       }
       while (seq <= latest) {
-        if (output.size() + wire::sample_size > max_queue) {return false;}
         tf2_shm::Sample sample;
         if (!view.read(seq, sample)) {break;}
+        if (!src.child.empty()) {
+          // A new parent may have appeared since the topology snapshot.
+          // Its commit wakes us again. Never advance past an unresolved ID.
+          const auto * parent = rings.parent(sample.parent);
+          if (!parent) {break;}
+          if (output.size() + wire::dynamic_header + parent->size() + src.child.size() > max_queue) {
+            refill = true;
+            return true;
+          }
+          wire::append_dynamic(output, sample, *parent, src.child);
+        } else if (sample.parent == src.parent) {
+          if (output.size() + wire::sample_size > max_queue) {return false;}
+          wire::append(output, i, sample);
+        }
         ++seq;
-        if (sample.parent == src.parent) {wire::append(output, i, sample);}
       }
     }
     return true;
@@ -147,13 +163,27 @@ struct Peer
       if (!rings.refresh()) {throw std::runtime_error("Local graph changed");}
       ready = true;
       std::cerr << remote.name << " connected\n";
-      std::fill(next.begin(), next.end(), 0);
+      next.assign(rings.sources().size(), 0);
       if (!collect(rings)) {return false;}
     }
     size_t pos = 0;
     while (pos < input.size()) {
       const auto id = static_cast<unsigned char>(input[pos]);
       if (!id) {++pos; continue;}
+      if (id == wire::dynamic_id) {
+        if (remote.prefixes.empty()) {return false;}
+        wire::Names names;
+        const auto record = std::string_view(input).substr(pos);
+        const auto status = wire::names(record, names);
+        if (status == wire::Parse::incomplete) {break;}
+        if (status == wire::Parse::invalid ||
+          !rings.receive(remote, names.parent, names.child, wire::decode(record.data())))
+        {
+          return false;
+        }
+        pos += wire::dynamic_header + names.parent.size() + names.child.size();
+        continue;
+      }
       if (id > remote.exports.size()) {return false;}
       if (input.size() - pos < wire::sample_size) {break;}
       rings.receive(remote, id - 1, wire::decode(input.data() + pos));
@@ -174,7 +204,7 @@ struct Peer
       connecting = false;
     }
     if ((events & POLLIN) && !read_some(rings)) {return false;}
-    if (updates && ready && !collect(rings)) {
+    if (updates && ready && !refill && !collect(rings)) {
       std::cerr << remote.name << ": send queue full\n";
       return false;
     }
@@ -183,6 +213,7 @@ struct Peer
       if (n < 0) {return errno == EAGAIN || errno == EINTR;}
       output.erase(0, n);
       sent = Clock::now();
+      if (refill && output.empty() && !collect(rings)) {return false;}
     }
     return true;
   }
@@ -230,7 +261,12 @@ void session(const Config & config, const Host & local, int signals, int server,
     if (fds[0].revents) {return;}
     const bool updates = fds[1].revents & POLLIN;
     eventfd_t count;
-    if (updates) {eventfd_read(rings.event(), &count);}
+    if (updates) {
+      eventfd_read(rings.event(), &count);
+      if (!local.prefixes.empty() && !rings.refresh()) {
+        throw std::runtime_error("Local graph changed");
+      }
+    }
     size_t i = 3;
     for (auto & [address, peer] : peers) {
       const auto & fd = fds[i++];

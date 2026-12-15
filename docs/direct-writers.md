@@ -19,18 +19,36 @@ kinds of rings.
 
 Start with transforms whose delivery latency matters to your application.
 Reserve a dynamic edge when its producer runs on the same host, shares the
-listener’s `/dev/shm`, and always uses the same parent and child frame names.
+graph owner’s `/dev/shm`, and always uses the same parent and child frame names.
 The pose can change on every update. Run the producer as the same user as the
-listener so it can open the ring for writing. Keep using ordinary `/tf` for
-children that can change parents and `/tf_static` for static transforms.
+owner so it can open the ring for writing. For changing parents or new
+children, use a [transform writer](transform-writers.md) or publish on `/tf`.
 
-The listener still owns the graph and creates the reserved rings. Each ring
-can have one active direct writer. Reserve an edge only after configuring its
-producer to write directly. The listener ignores `/tf` for reserved children,
-even if their direct writer is offline, so their shared history then stops
-updating.
+The graph owner reserves the ring at startup. Each ring can have one
+active direct writer.
 
-## Choose a producer
+## Native producers
+
+For the [native server](../tf2_shm_server/README.md), reserve the edge in
+the server YAML. The child is the key and its fixed parent is the value.
+
+```yaml
+buffer:
+  direct_writers:
+    base_link: odom
+```
+
+With an embedded owner, pass the same mapping to `GraphWriter`. Open a
+`DirectRingWriter` in the producer and reuse it across samples. Reopen it
+after an owner restart. See [C](native/c.md#write-one-configured-edge),
+[C++](native/cpp.md#write-one-configured-edge) or
+[Python](native/python.md#write-one-configured-edge).
+
+## ROS 2 producers
+
+Reserve an edge only after configuring its producer to write directly.
+The listener ignores `/tf` for reserved children. Their shared history stops
+updating when the direct writer goes offline.
 
 | Where the transform comes from | How to write it |
 | --- | --- |
@@ -50,7 +68,7 @@ the EKF write `odom → base_link`. [Example with a controller and global EKF](e
 ## Set up your own ROS broadcaster
 
 1. List your selected edges at listener startup. `buffer.direct_writers` maps
-   each child frame to its parent. [Listener YAML example](listener-configuration.md#write-a-fixed-edge-directly)
+   each child frame to its parent. [Listener YAML example](ros/listener-configuration.md#write-a-fixed-edge-directly)
 2. Use the `tf2_shm` broadcaster in the producer and match the listener’s
    domain, shared-memory prefix, and namespace. Continue passing stamped
    transforms to `sendTransform()`. [ROS 2 C++](../tf2_shm_ros/README.md#broadcast-dynamic-transforms) · [ROS 2 Python](../tf2_shm_ros_py/README.md#broadcast-dynamic-transforms)
@@ -65,7 +83,4 @@ publication for deployments where all consumers of those edges read shared
 memory.
 
 Use timestamps from the same clock as the rest of the TF tree, including
-simulation time when enabled. Without ROS, configure the same fixed edge in
-the native graph writer and open a direct ring writer in the producer. Reopen
-the native writer handle after the graph owner restarts.
-[Native C](standalone-c.md#write-one-configured-edge) · [Native C++](standalone-cpp.md#write-one-configured-edge) · [Native Python](standalone-python.md#write-one-configured-edge)
+simulation time when enabled.

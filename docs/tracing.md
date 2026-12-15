@@ -77,3 +77,28 @@ The summary pairs listener events by process, thread, child frame, and TF stamp.
 ## Cost
 
 Tracing compiled out removes its call sites. In a trace-enabled build with recording idle, a tracepoint checks whether its event is enabled. During a capture, it also records the event and its fields. Successful lookups that complete without waiting emit no events. Recording cost depends on the event rate, fields, and session settings.
+
+## Transform writer queues
+
+Enable `tf2_shm:queue_*` in both the producer and the graph owner. Keep the
+`vpid` and `vtid` contexts from the example above. The summary matches samples
+across processes by owner instance, queue ID and sequence number. It expands
+each submitted and drained range independently, so a large batch can span
+several worker passes. Unmatched endpoints contribute no latency.
+
+| Event | Meaning |
+| --- | --- |
+| `queue_claim` | A producer acquired the named queue. Maps its numeric ID to a name for this instance. |
+| `queue_submit` | Immediately before publishing a batch. Includes the first sequence, count, generation and estimated depth. |
+| `queue_refused` | No slots published. Reasons 1–5 mean full, invalid, busy, owner unavailable and stale handle. |
+| `queue_notify` | The producer attempted a wake. Zero woken threads is normal while the worker is active. |
+| `queue_wait_end` | The worker returned from its shared wait, including idle recovery deadlines. |
+| `queue_drain` | The worker starts processing a range from one queue. |
+| `queue_result` | One insertion outcome. Zero is accepted, positive codes follow `InsertStatus`, −1 is a stale clock generation and −2 is malformed data or an insertion exception. |
+
+`queue_submit_to_drain` includes queueing and worker wakeup.
+`queue_drain_to_result` includes the graph owner's batch processing.
+`queue_submit_to_accept` measures accepted samples only. It ends when the
+owner records the result, before any guarantee that a reader ran.
+`peak_depth` is the maximum depth observed in the trace. Refusal and rejection
+counts are per sample and grouped by their numeric codes.

@@ -63,6 +63,94 @@ LTTNG_UST_TRACEPOINT_EVENT(tf2_shm, direct_sample_published,
   )
 )
 
+LTTNG_UST_TRACEPOINT_EVENT(tf2_shm, queue_claim,
+  LTTNG_UST_TP_ARGS(
+    std::uint64_t, instance, std::uint32_t, queue_id, const char *, name),
+  LTTNG_UST_TP_FIELDS(
+    lttng_ust_field_integer(std::uint64_t, instance, instance)
+    lttng_ust_field_integer(std::uint32_t, queue_id, queue_id)
+    lttng_ust_field_string(name, name)
+  )
+)
+
+LTTNG_UST_TRACEPOINT_EVENT(tf2_shm, queue_submit,
+  LTTNG_UST_TP_ARGS(
+    std::uint64_t, instance, std::uint32_t, queue_id, std::uint64_t, generation,
+    std::uint64_t, first, std::uint64_t, count, std::uint64_t, depth),
+  LTTNG_UST_TP_FIELDS(
+    lttng_ust_field_integer(std::uint64_t, instance, instance)
+    lttng_ust_field_integer(std::uint32_t, queue_id, queue_id)
+    lttng_ust_field_integer(std::uint64_t, generation, generation)
+    lttng_ust_field_integer(std::uint64_t, first, first)
+    lttng_ust_field_integer(std::uint64_t, count, count)
+    lttng_ust_field_integer(std::uint64_t, depth, depth)
+  )
+)
+
+LTTNG_UST_TRACEPOINT_EVENT(tf2_shm, queue_refused,
+  LTTNG_UST_TP_ARGS(
+    std::uint64_t, instance, std::uint32_t, queue_id, std::uint64_t, generation,
+    std::uint64_t, count, std::uint64_t, depth, int, reason),
+  LTTNG_UST_TP_FIELDS(
+    lttng_ust_field_integer(std::uint64_t, instance, instance)
+    lttng_ust_field_integer(std::uint32_t, queue_id, queue_id)
+    lttng_ust_field_integer(std::uint64_t, generation, generation)
+    lttng_ust_field_integer(std::uint64_t, count, count)
+    lttng_ust_field_integer(std::uint64_t, depth, depth)
+    lttng_ust_field_integer(int, reason, reason)
+  )
+)
+
+LTTNG_UST_TRACEPOINT_EVENT(tf2_shm, queue_notify,
+  LTTNG_UST_TP_ARGS(
+    std::uint64_t, instance, std::uint32_t, queue_id, std::uint64_t, first, int, woken),
+  LTTNG_UST_TP_FIELDS(
+    lttng_ust_field_integer(std::uint64_t, instance, instance)
+    lttng_ust_field_integer(std::uint32_t, queue_id, queue_id)
+    lttng_ust_field_integer(std::uint64_t, first, first)
+    lttng_ust_field_integer(int, woken, woken)
+  )
+)
+
+LTTNG_UST_TRACEPOINT_EVENT(tf2_shm, queue_wait_end,
+  LTTNG_UST_TP_ARGS(
+    std::uint64_t, instance, int, outcome),
+  LTTNG_UST_TP_FIELDS(
+    lttng_ust_field_integer(std::uint64_t, instance, instance)
+    lttng_ust_field_integer(int, outcome, outcome)
+  )
+)
+
+LTTNG_UST_TRACEPOINT_EVENT(tf2_shm, queue_drain,
+  LTTNG_UST_TP_ARGS(
+    std::uint64_t, instance, std::uint32_t, queue_id, std::uint64_t, first,
+    std::uint64_t, count, std::uint64_t, depth),
+  LTTNG_UST_TP_FIELDS(
+    lttng_ust_field_integer(std::uint64_t, instance, instance)
+    lttng_ust_field_integer(std::uint32_t, queue_id, queue_id)
+    lttng_ust_field_integer(std::uint64_t, first, first)
+    lttng_ust_field_integer(std::uint64_t, count, count)
+    lttng_ust_field_integer(std::uint64_t, depth, depth)
+  )
+)
+
+LTTNG_UST_TRACEPOINT_EVENT(tf2_shm, queue_result,
+  LTTNG_UST_TP_ARGS(
+    std::uint64_t, instance, std::uint32_t, queue_id, std::uint64_t, generation,
+    std::uint64_t, seq, std::int64_t, stamp_ns, int, status, int, topology_changed,
+    const char *, child),
+  LTTNG_UST_TP_FIELDS(
+    lttng_ust_field_integer(std::uint64_t, instance, instance)
+    lttng_ust_field_integer(std::uint32_t, queue_id, queue_id)
+    lttng_ust_field_integer(std::uint64_t, generation, generation)
+    lttng_ust_field_integer(std::uint64_t, seq, seq)
+    lttng_ust_field_integer(std::int64_t, stamp_ns, stamp_ns)
+    lttng_ust_field_integer(int, status, status)
+    lttng_ust_field_integer(int, topology_changed, topology_changed)
+    lttng_ust_field_string(child, child)
+  )
+)
+
 LTTNG_UST_TRACEPOINT_EVENT(tf2_shm, lookup_wait_begin,
   LTTNG_UST_TP_ARGS(int, reason, unsigned, notifications),
   LTTNG_UST_TP_FIELDS(

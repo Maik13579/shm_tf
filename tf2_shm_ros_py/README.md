@@ -1,6 +1,6 @@
 # tf2_shm_ros_py
 
-[Getting started with ROS 2 Python](../docs/ros-python.md)
+[Getting started with ROS 2 Python](../docs/ros/python.md)
 
 ## Broadcast dynamic transforms
 

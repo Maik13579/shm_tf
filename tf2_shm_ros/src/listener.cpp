@@ -11,6 +11,7 @@
 #include <cmath>
 #include <limits>
 #include <mutex>
+#include <set>
 #include <vector>
 
 #include <diagnostic_msgs/msg/diagnostic_array.hpp>
@@ -107,6 +108,43 @@ tf2_shm::WriterOptions writer_options(rclcpp::Node & node)
     auto parent = parameter<std::string>(node, it->first, "",
         "Fixed parent for the child written directly into shared memory");
     options.direct_writers.emplace(it->first.substr(direct_prefix.size()), std::move(parent));
+  }
+  const std::string queue_prefix = "buffer.transform_writers.";
+  std::set<std::string> queues;
+  if (overrides.count("buffer.transform_writers")) {
+    throw std::invalid_argument("buffer.transform_writers must map queue names to options");
+  }
+  for (auto it = overrides.lower_bound(queue_prefix);
+    it != overrides.end() && it->first.compare(0, queue_prefix.size(), queue_prefix) == 0; ++it)
+  {
+    const auto suffix = it->first.substr(queue_prefix.size());
+    const auto dot = suffix.find('.');
+    if (dot == std::string::npos || !dot) {
+      throw std::invalid_argument("expected buffer.transform_writers.<name>.<option>");
+    }
+    const auto field = suffix.substr(dot + 1);
+    if (field != "child_prefixes" && field != "queue_capacity" &&
+      field != "ring_capacity" && field != "max_children")
+    {
+      throw std::invalid_argument("unknown transform writer option " + it->first);
+    }
+    queues.insert(suffix.substr(0, dot));
+  }
+  for (const auto & name : queues) {
+    auto & config = options.transform_writers[name];
+    const auto root = queue_prefix + name + ".";
+    const auto number = [&](const char * field, std::uint32_t fallback, const char * description) {
+        const auto value = parameter<std::int64_t>(node, root + field, fallback, description);
+        if (value < 0 || value > std::numeric_limits<std::uint32_t>::max()) {
+          throw std::invalid_argument(root + field + " must be a nonnegative uint32");
+        }
+        return static_cast<std::uint32_t>(value);
+      };
+    config.child_prefixes = parameter<std::vector<std::string>>(node, root + "child_prefixes", {},
+        "Exclusive child frame prefixes, independent of parent frame");
+    config.queue_capacity = number("queue_capacity", config.queue_capacity, "Pending samples");
+    config.ring_capacity = number("ring_capacity", 0, "Samples per dynamic child, 0 inherits default");
+    config.max_children = number("max_children", 0, "Child ring limit, 0 uses graph limits");
   }
   // Accept existing parameter files using the former string-array format.
   if (overrides.count("buffer.capacities")) {
@@ -215,7 +253,7 @@ struct Listener::State
       if (writer.is_delegated(child)) {
         if (is_static) {
           RCLCPP_WARN_THROTTLE(logger, warning_clock, throttle_ms,
-            "Ignoring static TF for '%s', which is reserved for a direct writer", child.c_str());
+            "Ignoring static TF for '%s', which is reserved for another writer", child.c_str());
         }
         continue;
       }
@@ -330,6 +368,22 @@ struct Listener::State
     }
     metric(summary, "ring_futex_wake_calls", calls);
     metric(summary, "ring_futex_waiters_woken", woken);
+    for (const auto & queue : writer.queue_stats()) {
+      auto & item = report.status.emplace_back();
+      item.name = "tf2_shm input " + queue.name;
+      item.hardware_id = graph_snapshot.instance_id;
+      item.level = queue.refused || queue.rejected || queue.discarded ? Diagnostic::WARN : Diagnostic::OK;
+      item.message = item.level == Diagnostic::OK ? "Collecting samples" : "Input losses recorded";
+      metric(item, "depth", queue.depth);
+      metric(item, "high_water", queue.high_water);
+      metric(item, "submitted", queue.submitted);
+      metric(item, "refused", queue.refused);
+      metric(item, "accepted", queue.accepted);
+      metric(item, "rejected", queue.rejected);
+      metric(item, "stale_epoch", queue.stale_epoch);
+      metric(item, "discarded", queue.discarded);
+      metric(item, "children", queue.children);
+    }
     for (const auto & frame : graph_snapshot.frames) {
       const auto view = writer.frame_stats(frame.id);
       auto & item = report.status.emplace_back();

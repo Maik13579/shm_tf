@@ -92,7 +92,7 @@ Load `libtf2_shm_broadcaster_preload.so` in the process that owns the dynamic
 broadcaster. The shared-memory listener stays in its own process and reserves
 the selected edges at startup. TF consumers can keep using their existing
 buffers when `/tf` mirroring is enabled.
-[Configure fixed edges](../docs/listener-configuration.md#write-a-fixed-edge-directly)
+[Configure fixed edges](../docs/ros/listener-configuration.md#write-a-fixed-edge-directly)
 
 For example, after reserving `odom: map` in the listener, start AMCL with
 the shim and the appropriate localization parameters.

@@ -5,10 +5,9 @@ robot produce transforms that other PCs need locally. Each PC runs its own
 listener and keeps its own history. Applications continue to query their
 local buffer, even when the network is down.
 
-The relay forwards **preconfigured dynamic transforms with fixed parents**.
-A pose can change at any rate. The child name, parent name and owning PC
-must be known before startup. For example, a detector that creates a new
-frame for each AprilTag it discovers can only relay IDs listed in advance.
+Use **fixed edges** for odometry and other known transforms. For detectors
+that discover new children or change parents, reserve a **child prefix** on
+the producing host. Both modes use the same TCP connection.
 Make static transforms available separately on each PC.
 
 For a runnable example with synthetic wheel odometry, a moving joint and
@@ -61,7 +60,7 @@ relay:
       address: 192.168.1.12
 ```
 
-Put [listener settings](listener-configuration.md) directly under `listener`,
+Put [listener settings](ros/listener-configuration.md) directly under `listener`,
 without a node name or `ros__parameters` wrapper. Under each host, key
 `frames` by child name. Omit `frames` for a PC that only receives data.
 
@@ -76,9 +75,52 @@ The shorthand `odom: map` means `parent: map` with both defaults. Set
 The listener ignores TF messages for a reserved child even if its direct
 writer is offline.
 
+## Relay dynamically discovered children
+
+Suppose a detector on `perception` publishes `front_camera → tag_42`, then
+sees the same tag on `rear_camera`. Add a [transform writer](transform-writers.md)
+to the existing `perception` entry. The following excerpt shows only the
+settings to merge into the three-host file above.
+
+```yaml
+relay:
+  import_queue_capacity: 512
+  hosts:
+    perception:
+      address: 192.168.1.12
+      transform_writers:
+        camera:
+          child_prefixes: ["tag_"]
+          queue_capacity: 128
+          ring_capacity: 32
+          max_children: 512
+```
+
+With `host:=perception`, the launch file creates the local `camera` queue.
+Static entries remain local. Load shared mounts on each PC using
+[model files](model-loaders.md) outside the reserved detector prefixes.
+
+The detector must write through `TransformWriter("camera")`. Other hosts get
+one queue named `relay` for all incoming prefixes. Their local history
+settings determine how many samples they retain. Neither the detector nor
+the relay needs to know tag IDs in advance. Both parents must be connected
+to the remote TF tree for lookups through those frames to succeed.
+
+Each prefix belongs to one host and cannot overlap another prefix or any
+configured fixed child. The name `relay` is reserved. The launch file
+rejects duplicate queue names between listener and generated settings.
+A queue configured only in the listener stays local. The listener ignores
+matching TF messages while a prefix is reserved, even when its peer is down.
+
+The default import queue holds 128 pending samples shared by all peers.
+Size it for bursts, including one sample per known child on reconnect.
+A full queue drops new arrivals. Check listener diagnostics for refusals
+and graph rejections. For configuration and limits see the
+[native relay guide](../tf2_shm_relay/README.md#dynamic-exports).
+
 ## Start the robot
 
-[Build and source the workspace](install.md) on each PC. Run **one** of
+[Build and source the workspace](ros/install.md) on each PC. Run **one** of
 these commands on each host from the directory containing `robot.yaml`.
 
 ```bash

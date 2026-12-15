@@ -2,6 +2,10 @@
 Changelog for package tf2_shm_c
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+Forthcoming
+-----------
+* Expose named transform writer queues for static and dynamic updates, mixed batches and queue counters.
+
 0.4.0 (2026-12-15)
 ------------------
 * Add the optional ``tf2_shm_model`` handle in ``tf2_shm_c/model.h``.

@@ -124,6 +124,19 @@ jobs:
             ctest --test-dir "$model" --output-on-failure --no-tests=error
           done
 
+      - name: Build and test the standalone graph server
+        if: inputs.language == 'cpp'
+        run: |
+          prefix="$PWD/build/native/install"
+          cmake --install build/native/model-ON --prefix "$prefix"
+          cmake -S tf2_shm_server -B build/native/server -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_PREFIX_PATH="$prefix;$PWD/build/native/deps" \
+            -DCMAKE_INSTALL_PREFIX="$prefix" -DBUILD_TESTING=ON
+          cmake --build build/native/server
+          ctest --test-dir build/native/server --output-on-failure --no-tests=error
+          cmake --install build/native/server
+          "$prefix/bin/tf2_shm_server" --help
+
       - name: Build and install the native Python bindings
         if: inputs.language != 'cpp'
         run: |

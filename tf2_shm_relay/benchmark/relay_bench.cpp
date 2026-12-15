@@ -5,7 +5,7 @@
 #include "wire.hpp"
 
 #include <tf2_shm_core/direct_ring_writer.hpp>
-#include <tf2_shm_core/graph.hpp>
+#include <tf2_shm_core/transform_writer.hpp>
 
 #include <sys/prctl.h>
 #include <sys/wait.h>
@@ -37,6 +37,7 @@ struct Options
 {
   std::string relay{"tf2_shm_relay"};
   int hosts{2}, hz{100}, seconds{5};
+  bool dynamic{};
 };
 
 Options parse(int argc, char ** argv)
@@ -44,6 +45,7 @@ Options parse(int argc, char ** argv)
   Options opts;
   for (int i = 1; i < argc; ++i) {
     const std::string key = argv[i];
+    if (key == "--dynamic") {opts.dynamic = true; continue;}
     if (++i == argc) {throw std::invalid_argument("Missing value for " + key);}
     if (key == "--relay") {opts.relay = argv[i]; continue;}
     std::size_t end{};
@@ -85,22 +87,29 @@ struct Host
   clockid_t cpu_clock{};
   double initial_cpu{};
 
-  void create(const std::string & name)
+  void create(const std::string & name, bool dynamic, bool source)
   {
     options.shm_namespace = name;
     options.liveness_lease = 180s;
     options.max_frames = 8;
     options.default_capacity = 4096;
-    options.direct_writers = {{"base", "odom"}};
+    if (dynamic) {options.transform_writers[source ? "camera" : "relay"] = {{"tag_"}};}
+    else {options.direct_writers = {{"base", "odom"}};}
     owner = std::make_unique<GraphWriter>(options);
-    for (const auto & frame : owner->graph().frames) {
-      if (frame.name == "base") {
+  }
+
+  void attach(bool dynamic, Deadline deadline)
+  {
+    while (Clock::now() < deadline) {
+      for (const auto & frame : owner->graph().frames) {
+        if (!frame.has_buffer || frame.name != (dynamic ? "tag_42" : "base")) {continue;}
         reader = std::make_unique<RingReader>(
           frame.shm_name, frame.shm_size, frame.id, frame.capacity, false);
         return;
       }
+      std::this_thread::sleep_for(2ms);
     }
-    throw std::runtime_error("Missing direct ring");
+    throw std::runtime_error("Missing export ring");
   }
 
   void start(const Options & opts, const Config & config, const std::string & name)
@@ -140,11 +149,14 @@ struct Host
   }
 };
 
-void publish(DirectRingWriter & writer, int id)
+void publish(DirectRingWriter * direct, TransformWriter * dynamic, int id)
 {
   Pose pose;
   pose.translation.x() = id;
-  if (writer.insert(monotonic_now_ns(), pose) != InsertStatus::accepted) {
+  if (dynamic) {
+    if (dynamic->try_enqueue(id % 2 ? "front" : "right", "tag_42", monotonic_now_ns(), pose) !=
+      EnqueueStatus::queued) {throw std::runtime_error("Dynamic submission failed");}
+  } else if (!direct || direct->insert(monotonic_now_ns(), pose) != InsertStatus::accepted) {
     throw std::runtime_error("Direct write failed");
   }
 }
@@ -184,7 +196,12 @@ void report(const Options & opts, int host, Latencies times, double cpu_percent,
   std::sort(times.begin(), times.end());
   const auto percentile = [&](double p) {return times[std::ceil(p * times.size()) - 1];};
   const auto count = opts.hz * opts.seconds;
-  const auto bytes = host == 0 ? 0 : times.size() * relay::wire::sample_size;
+  // "tag_42" has six bytes. Both "front" and "right" have five.
+  size_t bytes = times.size() * relay::wire::sample_size;
+  if (opts.dynamic) {
+    bytes += times.size() * (2 + 6 + 5);
+  }
+  if (host == 0) {bytes = 0;}
   std::cout << std::fixed << std::setprecision(2)
             << opts.hosts << ',' << opts.hz << ',' << opts.seconds << ',' << host << ','
             << count << ',' << times.size() << ',' << count - times.size() << ',' << late << ','
@@ -202,18 +219,27 @@ bool run(const Options & opts)
   yaml.exceptions(std::ios::badbit | std::ios::failbit);
   yaml << "port: " << 40000 + getpid() % 20000 << "\nhosts:\n";
   for (int i = 0; i < opts.hosts; ++i) {
-    hosts[i].create(prefix + std::to_string(i));
+    hosts[i].create(prefix + std::to_string(i), opts.dynamic, i == 0);
     yaml << "  h" << i << ": {address: 127.0.0." << i + 1 << ", shm_namespace: "
-         << hosts[i].options.shm_namespace << (i ? "}\n" : ", frames: {base: odom}}\n");
+         << hosts[i].options.shm_namespace;
+    if (!i) {
+      yaml << (opts.dynamic ? ", transform_writers: {camera: {child_prefixes: [tag_]}}" :
+        ", frames: {base: odom}");
+    }
+    yaml << "}\n";
   }
   yaml.close();
-  DirectRingWriter writer(hosts[0].options, "odom", "base");
-  publish(writer, 0);
+  std::unique_ptr<DirectRingWriter> direct;
+  std::unique_ptr<TransformWriter> dynamic;
+  if (opts.dynamic) {dynamic = std::make_unique<TransformWriter>(hosts[0].options, "camera");}
+  else {direct = std::make_unique<DirectRingWriter>(hosts[0].options, "odom", "base");}
+  publish(direct.get(), dynamic.get(), 0);
   for (int i = 0; i < opts.hosts; ++i) {
     hosts[i].start(opts, config, "h" + std::to_string(i));
   }
   const auto deadline = Clock::now() + 5s;
-  for (const auto & host : hosts) {
+  for (auto & host : hosts) {
+    host.attach(opts.dynamic, deadline);
     const auto & header = *host.reader->view().header;
     while (!header.latest.load()) {
       if (Clock::now() >= deadline) {throw std::runtime_error("Relay warm-up timed out");}
@@ -237,7 +263,7 @@ bool run(const Options & opts)
     const auto due = start + i * second / opts.hz;
     std::this_thread::sleep_until(due);
     if (Clock::now() >= due + second / opts.hz) {++late;}
-    publish(writer, i + 1);
+    publish(direct.get(), dynamic.get(), i + 1);
   }
   std::this_thread::sleep_until(end);
   const double elapsed = std::chrono::duration<double>(Clock::now() - start).count();
@@ -259,7 +285,7 @@ bool run(const Options & opts)
 int main(int argc, char ** argv)
 {
   constexpr auto usage = "Usage: tf2_shm_relay_bench [--hosts N] [--hz N] [--seconds N] "
-    "[--relay PATH]\n";
+    "[--dynamic] [--relay PATH]\n";
   if (argc == 2 && std::string(argv[1]) == "--help") {
     std::cout << usage;
     return 0;

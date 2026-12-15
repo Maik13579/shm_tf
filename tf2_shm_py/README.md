@@ -1,9 +1,9 @@
 # tf2_shm_py
 
-[Getting started with native Python](../docs/standalone-python.md)
+[Getting started with native Python](../docs/native/python.md)
 
 Use `tf2_shm.Buffer` to look up transforms as NumPy arrays and `tf2_shm.GraphWriter`
-to publish them. Both work without ROS. [Standalone installation and examples](../docs/standalone-python.md)
+to publish them. Both work without ROS. [Standalone installation and examples](../docs/native/python.md)
 
 For ROS messages, TF2 exceptions, and async lookups through an executor, use
 the [ROS Python wrapper](../tf2_shm_ros_py/README.md).

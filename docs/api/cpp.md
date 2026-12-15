@@ -2,7 +2,7 @@
 
 Include [`buffer.hpp`](../../tf2_shm_core/include/tf2_shm_core/buffer.hpp)
 for reading and [`graph.hpp`](../../tf2_shm_core/include/tf2_shm_core/graph.hpp)
-for writing. Link `tf2_shm_core::tf2_shm_core`. See [the standalone C++ example](../standalone-cpp.md).
+for writing. Link `tf2_shm_core::tf2_shm_core`. See [the standalone C++ example](../native/cpp.md).
 
 A `Timestamp` is a signed integer in nanoseconds. Buffer timeouts use
 `std::chrono::nanoseconds` on a monotonic clock. A pose transforms coordinates
@@ -128,7 +128,7 @@ and notifies independently. An empty batch leaves the graph as it was.
 
 ### `GraphWriter::is_delegated(child)`
 
-Return whether this child is reserved for a configured direct writer.
+Return whether this child is reserved for a direct writer or matches a reserved child prefix.
 
 ### `GraphWriter::heartbeat()`
 
@@ -148,11 +148,43 @@ Copy current topology, frame metadata, instance name, and revision.
 
 ### `GraphWriter::stats()`
 
-Return a reference to cumulative counters and memory totals owned by the writer.
+Return a snapshot of cumulative counters and memory totals. Rebuild consumers that used the earlier reference-returning ABI.
 
 ### `GraphWriter::frame_stats(id)`
 
 Read an edge's retained sample count, time bounds, and wake metrics by frame ID.
+
+## Transform writers
+
+Include `tf2_shm_core/transform_writer.hpp`. Set `WriterOptions::transform_writers` to a map of queue names to `TransformWriterOptions{child_prefixes, queue_capacity, ring_capacity, max_children}`. [Configuration and examples](../transform-writers.md)
+
+### `GraphWriter::queue_stats()`
+
+Return one `QueueStats` snapshot per name, in name order. Counts refer to samples. An owner with no queues returns an empty vector.
+
+### `TransformWriter(space, name)`
+
+Claim a configured input exclusively until destruction. Use the same namespace options as the graph owner. Opening an occupied queue throws `std::system_error` with `EBUSY`.
+
+### `TransformWriter::try_enqueue(parent, child, stamp, pose)`
+
+Return `EnqueueStatus::queued`, `full`, `invalid`, `busy`, `listener_unavailable` or `stale_handle`. Queueing is asynchronous. Retry later on a full queue or a reset in progress. Reopen stale handles.
+
+### `TransformWriter::try_enqueue_static(parent, child, pose)`
+
+Queue a timeless pose with the same return codes as `try_enqueue`. Once inserted it survives producer exit and clock resets. Resubmit after an owner restart.
+
+### `TransformWriter::try_enqueue_batch(updates)`
+
+Submit a vector of static and dynamic `TransformUpdate` values in order. All must fit and pass producer validation together. The owner processes up to 32 at a time and may reject individual samples. Serialize calls on each handle.
+
+### `QueueMonitor(space, instance, name, capacity)`
+
+Map a transform input read-only for a particular graph instance. Get the instance from `Buffer::GraphVersion` and use the configured queue capacity. Recreate the monitor when the instance changes.
+
+### `QueueMonitor::observe_publications()`
+
+Capture a notification before reading the graph and its retained ring sequences. Keep the monitor alive while waiting on this notification. The counter advances once per worker drain with accepted samples. Multiple rings may have changed.
 
 ## Direct ring writer
 

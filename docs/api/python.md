@@ -1,6 +1,6 @@
 # Native Python API
 
-Import from `tf2_shm`. The [standalone Python guide](../standalone-python.md)
+Import from `tf2_shm`. The [standalone Python guide](../native/python.md)
 shows how to run a writer and a reader. Timestamps are integer nanoseconds and
 numeric timeouts are seconds. Time 0 selects the latest common time, and timeout
 0 checks without blocking. Lookup failures usually raise `TransformError`, with
@@ -154,6 +154,36 @@ Advance the clock epoch and discard dynamic history. Retain static poses.
 ### `GraphWriter.close()`
 
 Stop the writer, wake readers, and release the namespace. Exiting a context manager also closes it.
+
+## Transform writers
+
+### `TransformWriterOptions(child_prefixes, *, queue_capacity=128, ring_capacity=0, max_children=0)`
+
+Pass a dictionary of queue names and options as `GraphWriter(transform_writers=...)`. See [queue sizing and ownership](../transform-writers.md).
+
+### `GraphWriter.queue_stats()`
+
+Get a list of `QueueStats` snapshots ordered by queue name.
+
+### `TransformWriter(name, *, domain_id=None, shm_namespace="default", shm_prefix="tf2_shm")`
+
+Exclusively claim a running owner's named input. Supports a context manager.
+
+### `TransformWriter.try_enqueue(parent, child, timestamp_ns, translation, quaternion_xyzw)`
+
+Submit one dynamic pose and return an `EnqueueStatus`. Possible results are `QUEUED`, `FULL`, `INVALID`, `BUSY`, `LISTENER_UNAVAILABLE` and `STALE_HANDLE`. The return value describes queue submission only.
+
+### `TransformWriter.try_enqueue_static(parent, child, translation, quaternion_xyzw)`
+
+Queue a timeless pose and return an `EnqueueStatus`. Resubmit it if the graph owner restarts.
+
+### `TransformWriter.try_enqueue_batch(updates)`
+
+Mix dynamic and static `TransformUpdate` values in one submission. Use `is_static=True` for static entries. The queue refuses the whole batch if any entry is invalid or if space is insufficient.
+
+### `TransformWriter.close()`
+
+Release the claim. Further submissions on this handle raise `RuntimeError`.
 
 ## Direct writers and utilities
 

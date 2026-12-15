@@ -1,6 +1,6 @@
 # tf2_shm_ros
 
-[Getting started with ROS 2 C++](../docs/ros-cpp.md) · [Listener configuration](../docs/listener-configuration.md)
+[Getting started with ROS 2 C++](../docs/ros/cpp.md) · [Listener configuration](../docs/ros/listener-configuration.md)
 
 Use this package to ingest `/tf` and `/tf_static` from ROS 2 or to read the shared history through the C++ TF2 API. The listener is available as the `tf2_shm_listener` executable and the `tf2_shm_ros::Listener` component.
 
@@ -33,7 +33,7 @@ Some TF2 methods access local state directly. Check the
 
 **Start the lookup provider only for nodes that cannot access the listener's
 shared memory**, such as nodes on another machine or in an isolated container.
-Nodes with direct access should use the [direct buffer](../docs/getting-started.md).
+Nodes with direct access should use the [direct buffer](../docs/ros/README.md).
 
 Run `ros2 run tf2_shm_ros tf2_shm_lookup_provider` alongside the listener or
 load the `tf2_shm_ros::LookupProvider` component. The provider uses a read-only buffer.
@@ -114,7 +114,7 @@ Lookup, availability, async waiting, and velocity accept both `tf2::TimePoint` w
 ## Listener configuration
 
 The listener and its clients use the same domain ID, shared-memory prefix,
-and namespace. See the [listener configuration guide](../docs/listener-configuration.md)
+and namespace. See the [listener configuration guide](../docs/ros/listener-configuration.md)
 for topics, simulation time, capacities, and memory limits.
 
 ## Use a MessageFilter

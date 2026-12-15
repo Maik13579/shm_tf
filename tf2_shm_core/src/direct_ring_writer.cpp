@@ -7,6 +7,7 @@
 #include "tf2_shm_core/detail/trace.hpp"
 
 #include "direct_internal.hpp"
+#include "writer_claim.hpp"
 #include "registry_internal.hpp"
 #include "ring_internal.hpp"
 
@@ -41,29 +42,6 @@ class DirectParentMismatch : public std::invalid_argument
 {
   throw std::system_error(error, std::generic_category(), message);
 }
-
-class RingClaim
-{
-public:
-  explicit RingClaim(const std::string & name)
-  : fd_(shm_open(name.c_str(), O_RDWR | O_CLOEXEC, 0))
-  {
-    if (fd_ < 0) {fail(errno, "open ring " + name);}
-    if (flock(fd_, LOCK_EX | LOCK_NB) < 0) {
-      const auto error = errno;
-      close(fd_);
-      fail(error == EWOULDBLOCK ? EBUSY : error, "claim ring " + name);
-    }
-  }
-
-  ~RingClaim() {close(fd_);}
-  RingClaim(const RingClaim &) = delete;
-  RingClaim & operator=(const RingClaim &) = delete;
-  int fd() const noexcept {return fd_;}
-
-private:
-  int fd_;
-};
 
 std::uint64_t live_token(const DiscoveryHeader & header)
 {
@@ -304,7 +282,7 @@ struct DirectRingWriter::Impl
   detail::DirectGate & gate;
   std::uint32_t capacity;
   std::string name;
-  RingClaim claim;
+  detail::WriterClaim claim;
   SharedMemory mapping;
   detail::WritableRing ring;
   std::uint64_t sequence{};

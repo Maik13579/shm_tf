@@ -17,6 +17,7 @@
 #include "tf2_shm_core/direct_ring_writer.hpp"
 #include "tf2_shm_core/detail/direct_writer_cache.hpp"
 #include "tf2_shm_core/graph.hpp"
+#include "tf2_shm_core/transform_writer.hpp"
 #ifdef TF2_SHM_WITH_MODEL
 #include "tf2_shm_model/model.hpp"
 #endif
@@ -59,6 +60,11 @@ public:
   }
 #endif
 
+  std::vector<QueueStats> queue_stats()
+  {
+    return use([](GraphWriter & writer) {return writer.queue_stats();});
+  }
+
   void heartbeat() {use([](GraphWriter & writer) {writer.heartbeat();});}
   void reset() {use([](GraphWriter & writer) {writer.reset();});}
 
@@ -82,6 +88,17 @@ private:
 
   std::mutex mutex_;
   std::unique_ptr<GraphWriter> writer_;
+};
+
+struct QueueHandle
+{
+  std::unique_ptr<TransformWriter> writer;
+
+  TransformWriter & get()
+  {
+    if (!writer) {throw std::runtime_error("transform writer is closed");}
+    return *writer;
+  }
 };
 
 class RingWriterHandle
@@ -165,12 +182,66 @@ void bind_writer(py::module_ & module)
       }
     });
 
+  py::class_<TransformWriterOptions>(module, "TransformWriterOptions")
+  .def(py::init([](std::vector<std::string> prefixes, std::uint32_t capacity,
+    std::uint32_t history, std::uint32_t limit) {
+      return TransformWriterOptions{std::move(prefixes), capacity, history, limit};
+    }), "child_prefixes"_a, py::kw_only(), "queue_capacity"_a = 128,
+    "ring_capacity"_a = 0, "max_children"_a = 0);
+
+  py::class_<QueueStats>(module, "QueueStats")
+  .def_readonly("name", &QueueStats::name)
+  .def_readonly("submitted", &QueueStats::submitted)
+  .def_readonly("depth", &QueueStats::depth)
+  .def_readonly("high_water", &QueueStats::high_water)
+  .def_readonly("refused", &QueueStats::refused)
+  .def_readonly("accepted", &QueueStats::accepted)
+  .def_readonly("rejected", &QueueStats::rejected)
+  .def_readonly("stale_epoch", &QueueStats::stale_epoch)
+  .def_readonly("discarded", &QueueStats::discarded)
+  .def_readonly("children", &QueueStats::children);
+
+  py::enum_<EnqueueStatus>(module, "EnqueueStatus")
+  .value("QUEUED", EnqueueStatus::queued)
+  .value("FULL", EnqueueStatus::full)
+  .value("INVALID", EnqueueStatus::invalid)
+  .value("BUSY", EnqueueStatus::busy)
+  .value("LISTENER_UNAVAILABLE", EnqueueStatus::listener_unavailable)
+  .value("STALE_HANDLE", EnqueueStatus::stale_handle);
+
+  // The GIL serializes short, nonblocking producer operations and close.
+  py::class_<QueueHandle>(module, "TransformWriter")
+  .def(py::init([](const std::string & queue, std::optional<std::uint64_t> domain,
+    std::string name, std::string prefix) {
+      NamespaceOptions space{domain, std::move(name), std::move(prefix)};
+      return QueueHandle{std::make_unique<TransformWriter>(space, queue)};
+    }), "name"_a, py::kw_only(), "domain_id"_a = py::none(),
+    "shm_namespace"_a = "default", "shm_prefix"_a = "tf2_shm")
+  .def("try_enqueue", [](QueueHandle & self, const std::string & parent,
+    const std::string & child, Timestamp stamp, const std::array<double, 3> & position,
+    const std::array<double, 4> & xyzw) {
+      return self.get().try_enqueue(parent, child, stamp, native_pose(position, xyzw));
+    }, "parent"_a, "child"_a, "timestamp_ns"_a, "translation"_a, "quaternion_xyzw"_a)
+  .def("try_enqueue_static", [](QueueHandle & self, const std::string & parent,
+    const std::string & child, const std::array<double, 3> & position,
+    const std::array<double, 4> & xyzw) {
+      return self.get().try_enqueue_static(parent, child, native_pose(position, xyzw));
+    }, "parent"_a, "child"_a, "translation"_a, "quaternion_xyzw"_a)
+  .def("try_enqueue_batch", [](QueueHandle & self, const std::vector<TransformUpdate> & updates) {
+      return self.get().try_enqueue_batch(updates);
+    }, "updates"_a)
+  .def("close", [](QueueHandle & self) {self.writer.reset();})
+  .def("__enter__", [](QueueHandle & self) -> QueueHandle & {return self;},
+    py::return_value_policy::reference)
+  .def("__exit__", [](QueueHandle & self, py::object, py::object, py::object) {self.writer.reset();});
+
   py::class_<Writer>(module, "GraphWriter", "Native writer for one shared-memory namespace.")
   .def(py::init([](std::optional<std::uint64_t> domain, std::string name, std::string prefix,
     std::uint32_t max_frames, std::uint32_t default_capacity,
     std::unordered_map<std::string, std::uint32_t> capacities, bool preallocate_configured,
     std::uint64_t max_shm_bytes, std::uint32_t liveness_lease_ms,
-    std::unordered_map<std::string, std::string> direct_writers) {
+    std::unordered_map<std::string, std::string> direct_writers,
+    std::map<std::string, TransformWriterOptions> transform_writers) {
       WriterOptions options;
       options.domain_id = domain;
       options.shm_namespace = std::move(name);
@@ -182,13 +253,16 @@ void bind_writer(py::module_ & module)
       options.max_shm_bytes = max_shm_bytes;
       options.liveness_lease = std::chrono::milliseconds(liveness_lease_ms);
       options.direct_writers = std::move(direct_writers);
+      options.transform_writers = std::move(transform_writers);
       py::gil_scoped_release release;
       return std::make_unique<Writer>(std::move(options));
     }), py::kw_only(), "domain_id"_a = py::none(), "shm_namespace"_a = "default",
     "shm_prefix"_a = "tf2_shm", "max_frames"_a = 4096, "default_capacity"_a = 1024,
     "capacities"_a = std::unordered_map<std::string, std::uint32_t>{},
     "preallocate_configured"_a = false, "max_shm_bytes"_a = 0, "liveness_lease_ms"_a = 3000,
-    "direct_writers"_a = std::unordered_map<std::string, std::string>{})
+    "direct_writers"_a = std::unordered_map<std::string, std::string>{},
+    "transform_writers"_a = std::map<std::string, TransformWriterOptions>{})
+  .def("queue_stats", &Writer::queue_stats, "Snapshot all input queues in name order.")
   .def("insert", &Writer::insert, "parent"_a, "child"_a, "timestamp_ns"_a,
     "translation"_a, "quaternion_xyzw"_a, py::kw_only(), "is_static"_a = false,
     "Publish a pose mapping points from child to parent.")

@@ -2,9 +2,10 @@
 // SPDX-License-Identifier: Apache-2.0
 #pragma once
 
-#include <tf2_shm_core/registry.hpp>
+#include <tf2_shm_core/graph.hpp>
 
 #include <map>
+#include <string_view>
 #include <vector>
 
 namespace relay
@@ -20,12 +21,16 @@ struct Host
   uint32_t address{};  // IPv4 in network byte order
   tf2_shm::NamespaceOptions space;
   std::vector<Edge> exports;
+  std::map<std::string, tf2_shm::TransformWriterOptions> queues;
+  std::vector<std::string> prefixes;  // Sorted for deterministic greetings and matching.
+  bool owns(std::string_view child) const;
   std::map<std::string, std::string> direct;  // Local producers, including private rings.
 };
 
 struct Config
 {
   uint16_t port{};
+  uint32_t import_capacity{128};
   std::map<std::string, Host> hosts;
 };
 

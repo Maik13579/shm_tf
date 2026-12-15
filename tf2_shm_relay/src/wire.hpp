@@ -15,7 +15,7 @@ namespace relay::wire
 // complete expected greeting also catches differently configured peers.
 inline std::string hello(const Host & host)
 {
-  std::string bytes = "TFR1";
+  std::string bytes = host.prefixes.empty() ? "TFR1" : "TFR2";
   auto field = [&](const std::string & value) {
       bytes.push_back(static_cast<char>(value.size()));
       bytes.append(value);
@@ -25,6 +25,10 @@ inline std::string hello(const Host & host)
   for (const auto & edge : host.exports) {
     field(edge.parent);
     field(edge.child);
+  }
+  if (!host.prefixes.empty()) {
+    bytes.push_back(static_cast<char>(host.prefixes.size()));
+    for (const auto & prefix : host.prefixes) {field(prefix);}
   }
   return bytes;
 }
@@ -47,6 +51,39 @@ inline void append(std::string & out, size_t index, const tf2_shm::Sample & samp
   put(sample.timestamp);
   for (int i = 0; i < 3; ++i) {put(sample.pose.translation[i]);}
   for (int i = 0; i < 4; ++i) {put(sample.pose.rotation.coeffs()[i]);}
+}
+
+// A dynamic record carries names because frame IDs are local to each owner.
+// Keep the numeric payload identical to a fixed record.
+constexpr unsigned char dynamic_id = 255;
+constexpr size_t dynamic_header = sample_size + 2;
+
+inline void append_dynamic(std::string & out, const tf2_shm::Sample & sample,
+  const std::string & parent, const std::string & child)
+{
+  append(out, dynamic_id - 1, sample);
+  out.push_back(static_cast<char>(parent.size()));
+  out.push_back(static_cast<char>(child.size()));
+  out += parent;
+  out += child;
+}
+
+struct Names
+{
+  std::string_view parent, child;
+};
+
+enum class Parse {incomplete, invalid, complete};
+
+inline Parse names(std::string_view record, Names & result)
+{
+  if (record.size() < dynamic_header) {return Parse::incomplete;}
+  const auto parent = static_cast<unsigned char>(record[sample_size]);
+  const auto child = static_cast<unsigned char>(record[sample_size + 1]);
+  if (!parent || !child) {return Parse::invalid;}
+  if (record.size() < dynamic_header + parent + child) {return Parse::incomplete;}
+  result = {record.substr(dynamic_header, parent), record.substr(dynamic_header + parent, child)};
+  return Parse::complete;
 }
 
 inline tf2_shm::Sample decode(const char * data)

@@ -1,7 +1,7 @@
 # Standalone C++
 
-Use the native C++ library to read and write transforms on Linux. A writer can
-be a ROS listener, a simulator, or any C++ program with timestamped poses.
+Use the native C++ library to read and write transforms on Linux. The owner can
+be a simulator, the standalone server or your own C++ application.
 Each shared-memory namespace has one graph owner and can have many readers.
 The owner may delegate appends to individual rings.
 
@@ -89,10 +89,10 @@ int main()
 }
 ```
 
-The same reader can read from a ROS listener on the host. Match the listener's
+The reader and graph owner must share the same
 domain, namespace, and shared-memory prefix. Publishers and clients using
 explicit timestamps need to agree on their time source.
-[C++ API](../tf2_shm_core/README.md)
+[C++ API](../../tf2_shm_core/README.md)
 
 ## Build and run the example
 

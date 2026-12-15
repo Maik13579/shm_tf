@@ -47,7 +47,7 @@ int main(void)
 
 ## Build and run the writer and reader
 
-Build the writer and the supplied [C reader](../tf2_shm_c/examples/read_pose.c)
+Build the writer and the supplied [C reader](../../tf2_shm_c/examples/read_pose.c)
 from the repository root. The C library uses the C++ runtime. A C compiler can
 link against its public C interface.
 
@@ -68,12 +68,12 @@ export LD_LIBRARY_PATH="$PWD/build/standalone/install/lib${LD_LIBRARY_PATH:+:$LD
 
 In the second, run `./build/standalone/c-example/read_pose`. It prints
 `1.500000 0.000000 0.000000`. Both use domain 0 and the `standalone_demo`
-namespace. You can also use the supplied [Python writer](../tf2_shm_c/examples/write_pose.py)
+namespace. You can also use the supplied [Python writer](../../tf2_shm_c/examples/write_pose.py)
 with this reader.
 
 Call `tf2_shm_writer_heartbeat()` before the writer’s lease expires, including
 when input is idle. Call `tf2_shm_writer_reset()` after a backward clock jump.
-[C API](../tf2_shm_c/README.md)
+[C API](../../tf2_shm_c/README.md)
 
 ## Write one configured edge
 

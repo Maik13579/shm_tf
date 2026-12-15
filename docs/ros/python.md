@@ -1,7 +1,7 @@
 # Getting started with ROS 2 and Python
 
-[Install the ROS packages](install.md#ros-2) and [start the demo listener and
-publisher](getting-started.md#start-a-ros-2-listener). Use `tf2_shm.ros.Buffer`
+[Install the ROS packages](install.md) and [start the demo listener and
+publisher](README.md#start-a-ros-2-listener). Use `tf2_shm.ros.Buffer`
 when you want TF2-style methods that accept ROS timestamps and return
 `geometry_msgs.msg.TransformStamped`.
 
@@ -52,4 +52,4 @@ asyncio.run(main())
 ```
 
 Inside an `rclpy` node, construct the buffer with `Buffer(node=node)` and let
-its executor deliver deferred results. [Python ROS API](../tf2_shm_ros_py/README.md)
+its executor deliver deferred results. [Python ROS API](../../tf2_shm_ros_py/README.md)

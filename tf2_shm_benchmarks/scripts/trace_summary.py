@@ -29,6 +29,9 @@ def summarize(lines):
     requested = {}
     ready = {}
     callback = {}
+    submissions = {}
+    draining = {}
+    queues = defaultdict(Counter)
 
     def finish(pending, key, now, label):
         started = pending.pop(key, None)
@@ -50,7 +53,36 @@ def summarize(lines):
             raise ValueError('Trace is missing vpid/vtid contexts. Add them with lttng add-context.') from error
         counts[event] += 1
 
-        if event in ('tf_received', 'sample_published'):
+        if event in ('queue_submit', 'queue_drain', 'queue_refused', 'queue_result'):
+            # A producer and the graph owner normally have different process IDs.
+            queue = fields['instance'], fields['queue_id']
+            row = queues['/'.join(queue)]
+            if 'depth' in fields:
+                row['peak_depth'] = max(row['peak_depth'], int(fields['depth']))
+            if event == 'queue_refused':
+                row['refused_' + fields['reason']] += int(fields['count'])
+            elif event == 'queue_result':
+                key = queue, int(fields['seq'])
+                ok = fields['status'] == '0'
+                row['accepted' if ok else 'rejected_' + fields['status']] += 1
+                finish(draining, key, now, 'queue_drain_to_result')
+                if ok:
+                    finish(submissions, key, now, 'queue_submit_to_accept')
+                else:
+                    submissions.pop(key, None)
+            else:
+                first, count = int(fields['first']), int(fields['count'])
+                row['submitted' if event == 'queue_submit' else 'drained'] += count
+                for seq in range(first, first + count):
+                    key = queue, seq
+                    if event == 'queue_submit':
+                        submissions[key] = now
+                    else:
+                        started = submissions.get(key)
+                        if started is not None and started <= now:
+                            durations['queue_submit_to_drain'].append(now - started)
+                        draining[key] = now
+        elif event in ('tf_received', 'sample_published'):
             key = fields['stamp_ns'], fields['child']
             pending = receive[thread]
             if event == 'tf_received':
@@ -90,7 +122,10 @@ def summarize(lines):
             'count': len(values), 'p50_us': median(values) / 1000,
             'p95_us': tail[94] / 1000, 'p99_us': tail[98] / 1000,
         }
-    return {'events': dict(sorted(counts.items())), 'latencies': stats}
+    report = {'events': dict(sorted(counts.items())), 'latencies': stats}
+    if queues:
+        report['queues'] = {key: dict(row) for key, row in sorted(queues.items())}
+    return report
 
 
 def main():
@@ -118,6 +153,8 @@ def main():
         print(f'{sum(report["events"].values())} tf2_shm events')
         for event, count in report['events'].items():
             print(f'  {event:<26} {count:>8}')
+        for key, row in report.get('queues', {}).items():
+            print(f'  queue {key} ' + ' '.join(f'{k}={v}' for k, v in sorted(row.items())))
         print(f'\n{"Interval":<30} {"Count":>8} {"p50 (µs)":>11} {"p95 (µs)":>11} {"p99 (µs)":>11}')
         for label, row in report['latencies'].items():
             print(f'{label:<30} {row["count"]:>8} {row["p50_us"]:>11.2f} '

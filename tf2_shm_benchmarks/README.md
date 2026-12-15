@@ -93,3 +93,48 @@ In one six-second run on an Intel Core i5-12500H with ROS 2 Jazzy and Cyclone DD
 | Worst-client p99 latency |          88 µs |    **60 µs** |            2.00 s |
 | Total CPU use            | **0.15 cores** |   0.56 cores |        6.41 cores |
 | Total memory (PSS)       |   **65.8 MiB** |    118.1 MiB |         169.4 MiB |
+
+## Transform writer batches
+
+```bash
+ros2 run tf2_shm_benchmarks tf2_shm_transform_writer 100 300
+ros2 run tf2_shm_benchmarks tf2_shm_transform_writer 1000 3000
+```
+
+The two arguments set batches per second and measured batches per case.
+The benchmark creates a private owner, producer and reader in one process.
+It submits 1, 16 and 64 children per batch, first with a fixed parent and
+then alternating parents on every batch. It excludes 20 warmup batches.
+The CSV reports producer call duration, time from submission start through
+a successful lookup of the last child, and how many batches missed the next
+scheduled start. The next batch waits for that lookup, so this measures
+round trips with one outstanding batch. Use separate processes to measure
+deployment scheduling and transport costs.
+
+### Example results
+
+These are the medians of three Release runs on an Intel Core i5-12500H
+with ROS 2 Jazzy. Each run measured three seconds per case. The lookup
+columns include the time spent submitting the batch. All times are in µs.
+
+| Rate | Children | Parent | Submit p50 | Lookup p50 | Lookup p99 |
+| ---: | ---: | --- | ---: | ---: | ---: |
+| 100 Hz | 1 | Fixed | 15.7 | 117 | 308 |
+| 100 Hz | 1 | Alternating | 15.5 | 138 | 324 |
+| 100 Hz | 16 | Fixed | 18.1 | 141 | 334 |
+| 100 Hz | 16 | Alternating | 17.8 | 204 | 344 |
+| 100 Hz | 64 | Fixed | 22.9 | 230 | 473 |
+| 100 Hz | 64 | Alternating | 22.2 | 263 | 467 |
+| 1 kHz | 1 | Fixed | 5.6 | 65 | 219 |
+| 1 kHz | 1 | Alternating | 5.8 | 67 | 218 |
+| 1 kHz | 16 | Fixed | 9.3 | 77 | 226 |
+| 1 kHz | 16 | Alternating | 7.7 | 118 | 219 |
+| 1 kHz | 64 | Fixed | 17.6 | 103 | 266 |
+| 1 kHz | 64 | Alternating | 17.7 | 140 | 331 |
+
+All 59,400 measured batches completed. Across all six cases, 0 of 5,400
+batches at 100 Hz and 9 of 54,000 at 1 kHz finished after their next
+scheduled start. A late batch still delivered its samples. These runs
+exercise [queued writers](../docs/transform-writers.md) with one producer.
+For a fixed edge where the producer needs to commit synchronously, see
+[direct writers](../docs/direct-writers.md).

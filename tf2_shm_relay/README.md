@@ -62,8 +62,8 @@ tf2_shm_relay --host perception --config robot.yaml --print-reservations
 
 ### Set up each local graph
 
-Start a [native GraphWriter](../docs/standalone-cpp.md) or a
-[listener](../docs/listener-configuration.md) on each computer. The graph
+Start a [standalone server](../tf2_shm_server/README.md), a [native GraphWriter](../docs/native/cpp.md) or a
+[listener](../docs/ros/listener-configuration.md) on each computer. The graph
 owner must reserve each imported fixed edge for a direct writer at startup.
 The relay claims those rings even while the remote peer is offline.
 
@@ -81,8 +81,8 @@ options.direct_writers = {{"odom", "map"}, {"base_link", "odom"}};
 tf2_shm::GraphWriter graph(options);
 ```
 
-Keep calling `graph.heartbeat()` as usual. With a ROS listener, put the same
-mapping under `buffer.direct_writers`. The owner also needs reservations
+Keep calling `graph.heartbeat()` as usual. With the server or ROS listener, put
+the same mapping under `buffer.direct_writers`. The owner also needs reservations
 for any local [direct writers](../docs/direct-writers.md). Ordinary local
 graph inserts need no reservation. The relay can export either kind.
 

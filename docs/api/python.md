@@ -1,6 +1,6 @@
 # Native Python API
 
-Import from `tf2_shm`. The [standalone Python guide](../standalone-python.md)
+Import from `tf2_shm`. The [standalone Python guide](../native/python.md)
 shows how to run a writer and a reader. Timestamps are integer nanoseconds and
 numeric timeouts are seconds. Time 0 selects the latest common time, and timeout
 0 checks without blocking. Lookup failures usually raise `TransformError`, with

@@ -1,7 +1,7 @@
 # tf2_shm_bridge
 
 Write odometry, poses and transforms directly into the dynamic TF rings
-reserved by the [listener](../docs/listener-configuration.md). Use the
+reserved by the [listener](../docs/ros/listener-configuration.md). Use the
 [C++ writer](#write-from-c) inside a producer or load a
 [component](#bridge-a-ros-topic) for an existing ROS topic. Both paths use
 the same conversion code. Neither publishes on `/tf`.

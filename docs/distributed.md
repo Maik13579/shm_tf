@@ -60,7 +60,7 @@ relay:
       address: 192.168.1.12
 ```
 
-Put [listener settings](listener-configuration.md) directly under `listener`,
+Put [listener settings](ros/listener-configuration.md) directly under `listener`,
 without a node name or `ros__parameters` wrapper. Under each host, key
 `frames` by child name. Omit `frames` for a PC that only receives data.
 
@@ -120,7 +120,7 @@ and graph rejections. For configuration and limits see the
 
 ## Start the robot
 
-[Build and source the workspace](install.md) on each PC. Run **one** of
+[Build and source the workspace](ros/install.md) on each PC. Run **one** of
 these commands on each host from the directory containing `robot.yaml`.
 
 ```bash

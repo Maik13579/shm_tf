@@ -1,7 +1,7 @@
 # C API
 
 Include [`tf2_shm_c/tf2_shm.h`](../../tf2_shm_c/include/tf2_shm_c/tf2_shm.h) and link
-`tf2_shm_c::tf2_shm_c`. See [the standalone C example](../standalone-c.md).
+`tf2_shm_c::tf2_shm_c`. See [the standalone C example](../native/c.md).
 
 Zero-initialize option structs for defaults. `tf2_shm_namespace_options`
 selects the namespace, prefix, and domain. Set `use_domain_id` for an explicit

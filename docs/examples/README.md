@@ -29,7 +29,7 @@ flowchart LR
 
 ## Run the demo
 
-Use the [full ROS build](../install.md#full-ros-installation) and source it
+Use the [full ROS build](../ros/install.md#full-ros-installation) and source it
 in every terminal. Run these commands from `docs/examples`. The demo starts
 the real publisher and EKF with [synthetic inputs](demo_inputs.py). It sends
 no motion commands and requires no hardware, map server or Nav2 installation.

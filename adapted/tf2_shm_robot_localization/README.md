@@ -23,7 +23,7 @@ read it and write `map → odom` independently.
 
 ## Run a filter
 
-Start the [listener](../../docs/listener-configuration.md) with a reservation for
+Start the [listener](../../docs/ros/listener-configuration.md) with a reservation for
 each direct writer. For a local and a global filter, save this as `listener.yaml`.
 The keys are child frames. Remove the second entry for a local filter alone.
 

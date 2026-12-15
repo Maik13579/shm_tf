@@ -2,7 +2,7 @@
 
 Include [`buffer.hpp`](../../tf2_shm_core/include/tf2_shm_core/buffer.hpp)
 for reading and [`graph.hpp`](../../tf2_shm_core/include/tf2_shm_core/graph.hpp)
-for writing. Link `tf2_shm_core::tf2_shm_core`. See [the standalone C++ example](../standalone-cpp.md).
+for writing. Link `tf2_shm_core::tf2_shm_core`. See [the standalone C++ example](../native/cpp.md).
 
 A `Timestamp` is a signed integer in nanoseconds. Buffer timeouts use
 `std::chrono::nanoseconds` on a monotonic clock. A pose transforms coordinates

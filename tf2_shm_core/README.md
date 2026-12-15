@@ -1,10 +1,10 @@
 # tf2_shm_core
 
-[Getting started with native C++](../docs/standalone-cpp.md)
+[Getting started with native C++](../docs/native/cpp.md)
 
 Use `tf2_shm::Buffer` to read transforms from shared memory in C++. The library also provides `GraphWriter` for applications that publish transforms directly. Both work without a ROS node or context.
 
-[Standalone C++ installation and examples](../docs/standalone-cpp.md)
+[Standalone C++ installation and examples](../docs/native/cpp.md)
 
 ## Read a transform
 

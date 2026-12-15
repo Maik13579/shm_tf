@@ -2,7 +2,7 @@
 
 Import `Buffer`, `TransformBroadcaster`, and `BroadcastMode` from
 `tf2_shm.ros` after installing the ROS Python package. See
-[the ROS Python example](../ros-python.md). Native buffer operations remain available
+[the ROS Python example](../ros/python.md). Native buffer operations remain available
 as documented in the [native Python reference](python.md), with the TF2-style
 methods below returning ROS types. Times can be supplied as `rclpy.time.Time`;
 numeric timeouts are seconds, and `rclpy.duration.Duration` also works.

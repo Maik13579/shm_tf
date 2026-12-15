@@ -23,7 +23,7 @@ Wait for the `Ready` line. The [example](config/robot.yaml) loads a
 [camera mount](config/mounts.yaml) and reserves two odometry and localization
 edges plus one perception queue. The reserved rings start empty.
 
-In another terminal with the [native Python bindings](../docs/install.md#native-python)
+In another terminal with the [native Python bindings](../docs/native/install.md#native-python)
 installed, send one odometry sample and one detection. The lookup combines
 both samples with the mount to locate the tag in odometry coordinates.
 
@@ -104,7 +104,7 @@ runs separately if several PCs need to exchange dynamic transforms.
 
 ## Build without ROS
 
-Install the [core](../docs/install.md#c-core) and
+Install the [core](../docs/native/install.md#c-core) and
 [model library](../docs/model-loaders.md#build-without-ros) into the same
 prefix first. Server configuration requires yaml-cpp. The example uses the
 YAML model loader. URDF and JSON support depend on the enabled model parsers.

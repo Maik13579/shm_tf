@@ -3,7 +3,7 @@
 Use `tf2_shm_ros::Buffer` from [`buffer.hpp`](../../tf2_shm_ros/include/tf2_shm_ros/buffer.hpp)
 or `tf2_shm_ros::TransformBroadcaster` from
 [`transform_broadcaster.hpp`](../../tf2_shm_ros/include/tf2_shm_ros/transform_broadcaster.hpp).
-Link `tf2_shm_ros::tf2_shm_ros`. See [the ROS C++ example](../ros-cpp.md).
+Link `tf2_shm_ros::tf2_shm_ros`. See [the ROS C++ example](../ros/cpp.md).
 
 The listener owns history retention. Lookups return target-from-source transforms.
 Use `tf2::TimePointZero` or the corresponding zero `rclcpp::Time` for latest.
@@ -195,4 +195,4 @@ Send a vector and return a `BroadcastResult` per input. `status` is optional and
 
 ### `Listener(node_options)`
 
-Construct the standalone listener or load it as an rclcpp component. Each `/tf` or `/tf_static` message commits any topology changes in one revision. Configure history, topics, and direct edges in [listener configuration](../listener-configuration.md).
+Construct the standalone listener or load it as an rclcpp component. Each `/tf` or `/tf_static` message commits any topology changes in one revision. Configure history, topics, and direct edges in [listener configuration](../ros/listener-configuration.md).

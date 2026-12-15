@@ -4,7 +4,7 @@ Use the same `ROS_DOMAIN_ID` in the listener and client terminals. The listener 
 
 ## Set listener parameters
 
-Save settings like these in `listener.yaml`. The shipped example includes the TF topics, shared-memory prefix, and diagnostic settings. [Full parameter example](../tf2_shm_ros/config/listener.yaml)
+Save settings like these in `listener.yaml`. The shipped example includes the TF topics, shared-memory prefix, and diagnostic settings. [Full parameter example](../../tf2_shm_ros/config/listener.yaml)
 
 ```yaml
 tf2_shm_listener:
@@ -42,7 +42,37 @@ load order. Later entries replace earlier transforms for the same child.
 For example, list a YAML calibration patch after the robot URDF.
 Set `model.frame_prefix` to prefix both frame names. An optional
 `robot_description` parameter supplies expanded URDF XML after the files.
-See the [loader guide](model-loaders.md) for examples and conflict handling.
+See the [loader guide](../model-loaders.md) for examples and conflict handling.
+
+### Reserve child prefixes for queued transforms
+
+Use [transform writers](../transform-writers.md) for static mounts, new child IDs and changing parents.
+Each `buffer.transform_writers.<name>` contains required `child_prefixes` and optional
+`queue_capacity`, `ring_capacity` and `max_children`. The startup budget includes
+one shared control page and a page-rounded `128 + 592 × queue_capacity` bytes
+per queue. A single default queue costs 80 KiB on a 4 KiB page system before
+allocating any child histories.
+
+For the [camera example](../transform-writers.md#send-a-mount-and-a-detection),
+save the following as `camera.yaml`. Run
+`ros2 run tf2_shm_ros tf2_shm_listener --ros-args --params-file camera.yaml`.
+
+```yaml
+tf2_shm_listener:
+  ros__parameters:
+    buffer:
+      transform_writers:
+        camera:
+          child_prefixes: ["tag_", "camera/"]
+          queue_capacity: 128
+          ring_capacity: 32
+          max_children: 512
+```
+
+The listener ignores these children on both TF topics. The native producer
+uses the same queue API whether the owner is a server or a listener.
+Use the same clock as the rest of the graph. The listener's future-stamp
+check applies only to topic input.
 
 ### Write a fixed edge directly
 
@@ -59,7 +89,7 @@ parent. This example reserves the `map → odom` and `odom → base_link` edges.
 
 The listener creates these rings at startup using the same capacity settings.
 It ignores `/tf` for the reserved children, including while their direct
-writer is offline. [When to use direct writers and how to connect a producer](direct-writers.md)
+writer is offline. [When to use direct writers and how to connect a producer](../direct-writers.md)
 
 ## Choose a ring size
 
@@ -71,7 +101,7 @@ With the listener running and TF publishing at its usual rate, generate capaciti
 ros2 tf2_shm --shm-namespace robot_a recommend-capacities 10 > ring-capacities.yaml
 ```
 
-Each recommendation shows the measured publish rate, the minimum number of samples for the target duration, and the shared memory reserved by the rounded capacity. Restart the listener with the generated file after your regular settings. [Capacity recommendation details](../tf2_shm_cli/README.md#size-your-transform-history)
+Each recommendation shows the measured publish rate, the minimum number of samples for the target duration, and the shared memory reserved by the rounded capacity. Restart the listener with the generated file after your regular settings. [Capacity recommendation details](../../tf2_shm_cli/README.md#size-your-transform-history)
 
 ```bash
 ros2 run tf2_shm_ros tf2_shm_listener --ros-args \
@@ -86,13 +116,13 @@ ros2 run tf2_shm_ros tf2_shm_listener --ros-args \
 
 For example, a 100 Hz frame that needs five seconds of history needs at least 501 samples. A 512-sample ring retains about 5.11 seconds at a steady 100 Hz and reserves 44 KiB on a host with 4 KiB pages.
 
-Historical lookups need the requested time in every dynamic ring along the path. Check the per-frame retained history in `/diagnostics` and increase the capacity of any frame that drops samples too soon. [Listener diagnostics](../tf2_shm_ros/README.md#diagnostics)
+Historical lookups need the requested time in every dynamic ring along the path. Check the per-frame retained history in `/diagnostics` and increase the capacity of any frame that drops samples too soon. [Listener diagnostics](../../tf2_shm_ros/README.md#diagnostics)
 
 Set `buffer.preallocate_configured: true` to reserve the configured dynamic rings at startup. This moves allocation out of the first TF callback. Budget shared memory and registry slots for every configured frame, including frames that never publish. Reserved rings become readable after the first sample. The listener diagnostic `reserved_rings` counts reservations still waiting. A frame that publishes static TF first gets a one-sample ring and releases its reservation.
 
 ## Budget `/dev/shm`
 
-`buffer.max_shm_bytes` caps the page-rounded discovery, registry, direct-writer control and ring
+`buffer.max_shm_bytes` caps the page-rounded discovery, registry, direct-writer control, input queue and ring
 allocations for the current listener. The default `0` leaves the budget
 unlimited. Startup fails if the discovery, registry, and any preallocated rings
 exceed the budget. A new frame that would exceed it is rejected while existing

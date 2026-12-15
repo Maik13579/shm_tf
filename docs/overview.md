@@ -40,13 +40,15 @@ a configured fixed-parent edge to make new samples available sooner.
 
 | What you need | Start here |
 | --- | --- |
-| Several processes on one PC need TF | [One listener and local buffers](getting-started.md) |
+| Several processes on one PC need TF | [One listener and local buffers](ros/README.md) |
 | The controller or localization node should make TF available immediately | [Direct writers](direct-writers.md) and [adapted packages](../adapted/README.md) |
 | An existing topic already carries odometry, poses or transforms | [ROS message bridge](../tf2_shm_bridge/README.md) |
 | Several PCs on one robot each need local lookups | [Relay selected edges over TCP](distributed.md) |
 | A node cannot open the shared memory and only needs occasional lookups | [ROS lookup provider and service clients](../tf2_shm_client/README.md) |
 | Try an existing binary without rebuilding | [Experimental preload adapters](../tf2_shm_preload/README.md) |
-| Applications run without ROS | [Native C](standalone-c.md), [C++](standalone-cpp.md) or [Python](standalone-python.md) |
+| Run a graph without ROS or a custom owner process | [Standalone server](../tf2_shm_server/README.md) |
+| A producer discovers new child names or changes parents | [Transform writers](transform-writers.md) |
+| Applications run without ROS | [Native C](native/c.md), [C++](native/cpp.md) or [Python](native/python.md) |
 
 A standard TF2 buffer can be simpler for a few clients or when you need a
 writable `tf2_ros::Buffer`. The standard TF2 action server also supports remote

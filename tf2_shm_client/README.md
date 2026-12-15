@@ -4,7 +4,7 @@
 Typical examples are nodes on another machine or in a container with a separate
 shared-memory mount.
 
-If your node has direct access, use the [direct buffer](../docs/getting-started.md)
+If your node has direct access, use the [direct buffer](../docs/ros/README.md)
 even for occasional lookups. It avoids a service round trip and uses less CPU
 in both C++ and Python. See the [benchmark](#benchmark).
 

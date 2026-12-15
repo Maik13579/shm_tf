@@ -13,11 +13,35 @@ Existing readers use the same lookup API. Neither process needs ROS.
 | Static transforms already known at startup | Use the [model loaders](model-loaders.md) to reload them on every restart. |
 | A detector with changing parents or new child IDs on this machine | Use a transform writer if you control the producer and can reserve child prefixes. |
 | An existing TF publisher with arbitrary names | Keep publishing TF to the listener. |
+| Detections from another PC | [Relay dynamic samples](distributed.md#relay-dynamically-discovered-children) by child prefix. |
 
 ## Reserve a queue
 
 Give each independent producer a separate queue. Multiple cameras reporting
 the same tag IDs need one producer that combines their observations.
+Choose one owner for the namespace.
+
+### Native server
+
+Save `camera.yaml` and start the [server](../tf2_shm_server/README.md)
+with `tf2_shm_server --config camera.yaml`. The server handles the heartbeat.
+
+```yaml
+buffer:
+  transform_writers:
+    camera:
+      child_prefixes: ["tag_", "camera/"]
+      queue_capacity: 128
+      ring_capacity: 32
+      max_children: 512
+```
+
+### ROS 2 listener
+
+Use [the listener configuration](ros/listener-configuration.md#reserve-child-prefixes-for-queued-transforms)
+to reserve the same queue. The listener ignores matching children on
+`/tf` and `/tf_static`, including when the producer is offline. The producer
+can still publish those transforms for other TF users.
 
 ### Queue settings
 
@@ -43,6 +67,22 @@ loaded models. Repeating an identical pose is a duplicate. A replacement
 applies at all times. A child keeps its original static or dynamic type
 for the lifetime of the graph. Use distinct child names for model files
 and reserved queues, even when both contribute to the same transform chain.
+
+This Python example works with either owner above. Supply the sensor stamp
+in nanoseconds using the same clock as other transforms.
+
+```python
+from tf2_shm import Buffer, TransformWriter, EnqueueStatus
+
+with TransformWriter("camera") as camera, Buffer() as reader:
+    status = camera.try_enqueue_static("base", "camera/front", (0, 0, 1), (0, 0, 0, 1))
+    if status != EnqueueStatus.QUEUED:
+        raise RuntimeError(status)
+    status = camera.try_enqueue("camera/front", "tag_42", 100, (1, 0, 0), (0, 0, 0, 1))
+    if status != EnqueueStatus.QUEUED:
+        raise RuntimeError(status)
+    print(reader.can_transform("base", "tag_42", 100, timeout=1.0))
+```
 
 The C++ example mixes a static mount and a dynamic detection in one batch.
 The last field of each update is `is_static`. Stop the example server or
@@ -101,4 +141,13 @@ A reset can discard pending samples of either kind. Owner shutdown also
 discards pending work. After an owner restart, reopen the handle and
 resubmit the static transforms.
 
-Check `queue_stats()` on the owner for submission and insertion counters.
+Check `queue_stats()` on an embedded owner or the ROS listener diagnostics.
+Each batch member counts as one sample. A rise in
+`refused` means the producer could not submit data. A rise in `rejected`
+means the owner processed a sample without inserting it, for example a
+duplicate or a child outside its assigned prefix. Compare `high_water` with
+capacity to see whether a burst filled the queue. [Trace queue delays](tracing.md#transform-writer-queues)
+to distinguish waiting for the worker from inserting into the graph.
+
+[Native C](api/c.md#transform-writers) · [C++](api/cpp.md#transform-writers) ·
+[Python](api/python.md#transform-writers) · [Benchmark](../tf2_shm_benchmarks/README.md#transform-writer-batches)

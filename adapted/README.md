@@ -14,7 +14,7 @@ Each package works independently and requires no preload shim.
 
 ## Choose one writer per child frame
 
-The [listener](../docs/listener-configuration.md) owns the graph and reserves
+The [listener](../docs/ros/listener-configuration.md) owns the graph and reserves
 the [direct writer rings](../docs/direct-writers.md). List each child frame
 with its parent in the listener configuration. For example, a robot with
 local odometry, global localization and an arm might use

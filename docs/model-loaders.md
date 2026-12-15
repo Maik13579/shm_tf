@@ -4,6 +4,20 @@ Use `tf2_shm_model` to define fixed mounts, sensor offsets and calibration
 frames once at startup. The same loaders work in the ROS listener and in native
 C++, C and Python applications. No extra process is needed.
 
+## Load files with the native server
+
+Add a top-level `model` section to the [server configuration](../tf2_shm_server/README.md#configuration).
+Relative paths start at the directory containing the server YAML.
+
+```yaml
+model:
+  files: [robot.urdf, calibration.yaml]
+```
+
+Files load in order. The final definition of a child wins. Enable the
+[parsers](#build-without-ros) for each format you use. For an embedded
+owner, see [C++](#c), [C](#c-api) or [Python](#python).
+
 ## Load files at listener startup
 
 Save this example as `listener.yaml`. Set the paths to files on the machine
@@ -95,7 +109,8 @@ one rotation per edge. A JSON-only build needs no YAML parser and vice versa.
 
 ## Patch a URDF with a calibration file
 
-For example, list `robot.urdf` first and `calibration.yaml` second.
+For example, list `robot.urdf` first and `calibration.yaml` second in
+the server configuration above or in the following ROS parameters.
 
 ```yaml
 tf2_shm_listener:
@@ -121,6 +136,14 @@ defaults to identity. The same rule applies to repeated entries in a YAML or
 JSON list, native model merges and programmatic additions. Only the final
 transform for each child reaches the writer.
 
+## Add a mount at runtime
+
+A separate native process can use a [transform writer](transform-writers.md)
+to add a static child below a model frame. For example, load `base → mount`
+from a file and reserve the prefix `camera/` for a driver that sends
+`mount → camera/optical`. The driver must resend its mount after the graph
+owner restarts. A model file cannot define a child reserved for a writer.
+
 ## Conflicts and updates
 
 - Invalid names, invalid poses, cycles, unknown extensions and disabled loaders
@@ -140,7 +163,7 @@ transform for each child reaches the writer.
 
 ## Build without ROS
 
-[Install the C++ core](install.md#c-core) first. The model package uses plain
+[Install the C++ core](native/install.md#c-core) first. The model package uses plain
 CMake. All three parsers default to `ON`. Each disabled parser skips both its
 source file and dependency discovery.
 
@@ -166,7 +189,7 @@ cmake --install build/standalone/model
 ```
 
 All three switches can be `OFF` for programmatic models. Tests require GoogleTest.
-For the [C library](install.md#c-library) or [Python bindings](install.md#native-python),
+For the [C library](native/install.md#c-library) or [Python bindings](native/install.md#native-python),
 install the model first and add `-DTF2_SHM_WITH_MODEL=ON` to the binding's CMake
 command. The ROS workspace build enables those bindings by default. Its package
 manifests declare dependencies for the full build, so rosdep can still install
@@ -176,7 +199,7 @@ all parsers even when CMake disables one.
 
 Link `tf2_shm_model::tf2_shm_model` after `find_package(tf2_shm_model CONFIG REQUIRED)`.
 Use your existing graph writer. Keep it alive and refresh its heartbeat as in
-the [native writer example](standalone-cpp.md).
+the [native writer example](native/cpp.md).
 
 ```cpp
 #include <tf2_shm_model/model.hpp>
@@ -207,7 +230,7 @@ def load_robot(writer):
     model.apply(writer)
 ```
 
-Pass a live [GraphWriter](standalone-python.md). Use `Model.supports("json")`,
+Pass a live [GraphWriter](native/python.md). Use `Model.supports("json")`,
 `Model.from_file(path)`, `Model.from_string(text, format)`, `model.merge(other)`,
 `len(model)` and `model.transforms` to build and inspect the model.
 Programmatic `add` takes an XYZW quaternion. Invalid input raises `ValueError`.

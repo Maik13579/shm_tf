@@ -1,8 +1,7 @@
 # Standalone Python
 
 The native `tf2_shm` module reads and writes shared-memory transforms on Linux.
-Use it to share transforms between Python and C++ processes or to read from a
-local ROS listener.
+Use it to share transforms across Python, C++ and C processes.
 
 [Install the library](install.md#native-python) first.
 
@@ -56,7 +55,7 @@ the current position, and the rotation quaternion.
 
 The C++ and Python examples use the same namespace and frame names. You can
 run the C++ writer with the Python reader or the Python writer with the C++
-reader. [Native Python API](../tf2_shm_py/README.md)
+reader. [Native Python API](../../tf2_shm_py/README.md)
 
 ## Write one configured edge
 

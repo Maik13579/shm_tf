@@ -1,7 +1,7 @@
 # Getting started with ROS 2 and C++
 
-[Install the ROS packages](install.md#ros-2) and [start the demo listener and
-publisher](getting-started.md#start-a-ros-2-listener). Use
+[Install the ROS packages](install.md) and [start the demo listener and
+publisher](README.md#start-a-ros-2-listener). Use
 `tf2_shm_ros::Buffer` to look up a `geometry_msgs::msg::TransformStamped`.
 
 ## Look up a transform
@@ -61,4 +61,4 @@ In a ROS node, construct the buffer with `tf2_shm_ros::Buffer buffer(*node)`
 and keep it alive as long as it is in use. Call `waitForTransform()` with a
 completion callback, then keep spinning the executor. A ready transform can
 complete inline. Deferred callbacks run on the node’s executor.
-[Async API and MessageFilter example](../tf2_shm_ros/README.md#use-a-messagefilter)
+[Async API and MessageFilter example](../../tf2_shm_ros/README.md#use-a-messagefilter)

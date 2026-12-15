@@ -15,6 +15,7 @@
 
 #include "tf2_shm_core/buffer.hpp"
 #include "tf2_shm_core/direct_ring_writer.hpp"
+#include "tf2_shm_core/transform_writer.hpp"
 #include "tf2_shm_ros/listener.hpp"
 #include "tf2_shm_model/model.hpp"
 
@@ -98,6 +99,36 @@ TEST_F(ListenerConfig, RejectsInvalidSharedMemoryBudget)
   }
 }
 
+TEST_F(ListenerConfig, ReceivesPreviouslyUnknownChildrenFromNativeQueue)
+{
+  auto config = options();
+  config.append_parameter_override("buffer.transform_writers.camera.child_prefixes",
+    std::vector<std::string>{"tag_"});
+  config.append_parameter_override("buffer.transform_writers.camera.ring_capacity", 16);
+  config.append_parameter_override("buffer.transform_writers.camera.max_children", 2);
+  tf2_shm_ros::Listener listener(config);
+  EXPECT_TRUE(listener.describe_parameter("buffer.transform_writers.camera.child_prefixes").read_only);
+  auto native = reader_options;
+  native.domain_id = context->get_domain_id();
+  tf2_shm::Buffer reader(native);
+  tf2_shm::TransformWriter writer(native, "camera");
+  ASSERT_EQ(writer.try_enqueue("lidar", "tag_42", 1, {}), tf2_shm::EnqueueStatus::queued);
+  ASSERT_EQ(reader.lookupTransform("lidar", "tag_42", 1, std::chrono::seconds(1)).status,
+    tf2_shm::Status::ok);
+  tf2_shm::Buffer::FrameHistory h;
+  ASSERT_EQ(reader.frameHistory("tag_42", h), tf2_shm::Status::ok);
+  EXPECT_EQ(h.frame.capacity, 16U);
+}
+
+TEST_F(ListenerConfig, RejectsInvalidQueueDeclarations)
+{
+  for (const auto & field : {"max_child", "queue_capacity"}) {
+    auto config = options();
+    config.append_parameter_override(std::string("buffer.transform_writers.camera.") + field, 8);
+    EXPECT_THROW(tf2_shm_ros::Listener{config}, std::invalid_argument);
+  }
+}
+
 TEST_F(ListenerConfig, PublishesFixedDirectEdgeAtStartup)
 {
   auto config = options();
@@ -122,6 +153,8 @@ TEST_F(ListenerConfig, LoadsOrderedModelFilesBeforeSubscriptions)
   config.append_parameter_override("model.files",
     std::vector<std::string>{dir + "mount.yml", dir + "sensor.json", dir + "patch.yaml"});
   config.append_parameter_override("model.frame_prefix", "r/");
+  config.append_parameter_override("buffer.transform_writers.camera.child_prefixes",
+    std::vector<std::string>{"r/optical"});
   if (!tf2_shm::Model::supports("yaml") || !tf2_shm::Model::supports("json")) {
     EXPECT_THROW(tf2_shm_ros::Listener{config}, std::invalid_argument);
     return;
@@ -137,6 +170,13 @@ TEST_F(ListenerConfig, LoadsOrderedModelFilesBeforeSubscriptions)
     EXPECT_NEAR(pose.pose.translation.x(), 1, 1e-10);
     EXPECT_NEAR(pose.pose.translation.y(), 2.5, 1e-10);
     EXPECT_FALSE(reader.getFrameId("base"));
+    // A native producer can extend the loaded model without owning its frames.
+    tf2_shm::TransformWriter camera(native, "camera");
+    ASSERT_EQ(camera.try_enqueue_static("r/sensor", "r/optical", {}),
+      tf2_shm::EnqueueStatus::queued);
+    const auto optical = reader.lookupTransform("r/base", "r/optical", 9999, 1s);
+    ASSERT_EQ(optical.status, tf2_shm::Status::ok);
+    EXPECT_NEAR(optical.pose.translation.y(), 2.5, 1e-10);
   }
   config.append_parameter_override("buffer.direct_writers.r/sensor", "r/mount");
   EXPECT_THROW(tf2_shm_ros::Listener{config}, std::invalid_argument);
@@ -167,6 +207,8 @@ TEST_F(ListenerConfig, CommitsOneRevisionPerTfMessage)
   auto config = options();
   config.append_parameter_override("common.tf_topic", dynamic_topic);
   config.append_parameter_override("common.tf_static_topic", static_topic);
+  config.append_parameter_override("buffer.transform_writers.camera.child_prefixes",
+    std::vector<std::string>{"tag_"});
   auto listener = std::make_shared<tf2_shm_ros::Listener>(config);
   auto dynamic_pub = listener->create_publisher<TfMessage>(dynamic_topic, tf2_ros::DynamicBroadcasterQoS());
   auto static_pub = listener->create_publisher<TfMessage>(static_topic, tf2_ros::StaticBroadcasterQoS());
@@ -200,16 +242,25 @@ TEST_F(ListenerConfig, CommitsOneRevisionPerTfMessage)
   tf2_shm::Buffer::GraphVersion initial, statics, dynamics;
   ASSERT_EQ(reader.waitForGraphChange({}, initial), tf2_shm::Status::ok);
   TfMessage message;
-  message.transforms = {sample("map", "mount"), sample("mount", "sensor")};
+  message.transforms = {
+    sample("map", "mount"), sample("mount", "sensor"), sample("mount", "tag_static")};
   static_pub->publish(message);
   ASSERT_TRUE(until([&] {return reader.waitForGraphChange(initial, statics) == tf2_shm::Status::ok;}));
   EXPECT_EQ(statics.revision, initial.revision + 2);
-  message.transforms = {sample("map", "odom"), sample("", "invalid"), sample("odom", "base")};
+  message.transforms = {sample("map", "odom"), sample("", "invalid"), sample("odom", "base"),
+    sample("odom", "tag_42")};
   dynamic_pub->publish(message);
   ASSERT_TRUE(until([&] {return reader.waitForGraphChange(statics, dynamics) == tf2_shm::Status::ok;}));
   EXPECT_EQ(dynamics.revision, statics.revision + 2);
   EXPECT_DOUBLE_EQ(reader.lookupTransform("map", "sensor", 10).pose.translation.x(), 2);
   EXPECT_DOUBLE_EQ(reader.lookupTransform("map", "base", 10).pose.translation.x(), 2);
   EXPECT_FALSE(reader.getFrameId("invalid"));
+  EXPECT_FALSE(reader.getFrameId("tag_static"));
+  EXPECT_FALSE(reader.getFrameId("tag_42"));
+
+  // The skipped DDS sample must not compete with the native producer at the same stamp.
+  tf2_shm::TransformWriter writer(reader_config, "camera");
+  ASSERT_EQ(writer.try_enqueue("sensor", "tag_42", 10, {}), tf2_shm::EnqueueStatus::queued);
+  EXPECT_EQ(reader.lookupTransform("sensor", "tag_42", 10, 1s).status, tf2_shm::Status::ok);
 }
 }  // namespace

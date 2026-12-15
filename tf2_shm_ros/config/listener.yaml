@@ -26,6 +26,13 @@ tf2_shm_listener:
       # Optional fixed parent per child. A direct writer supplies odom samples.
       # direct_writers:
       #   odom: map
+      # Optional native input queues for static mounts and dynamic observations.
+      # transform_writers:
+      #   camera:
+      #     child_prefixes: ["tag_"]
+      #     queue_capacity: 128
+      #     ring_capacity: 32
+      #     max_children: 512
       capacities:
         odom: 256
         base_link: 2048

@@ -4,6 +4,12 @@
 
 Use this package to ingest `/tf` and `/tf_static` from ROS 2 or to read the shared history through the C++ TF2 API. The listener is available as the `tf2_shm_listener` executable and the `tf2_shm_ros::Listener` component.
 
+## Load fixed transforms at startup
+
+Set `model.files` to an ordered list of URDF, YAML and JSON paths or provide
+expanded URDF XML in `robot_description`. The listener can still accept
+`/tf_static` messages. See the [loader guide](../docs/model-loaders.md).
+
 ## Pass a shared reader to existing TF2 code
 
 Some libraries, including Nav2 pose utilities, take a `tf2_ros::Buffer &` or

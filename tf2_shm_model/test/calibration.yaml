@@ -1,0 +1,4 @@
+static_transforms:
+  - parent: arm
+    child: tool
+    xyz: [1.25, 0, 0]

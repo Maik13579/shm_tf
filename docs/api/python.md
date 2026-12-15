@@ -7,6 +7,8 @@ numeric timeouts are seconds. Time 0 selects the latest common time, and timeout
 a `Status` in its `status` attribute. Translation uses metres and quaternions
 use XYZW order. Matrix and point-array methods require NumPy.
 
+See [static models](../model-loaders.md#python) for the optional URDF, YAML and JSON loaders.
+
 ## Buffer
 
 ### `Buffer(**options)`

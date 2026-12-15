@@ -111,6 +111,19 @@ jobs:
           tf_relay="$PWD/build/native/install/bin/tf2_shm_relay"
           "$tf_relay" --config tf2_shm_ros/config/robot.yaml --host navigation --print-reservations
 
+      - name: Test YAML-only and parser-free static models
+        if: inputs.language == 'cpp'
+        run: |
+          for yaml in ON OFF; do
+            model="build/native/model-$yaml"
+            cmake -S tf2_shm_model -B "$model" -DCMAKE_BUILD_TYPE=Release \
+              -DCMAKE_PREFIX_PATH="$PWD/build/native/install;$PWD/build/native/deps" \
+              -DTF2_SHM_MODEL_WITH_YAML="$yaml" -DTF2_SHM_MODEL_WITH_URDF=OFF \
+              -DTF2_SHM_MODEL_WITH_JSON=OFF -DBUILD_TESTING=ON
+            cmake --build "$model"
+            ctest --test-dir "$model" --output-on-failure --no-tests=error
+          done
+
       - name: Build and install the native Python bindings
         if: inputs.language != 'cpp'
         run: |

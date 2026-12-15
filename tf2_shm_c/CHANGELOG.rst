@@ -2,6 +2,10 @@
 Changelog for package tf2_shm_c
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+Forthcoming
+-----------
+* Add optional ``tf2_shm_model`` handles to load and apply static transforms.
+
 0.3.0 (2026-12-13)
 ------------------
 * Add ``tf2_shm_writer_insert_batch()`` for static and dynamic writes,

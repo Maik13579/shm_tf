@@ -63,6 +63,12 @@ cmake --install build/standalone/core
 
 `TF2_SHM_STANDALONE=ON` selects plain CMake even in a sourced ROS environment.
 
+## Optional static model loaders
+
+Follow the [standalone model build](model-loaders.md#build-without-ros)
+after installing the core. For C or Python, also pass `-DTF2_SHM_WITH_MODEL=ON`
+to the corresponding CMake command below.
+
 ## C library
 
 [Install the C++ core](#c-core) first. From the

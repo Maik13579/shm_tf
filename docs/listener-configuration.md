@@ -35,6 +35,15 @@ ros2 run tf2_shm_ros tf2_shm_listener --ros-args --params-file listener.yaml
 - Set `buffer.max_shm_bytes` to cap the listener’s shared-memory allocations. For example, `16777216` allows 16 MiB including the registry and any preallocated rings. The default is unlimited.
 - Ring capacities, registry size, and shared-memory naming are set at listener startup. Restart the listener to apply changes. Dynamic histories then fill with new samples.
 
+### Load static transforms
+
+Set `model.files` to a list of `.urdf`, `.yaml`, `.yml` and `.json` files in
+load order. Later entries replace earlier transforms for the same child.
+For example, list a YAML calibration patch after the robot URDF.
+Set `model.frame_prefix` to prefix both frame names. An optional
+`robot_description` parameter supplies expanded URDF XML after the files.
+See the [loader guide](model-loaders.md) for examples and conflict handling.
+
 ### Write a fixed edge directly
 
 If a local producer uses a direct writer, reserve its edge under

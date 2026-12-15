@@ -2,6 +2,10 @@
 Changelog for package tf2_shm_py
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+Forthcoming
+-----------
+* Add optional ``tf2_shm_model.Model`` bindings to load and apply static transforms.
+
 0.3.0 (2026-12-13)
 ------------------
 * Add ``TransformUpdate`` and ``GraphWriter.insert_batch()`` for ordered static

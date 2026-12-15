@@ -13,6 +13,8 @@ calls on each writer handle. Readers support concurrent lookups.
 and a quaternion in XYZW order. Lookups return target-from-source and writes
 take parent-from-child.
 
+See [static models](../model-loaders.md#c-api) for the optional URDF, YAML and JSON loaders.
+
 ## Reader
 
 ### `tf2_shm_buffer_open(options, out)`

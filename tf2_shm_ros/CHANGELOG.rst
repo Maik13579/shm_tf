@@ -4,6 +4,8 @@ Changelog for package tf2_shm_ros
 
 Forthcoming
 -----------
+* Load fixed transforms from ordered model files and expanded robot descriptions
+  before starting the listener's subscriptions.
 * Add ``CompatibleBuffer`` for shared-memory lookups through concrete TF2
   buffer types, including stock message filters and lifecycle callback groups.
 * Add the read-only ``tf2_shm_lookup_provider`` component and executable with

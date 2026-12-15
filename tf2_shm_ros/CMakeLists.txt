@@ -16,6 +16,7 @@ find_package(tf2 REQUIRED)
 find_package(tf2_msgs REQUIRED)
 find_package(tf2_ros REQUIRED)
 find_package(tf2_shm_core REQUIRED)
+find_package(tf2_shm_model CONFIG REQUIRED)
 find_package(tf2_shm_interfaces REQUIRED)
 
 add_library(tf2_shm_ros SHARED src/buffer.cpp src/async_buffer.cpp src/frame_graph.cpp src/listener.cpp)
@@ -28,7 +29,7 @@ target_include_directories(tf2_shm_ros PUBLIC
 target_link_libraries(tf2_shm_ros PUBLIC
   rclcpp::rclcpp tf2_ros::tf2_ros tf2_shm_core::tf2_shm_core
   ${geometry_msgs_TARGETS} ${tf2_msgs_TARGETS}
-  PRIVATE rclcpp_components::component tf2::tf2
+  PRIVATE rclcpp_components::component tf2::tf2 tf2_shm_model::tf2_shm_model
   ${rcl_interfaces_TARGETS} ${diagnostic_msgs_TARGETS})
 rclcpp_components_register_nodes(tf2_shm_ros "tf2_shm_ros::Listener")
 
@@ -63,10 +64,11 @@ if(BUILD_TESTING)
   ament_add_gtest(timed_lookup_test test/timed_lookup_test.cpp)
   target_link_libraries(timed_lookup_test tf2_shm_ros tf2::tf2)
   ament_add_gtest(listener_config_test test/listener_config_test.cpp)
-  target_link_libraries(listener_config_test tf2_shm_ros)
+  target_link_libraries(listener_config_test tf2_shm_ros tf2_shm_model::tf2_shm_model)
   ament_add_gtest(transform_broadcaster_test test/transform_broadcaster_test.cpp)
   target_link_libraries(transform_broadcaster_test tf2_shm_ros)
   target_compile_definitions(listener_config_test PRIVATE
+    TF2_SHM_LISTENER_MODELS="${CMAKE_CURRENT_SOURCE_DIR}/test/"
     TF2_SHM_LISTENER_CONFIG="${CMAKE_CURRENT_SOURCE_DIR}/config/listener.yaml")
   find_package(message_filters REQUIRED)
   find_package(laser_geometry REQUIRED)

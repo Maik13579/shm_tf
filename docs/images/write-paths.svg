@@ -1,0 +1,72 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="486" viewBox="0 0 960 486" role="img" aria-labelledby="title description">
+  <!-- Copyright 2026 Maik Knof
+       SPDX-License-Identifier: Apache-2.0 -->
+  <title id="title">Three ways to publish into one graph</title>
+  <desc id="description">A localization node sends map to odom through the graph owner. A detector submits tag_42 through a named queue. Both go through GraphWriter. A controller appends odom to base_link directly to its reserved ring. Readers use the same local registry and read-only histories for all three.</desc>
+  <defs>
+    <style>
+      text { font-family: "DejaVu Sans", sans-serif; fill: #172f46; }
+      .heading { font-size: 15px; font-weight: bold; letter-spacing: 1px; fill: #456078; }
+      .label { font-size: 18px; font-weight: bold; }
+      .note { font-size: 16px; fill: #38536a; }
+      .code { font-family: "DejaVu Sans Mono", monospace; font-size: 17px; }
+      .card { fill: white; stroke: #bdc9d6; stroke-width: 1.5; }
+      .arrow { fill: none; stroke: #365a78; stroke-width: 2.5; marker-end: url(#tip); }
+    </style>
+    <marker id="tip" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto">
+      <path d="M0 0 L7 3.5 L0 7Z" fill="#365a78"/>
+    </marker>
+    <marker id="direct" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto">
+      <path d="M0 0 L7 3.5 L0 7Z" fill="#24654f"/>
+    </marker>
+  </defs>
+  <rect x="1" y="1" width="958" height="484" rx="18" fill="#f3f6fa" stroke="#d7e0e9"/>
+  <text class="heading" x="30" y="39">PRODUCERS</text>
+  <text class="heading" x="336" y="39">GRAPH OWNER</text>
+  <text class="heading" x="646" y="39">SHARED MEMORY</text>
+
+  <rect class="card" x="28" y="58" width="244" height="80" rx="10"/>
+  <text class="label" x="48" y="91">Localization</text>
+  <text class="note" x="48" y="116">ROS TF or native call</text>
+  <rect class="card" x="28" y="156" width="244" height="80" rx="10"/>
+  <text class="label" x="48" y="189">Tag detector</text>
+  <text class="code" x="48" y="214">TransformWriter</text>
+  <rect class="card" x="28" y="254" width="244" height="80" rx="10"/>
+  <text class="label" x="48" y="287">Base controller</text>
+  <text class="code" x="48" y="312">DirectRingWriter</text>
+
+  <rect x="334" y="58" width="250" height="178" rx="10" fill="#e1edfb" stroke="#98b9d9"/>
+  <text class="label" x="354" y="91">GraphWriter</text>
+  <text class="note" x="354" y="116">Inserts the sample</text>
+  <path d="M354 147 H564" stroke="#98b9d9"/>
+  <text class="label" x="354" y="189">Queue worker</text>
+  <text class="note" x="354" y="214">Drains the tag queue</text>
+  <g text-anchor="middle" font-weight="bold" font-size="16">
+    <text x="459" y="283" style="fill:#24654f">Direct append</text>
+    <text class="note" x="459" y="322" font-weight="normal">Fixed parent and child</text>
+  </g>
+
+  <rect x="646" y="58" width="286" height="276" rx="10" fill="#eaf5f1" stroke="#a5cebf"/>
+  <g class="code">
+    <text x="666" y="91">map → odom</text>
+    <text x="666" y="189">camera → tag_42</text>
+    <text x="666" y="287">odom → base_link</text>
+  </g>
+  <g>
+    <text class="note" x="666" y="116">odom history</text>
+    <text class="note" x="666" y="214">tag_42 history</text>
+    <text class="note" x="666" y="312">Reserved base_link ring</text>
+  </g>
+  <path d="M666 147 H912 M666 245 H912" stroke="#a5cebf"/>
+  <path class="arrow" d="M272 98 H330"/>
+  <path class="arrow" d="M272 196 H330"/>
+  <path class="arrow" d="M584 98 H642"/>
+  <path class="arrow" d="M584 196 H642"/>
+  <path d="M272 294 H642" stroke="#24654f" stroke-width="3" marker-end="url(#direct)"/>
+
+  <path class="arrow" d="M789 334 V378"/>
+  <text class="note" x="771" y="363" text-anchor="end">Read-only mappings</text>
+  <rect class="card" x="28" y="382" width="904" height="79" rx="10"/>
+  <text class="label" x="48" y="414">Local readers</text>
+  <text class="note" x="48" y="440">Each process resolves frame names and computes transforms from the same histories.</text>
+</svg>

@@ -2,23 +2,51 @@
 
 This page explains the choices behind the current design. The [architecture guide](architecture.md) follows a lookup, and the [shared memory protocol](shared-memory-protocol.md) explains how readers and the writer coordinate.
 
-## One ROS listener and local readers
+## One graph owner and local readers
 
-The listener handles ROS subscriptions, transform history and diagnostics once per graph. Clients can read the same histories directly. This saves CPU and memory when many local processes need the same data. The native C++ library handles discovery and lookup, and Python calls it through bindings. ROS message conversion and async integration live in optional wrappers.
+Assigning a frame ID or changing a parent affects the whole graph. One
+``GraphWriter`` serializes those decisions, whether it runs in the ROS
+listener, the native server or an application. Readers compute transforms
+in their own processes. Adding a reader costs local cache space and lookup
+work, but requires no additional history or TF subscriptions.
 
-The listener adds a fixed cost, and readers need access to the same host’s shared memory. A standard TF2 buffer can be a better fit for a few clients or for an application that writes transforms directly. The TF2 action server can share a history across hosts. [Benchmark comparisons](../tf2_shm_benchmarks/docs/benchmarks.md)
+The owner has a fixed cost even with one reader. A standard TF2 buffer can
+be simpler for a single ROS node. The [benchmarks](../tf2_shm_benchmarks/docs/benchmarks.md)
+compare memory and CPU use as the number of readers grows.
+
+## One writer per ring
+
+For a fixed parent and child, the owner can allocate the ring at startup
+and let the producer append directly. A controller can make odometry
+visible without waiting for another process to run. The trade-off is that
+the producer must know its edge in advance.
+
+A detector might discover a hundred new child names in one image. Giving
+it a bounded queue lets the owner validate those names, allocate histories
+and publish the new topology together. A separate queue for each producer
+keeps one burst from filling another producer's queue. The worker takes up
+to 32 samples per queue per turn, so a large batch can span several turns.
+All producers still share the graph's frame and memory budgets.
+
+Both paths preserve one writer per ring. Readers use the same search and
+validation logic for [all input paths](architecture.md#how-transforms-reach-the-graph).
 
 ## A stable discovery name and a registry per instance
 
-Readers start with a domain and namespace. The stable discovery name leads them to the current registry, and the instance ID lets them recognize an obsolete mapping or frame handle after a restart. The registry changes when frames or topology change. Readers refresh their local cache on demand.
+Readers start with a prefix, domain ID and namespace. The stable discovery name leads them to the current registry, and the instance ID lets them recognize an obsolete mapping or frame handle after a restart. The registry changes when frames or topology change. Readers refresh their local cache on demand.
 
-An OS-managed lock establishes sole listener ownership of a namespace at startup. The listener also refreshes a liveness deadline so readers can report a crashed writer as unavailable. Until that deadline expires, a reader may still use committed samples from the old instance.
+An OS-managed lock admits one owner per namespace. The owner also refreshes a liveness deadline so readers can detect a crash. Until that deadline expires, a reader may still use committed samples from the old instance.
 
 ## A fixed ring per child frame
 
 Each child owns its history because frames can publish at different rates and need different retention. Fixed capacities keep mapped layouts stable and let the writer reuse old slots. Ordered timestamps allow binary search. Timestamp metadata sits apart from the larger payload so a search touches less memory.
 
-Capacity is a startup choice. Dynamic samples arriving out of order are rejected. Optional preallocation moves ring allocation to listener startup for configured frames and consumes memory even if some of those frames never publish.
+Capacity is a startup choice. Dynamic samples arriving out of order are rejected. Optional preallocation moves ring allocation to owner startup for configured frames and consumes memory even if some of those frames never publish.
+
+A static mount needs only one pose. Giving every small static ring its
+own shared-memory object would still use at least one memory page per
+mount. Packing several rings into a page lets readers map the page once
+while each mount keeps its own version and notification counter.
 
 ## Version checks for concurrent reads
 

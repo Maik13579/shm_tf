@@ -20,6 +20,8 @@ lookup APIs to read directly from shared memory without maintaining a separate
 copy of the transform history. The native C, C++, and Python APIs also work
 without ROS.
 
+[![The map frame leads to odom and base_link, each with a dynamic ring buffer. The lidar and camera mounts share a static page.](docs/images/frame-histories.svg)](docs/architecture.md#follow-a-lookup)
+
 **[Get started without ROS](docs/native/README.md)** · **[Get started with ROS 2](docs/ros/README.md)**
 
 [Choose a setup](docs/overview.md#which-setup-fits-my-robot) · [API reference](docs/api/README.md) · [Architecture](docs/architecture.md) · [Tracing](docs/tracing.md) · [Benchmarks](tf2_shm_benchmarks/README.md)

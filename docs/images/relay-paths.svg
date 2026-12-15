@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="418" viewBox="0 0 960 418" role="img" aria-labelledby="title description">
+  <!-- Copyright 2026 Maik Knof
+       SPDX-License-Identifier: Apache-2.0 -->
+  <title id="title">Two local graphs on one robot</title>
+  <desc id="description">The control PC exports odom to base_link to a reserved ring on the perception PC. The perception PC exports detections such as camera to tag_42 to the control PC's relay input queue. A single TCP connection carries both directions. Each host loads its own static camera mount and reads its local history.</desc>
+  <defs>
+    <style>
+      text { font-family: "DejaVu Sans", sans-serif; fill: #172f46; }
+      .title { font-size: 21px; font-weight: bold; }
+      .label { font-size: 17px; font-weight: bold; }
+      .note { font-size: 16px; fill: #38536a; }
+      .edge { font-family: "DejaVu Sans Mono", monospace; font-size: 17px; }
+      .blue { fill: #235a99; }
+      .green { fill: #21624e; }
+      .host { fill: white; stroke: #bdc9d6; stroke-width: 1.5; }
+      .rule { stroke: #d7e0e9; }
+    </style>
+    <marker id="right" markerWidth="6" markerHeight="7" refX="5" refY="3.5" orient="auto">
+      <path d="M0 0 L6 3.5 L0 7Z" fill="#235a99"/>
+    </marker>
+    <marker id="left" markerWidth="6" markerHeight="7" refX="5" refY="3.5" orient="auto">
+      <path d="M0 0 L6 3.5 L0 7Z" fill="#21624e"/>
+    </marker>
+  </defs>
+  <rect x="1" y="1" width="958" height="416" rx="18" fill="#f3f6fa" stroke="#d7e0e9"/>
+  <rect class="host" x="24" y="24" width="298" height="370" rx="13"/>
+  <rect class="host" x="638" y="24" width="298" height="370" rx="13"/>
+  <path class="rule" d="M24 99 H322 M638 99 H936 M24 193 H322 M638 193 H936 M24 287 H322 M638 287 H936"/>
+  <g text-anchor="middle">
+    <text class="title" x="173" y="58">Control PC</text>
+    <text class="title" x="787" y="58">Perception PC</text>
+    <text class="note" x="173" y="81">Local graph and relay</text>
+    <text class="note" x="787" y="81">Local graph and relay</text>
+    <text class="label" x="480" y="58">One TCP connection</text>
+    <text class="note" x="480" y="81">Between the two relays</text>
+
+    <text class="label blue" x="173" y="142">Controller writes</text>
+    <text class="label blue" x="787" y="142">Relay imports</text>
+    <text class="note" x="173" y="167">Directly into its ring</text>
+    <text class="note" x="787" y="167">Into a reserved ring</text>
+    <text class="edge blue" x="480" y="137">odom → base_link</text>
+    <path d="M323 154 H634" stroke="#235a99" stroke-width="3" marker-end="url(#right)"/>
+
+    <text class="label green" x="173" y="235">Relay imports</text>
+    <text class="label green" x="787" y="235">Detector publishes</text>
+    <text class="note" x="173" y="260">Through the relay queue</text>
+    <text class="note" x="787" y="260">Through a detector queue</text>
+    <text class="edge green" x="480" y="230">camera → tag_42</text>
+    <path d="M637 247 H326" stroke="#21624e" stroke-width="3" marker-end="url(#left)"/>
+
+    <text class="label" x="173" y="330">Local camera mount</text>
+    <text class="label" x="787" y="330">Local camera mount</text>
+    <text class="edge" x="173" y="358">base_link → camera</text>
+    <text class="edge" x="787" y="358">base_link → camera</text>
+    <text class="label" x="480" y="330">Static transform</text>
+    <text class="note" x="480" y="358">Loaded on each PC</text>
+  </g>
+</svg>

@@ -1,0 +1,88 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="398" viewBox="0 0 1000 398" role="img" aria-labelledby="title description">
+  <!-- Copyright 2026 Maik Knof
+       SPDX-License-Identifier: Apache-2.0 -->
+  <title id="title">One frame tree, one shared history per child</title>
+  <desc id="description">From the map root, odom has a four-sample ring at 10 Hz. Its child base_link has an eight-sample ring at 50 Hz. Both rings end at 400 milliseconds. Two fixed children of base_link, lidar and camera, each have one pose on a shared static page.</desc>
+  <defs>
+    <style>
+      text { font-family: "DejaVu Sans", sans-serif; fill: #172f46; }
+      .title { font-size: 22px; font-weight: bold; }
+      .frame { font-family: "DejaVu Sans Mono", monospace; font-weight: bold; font-size: 18px; text-anchor: middle; }
+      .rate { font-size: 17px; font-weight: bold; fill: #235a99; }
+      .time { font-family: "DejaVu Sans Mono", monospace; font-size: 18px; text-anchor: middle; }
+      .note { font-size: 16px; fill: #435d75; }
+      .static { font-size: 17px; font-weight: bold; fill: #21624e; }
+      .branch { fill: none; stroke: #536d86; stroke-width: 2.5; stroke-linejoin: round; }
+      .link { stroke: #87a1bc; stroke-width: 2; stroke-dasharray: 4 5; }
+      .wrap { fill: none; stroke: #4079bf; stroke-width: 2; marker-end: url(#arrow); }
+    </style>
+    <marker id="arrow" markerWidth="6" markerHeight="7" refX="5" refY="3.5" orient="auto">
+      <path d="M0 0 L6 3.5 L0 7Z" fill="#4079bf"/>
+    </marker>
+  </defs>
+
+  <rect x="1" y="1" width="998" height="396" rx="18" fill="#f5f8fc" stroke="#d7e0e9"/>
+  <text class="title" x="30" y="41">Frame tree</text>
+  <text class="title" x="353" y="41">Shared ring buffers</text>
+  <text class="note" text-anchor="end" x="967" y="41">Sample timestamps (ms)</text>
+  <path d="M30 56 H970" stroke="#d7e0e9"/>
+
+  <!-- A child stores the transform from its own frame into its parent. -->
+  <path class="branch" d="M54 109 V136 Q54 144 62 144 H79 M102 164 V213 Q102 221 110 221 H127 M150 241 V344 Q150 352 158 352 H175 M150 295 H175"/>
+  <circle cx="150" cy="295" r="3.5" fill="#536d86"/>
+  <rect x="30" y="71" width="91" height="38" rx="10" fill="#203f5b"/>
+  <text class="frame" x="75" y="96" style="fill:white">map</text>
+  <text class="note" x="134" y="95">Root</text>
+  <g fill="#e1edfc" stroke="#96b9e2">
+    <rect x="78" y="124" width="104" height="40" rx="10"/>
+    <rect x="126" y="201" width="146" height="40" rx="10"/>
+  </g>
+  <g fill="#dcf3e9" stroke="#89c3ac">
+    <rect x="174" y="275" width="114" height="40" rx="10"/>
+    <rect x="174" y="332" width="114" height="40" rx="10"/>
+  </g>
+  <g class="frame">
+    <text x="130" y="150">odom</text>
+    <text x="199" y="227">base_link</text>
+    <text x="231" y="301">lidar</text>
+    <text x="231" y="358">camera</text>
+  </g>
+  <path class="link" d="M183 144 H343 M273 221 H343 M289 295 H350 M289 352 H350"/>
+
+  <!-- The return arrows mark the next slot to reuse when a ring is full. -->
+  <text class="rate" x="353" y="95">Dynamic</text>
+  <text class="note" x="450" y="95">Oldest on the left. Dark blue marks the newest sample.</text>
+  <g transform="translate(0 144)">
+    <text class="rate" x="353" y="6">10 Hz</text>
+    <rect x="437" y="-20" width="528" height="40" rx="8" fill="white"/>
+    <path d="M833 -20 H957 Q965 -20 965 -12 V12 Q965 20 957 20 H833Z" fill="#235a99"/>
+    <rect x="437" y="-20" width="528" height="40" rx="8" fill="none" stroke="#96b9e2"/>
+    <path d="M569 -20 V20 M701 -20 V20" stroke="#96b9e2"/>
+    <g class="time">
+      <text x="503" y="6">100</text><text x="635" y="6">200</text>
+      <text x="767" y="6">300</text><text x="899" y="6" style="fill:white">400</text>
+    </g>
+    <path class="wrap" d="M899 20 V28 Q899 35 892 35 H510 Q503 35 503 28 V23"/>
+  </g>
+  <g transform="translate(0 221)">
+    <text class="rate" x="353" y="6">50 Hz</text>
+    <rect x="437" y="-20" width="528" height="40" rx="8" fill="white"/>
+    <path d="M899 -20 H957 Q965 -20 965 -12 V12 Q965 20 957 20 H899Z" fill="#235a99"/>
+    <rect x="437" y="-20" width="528" height="40" rx="8" fill="none" stroke="#96b9e2"/>
+    <path d="M503 -20 V20 M569 -20 V20 M635 -20 V20 M701 -20 V20 M767 -20 V20 M833 -20 V20" stroke="#96b9e2"/>
+    <g class="time">
+      <text x="470" y="6">260</text><text x="536" y="6">280</text>
+      <text x="602" y="6">300</text><text x="668" y="6">320</text>
+      <text x="734" y="6">340</text><text x="800" y="6">360</text>
+      <text x="866" y="6">380</text><text x="932" y="6" style="fill:white">400</text>
+    </g>
+    <path class="wrap" d="M932 20 V28 Q932 35 925 35 H477 Q470 35 470 28 V23"/>
+  </g>
+
+  <rect x="351" y="274" width="614" height="99" rx="10" fill="#e9f7f0" stroke="#a3d0bc"/>
+  <text class="static" x="373" y="302">Lidar mount</text>
+  <text class="static" x="373" y="358">Camera mount</text>
+  <path d="M352 323 H558 M558 274 V373" stroke="#a3d0bc"/>
+  <text class="static" x="586" y="315">Shared static page</text>
+  <text class="note" x="586" y="342">One pose per child, valid at any time.</text>
+</svg>

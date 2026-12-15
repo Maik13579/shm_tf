@@ -12,7 +12,10 @@ import sys
 import time
 import unittest
 
-from tf2_shm import Buffer, DirectRingWriter, GraphWriter, InsertStatus, TransformUpdate
+from tf2_shm import (
+    Buffer, DirectRingWriter, EnqueueStatus, GraphWriter, InsertStatus,
+    TransformUpdate, TransformWriter, TransformWriterOptions,
+)
 
 IDENTITY = (0, 0, 0, 1)
 
@@ -96,6 +99,40 @@ class StandaloneTest(unittest.TestCase):
             writer.heartbeat()
         with GraphWriter(domain_id=0, shm_namespace=namespace):
             pass
+
+    def test_transform_writer_queue(self):
+        opts = {'domain_id': 0, 'shm_namespace': f'python_queue_{time.monotonic_ns()}'}
+        config = TransformWriterOptions(['tag_'], queue_capacity=8, ring_capacity=4, max_children=1)
+        with GraphWriter(**opts, transform_writers={'camera': config}) as owner:
+            with TransformWriter('camera', **opts) as camera, Buffer(**opts) as reader:
+                self.assertEqual(camera.try_enqueue('front', 'tag_1', 1, (0, 0, 0), IDENTITY),
+                                 EnqueueStatus.QUEUED)
+                updates = [TransformUpdate('rear', 'tag_1', 2, (0, 0, 0), IDENTITY)]
+                self.assertEqual(camera.try_enqueue_batch(updates), EnqueueStatus.QUEUED)
+                self.assertTrue(reader.can_transform('rear', 'tag_1', 2, timeout=1.0))
+                self.assertTrue(reader.can_transform('front', 'tag_1', 1))
+                self.assertEqual(owner.queue_stats()[0].accepted, 2)
+            with self.assertRaisesRegex(RuntimeError, 'closed'):
+                camera.try_enqueue_batch([])
+
+    def test_static_and_dynamic_queue(self):
+        opts = {'domain_id': 0, 'shm_namespace': f'python_mixed_{time.monotonic_ns()}'}
+        config = TransformWriterOptions(['camera/'])
+        with GraphWriter(**opts, transform_writers={'camera': config}) as owner:
+            with TransformWriter('camera', **opts) as camera:
+                self.assertEqual(camera.try_enqueue_static(
+                    'base', 'camera/mount', (0, 0, 1), IDENTITY), EnqueueStatus.QUEUED)
+                updates = [
+                    TransformUpdate('camera/mount', 'camera/optical', 0,
+                                    (0, 1, 0), IDENTITY, is_static=True),
+                    TransformUpdate('camera/optical', 'camera/tag', 100, (1, 0, 0), IDENTITY),
+                ]
+                self.assertEqual(camera.try_enqueue_batch(updates), EnqueueStatus.QUEUED)
+            with Buffer(**opts) as reader:
+                self.assertTrue(reader.can_transform('base', 'camera/tag', 100, timeout=1.0))
+                owner.reset()
+                self.assertTrue(reader.can_transform('base', 'camera/optical', 12345))
+                self.assertFalse(reader.can_transform('base', 'camera/tag', 100))
 
     def test_direct_writer_claim_and_history(self):
         opts = {'domain_id': 0, 'shm_namespace': f'python_direct_{time.monotonic_ns()}'}

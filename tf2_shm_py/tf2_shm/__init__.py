@@ -12,6 +12,10 @@ from . import _native
 BatchInsertion = _native.BatchInsertion
 FrameHandle = _native.FrameHandle
 DirectRingWriter = _native.DirectRingWriter
+TransformWriter = _native.TransformWriter
+TransformWriterOptions = _native.TransformWriterOptions
+EnqueueStatus = _native.EnqueueStatus
+QueueStats = _native.QueueStats
 GraphWriter = _native.GraphWriter
 Insertion = _native.Insertion
 InsertStatus = _native.InsertStatus
@@ -21,6 +25,7 @@ TransformUpdate = _native.TransformUpdate
 futex_waitv_supported = _native.futex_waitv_supported
 ring_size_bytes = _native.ring_size_bytes
 __all__ = ['BatchInsertion', 'Buffer', 'BufferInfo', 'Cancellation', 'DirectRingWriter', 'FrameHandle', 'FrameInfo',
+           'TransformWriter', 'TransformWriterOptions', 'EnqueueStatus', 'QueueStats',
            'GraphVersion', 'GraphWriter', 'Insertion', 'InsertStatus', 'LookupInspection',
            'RegistryAbiMismatch', 'Status', 'TransformError', 'TransformUpdate', 'futex_waitv_supported',
            'ring_size_bytes']

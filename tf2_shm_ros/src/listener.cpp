@@ -19,6 +19,7 @@
 #include <tf2_ros/qos.hpp>
 
 #include "tf2_shm_core/graph.hpp"
+#include "tf2_shm_model/model.hpp"
 #include "tf2_shm_core/detail/trace.hpp"
 
 namespace tf2_shm_ros
@@ -36,6 +37,21 @@ T parameter(rclcpp::Node & node, const std::string & name, T value, std::string 
   descriptor.read_only = true;
   descriptor.description = std::move(description);
   return node.declare_parameter<T>(name, value, descriptor);
+}
+
+tf2_shm::Model load_model(rclcpp::Node & node)
+{
+  const auto files = parameter<std::vector<std::string>>(node, "model.files", {},
+      "Ordered static transform files (.urdf, .yaml, .yml, .json)");
+  const auto prefix = parameter<std::string>(node, "model.frame_prefix", "",
+      "Prepend this string to both frame names of every model transform");
+  const auto description = parameter<std::string>(node, "robot_description", "",
+      "Optional expanded URDF XML, loaded after model.files");
+  auto model = tf2_shm::Model::from_files(files, prefix);
+  if (!description.empty()) {
+    model.merge(tf2_shm::Model::from_string(description, "urdf", prefix));
+  }
+  return model;
 }
 
 tf2_shm::WriterOptions writer_options(rclcpp::Node & node)
@@ -348,7 +364,11 @@ Listener::Listener(const rclcpp::NodeOptions & options) : Node("tf2_shm_listener
     throw std::invalid_argument("diagnostics.publish_rate must be between 0.001 and 1000 Hz");
   }
 
+  // Parse all files before claiming the namespace. Apply one batch before
+  // subscriptions start, leaving normal /tf_static duplicate handling intact.
+  const auto model = load_model(*this);
   state_ = std::make_shared<State>(*this);
+  model.apply(state_->writer);
   std::weak_ptr<State> weak_state = state_;
   state_->dynamic_sub = create_subscription<TfMessage>(dynamic_topic, tf2_ros::DynamicListenerQoS(),
     [weak_state](TfMessage::ConstSharedPtr message) {

@@ -17,6 +17,16 @@
 #include "tf2_shm_core/buffer.hpp"
 #include "tf2_shm_core/direct_ring_writer.hpp"
 
+#ifdef TF2_SHM_WITH_MODEL
+#include "tf2_shm_c/model.h"
+#include "tf2_shm_model/model.hpp"
+
+struct tf2_shm_model
+{
+  tf2_shm::Model impl;
+};
+#endif
+
 struct tf2_shm_buffer
 {
   tf2_shm::Buffer impl;
@@ -99,6 +109,10 @@ tf2_shm_status call_native(Operation operation, bool acquiring_writer = false)
 {
   try {
     return operation();
+#ifdef TF2_SHM_WITH_MODEL
+  } catch (const tf2_shm::ModelWriteError & error) {
+    return status_code(error.status);
+#endif
   } catch (const std::invalid_argument &) {
     return TF2_SHM_INVALID_ARGUMENT;
   } catch (const std::bad_alloc &) {
@@ -289,6 +303,69 @@ tf2_shm_status tf2_shm_writer_reset(tf2_shm_writer * writer)
     return TF2_SHM_OK;
   });
 }
+
+#ifdef TF2_SHM_WITH_MODEL
+int tf2_shm_model_supports(const char * format)
+{
+  return format && call_native([&] {
+    return tf2_shm::Model::supports(format) ? TF2_SHM_OK : TF2_SHM_INVALID_ARGUMENT;
+  }) == TF2_SHM_OK;
+}
+
+tf2_shm_status tf2_shm_model_create(tf2_shm_model ** out)
+{
+  if (!out) {return TF2_SHM_INVALID_ARGUMENT;}
+  *out = nullptr;
+  return call_native([&] {
+    *out = new tf2_shm_model;
+    return TF2_SHM_OK;
+  });
+}
+
+tf2_shm_status tf2_shm_model_load_file(
+  tf2_shm_model * model, const char * path, const char * prefix)
+{
+  if (!model || !path) {return TF2_SHM_INVALID_ARGUMENT;}
+  return call_native([&] {
+    model->impl.merge(tf2_shm::Model::from_file(path, prefix ? prefix : ""));
+    return TF2_SHM_OK;
+  });
+}
+
+tf2_shm_status tf2_shm_model_load_string(
+  tf2_shm_model * model, const char * text, const char * format, const char * prefix)
+{
+  if (!model || !text || !format) {return TF2_SHM_INVALID_ARGUMENT;}
+  return call_native([&] {
+    model->impl.merge(tf2_shm::Model::from_string(text, format, prefix ? prefix : ""));
+    return TF2_SHM_OK;
+  });
+}
+
+tf2_shm_status tf2_shm_model_add(tf2_shm_model * model, const char * parent,
+  const char * child, const tf2_shm_pose * pose)
+{
+  if (!model || !parent || !child || !pose) {return TF2_SHM_INVALID_ARGUMENT;}
+  return call_native([&] {
+    model->impl.add(parent, child, native_pose(*pose));
+    return TF2_SHM_OK;
+  });
+}
+
+tf2_shm_status tf2_shm_model_apply(const tf2_shm_model * model, tf2_shm_writer * writer)
+{
+  if (!model || !writer) {return TF2_SHM_INVALID_ARGUMENT;}
+  return call_native([&] {
+    model->impl.apply(writer->impl);
+    return TF2_SHM_OK;
+  });
+}
+
+void tf2_shm_model_destroy(tf2_shm_model * model)
+{
+  delete model;
+}
+#endif
 
 void tf2_shm_writer_destroy(tf2_shm_writer * writer)
 {

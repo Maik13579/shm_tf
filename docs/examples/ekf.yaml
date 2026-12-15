@@ -1,0 +1,18 @@
+ekf_filter_node:
+  ros__parameters:
+    frequency: 20.0
+    two_d_mode: true
+    map_frame: map
+    odom_frame: odom
+    base_link_frame: base_link
+    world_frame: map
+    publish_tf: true
+    common.shm_namespace: rover
+    ros.publish_dynamic: false
+    pose0: /global_pose
+    # Fuse absolute x, y and yaw in map.
+    pose0_config: [true, true, false,
+                   false, false, true,
+                   false, false, false,
+                   false, false, false,
+                   false, false, false]

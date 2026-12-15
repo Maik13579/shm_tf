@@ -1,0 +1,21 @@
+listener:
+  common:
+    shm_namespace: rover
+  buffer:
+    default_capacity: 512
+    capacities:
+      base_link: 1024
+      odom: 256
+      mast: 256
+relay:
+  port: 18500
+  hosts:
+    control:
+      address: 192.168.1.10
+      frames:
+        base_link: {parent: odom, direct: true}
+        mast: {parent: base_link, direct: true}
+    navigation:
+      address: 192.168.1.11
+      frames:
+        odom: {parent: map, direct: true}

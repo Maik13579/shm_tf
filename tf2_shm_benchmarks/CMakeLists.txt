@@ -14,6 +14,7 @@ find_package(tf2_msgs REQUIRED)
 find_package(tf2_ros REQUIRED)
 find_package(tf2_sensor_msgs REQUIRED)
 find_package(tf2_shm_core REQUIRED)
+find_package(tf2_shm_client REQUIRED)
 find_package(tf2_shm_ros REQUIRED)
 
 option(TF2_SHM_BENCH_NATIVE "Tune only benchmark executables for the local CPU" OFF)
@@ -38,14 +39,30 @@ else()
   target_include_directories(tf2_shm_cloud SYSTEM PRIVATE ${tf2_sensor_msgs_INCLUDE_DIRS})
 endif()
 target_link_libraries(tf2_shm_contention PRIVATE rclcpp::rclcpp tf2_ros::tf2_ros)
-install(PROGRAMS scripts/run_system.py scripts/python_bench.py scripts/python_async.py
-  scripts/cloud_bench.py scripts/plot.py scripts/trace_summary.py
+# Separate binaries keep unused TF libraries out of the memory baseline.
+foreach(mode empty direct service)
+  add_executable(lookup_${mode} src/lookup_client.cpp)
+  target_compile_features(lookup_${mode} PRIVATE cxx_std_17)
+  target_compile_definitions(lookup_${mode} PRIVATE BENCH_${mode})
+  target_link_libraries(lookup_${mode} PRIVATE rclcpp::rclcpp)
+  install(TARGETS lookup_${mode} DESTINATION lib/${PROJECT_NAME})
+endforeach()
+target_link_libraries(lookup_direct PRIVATE tf2_shm_ros::tf2_shm_ros)
+target_link_libraries(lookup_service PRIVATE tf2_shm_client::tf2_shm_client)
+add_executable(delivery src/delivery.cpp)
+target_link_libraries(delivery PRIVATE tf2_shm_ros::tf2_shm_ros)
+target_compile_options(delivery PRIVATE -Wall -Wextra -Wpedantic)
+install(TARGETS delivery DESTINATION lib/${PROJECT_NAME})
+install(PROGRAMS scripts/delivery_bench.py scripts/lookup_bench.py scripts/run_system.py
+  scripts/python_bench.py scripts/python_async.py scripts/cloud_bench.py scripts/plot.py
+  scripts/trace_summary.py
   DESTINATION lib/${PROJECT_NAME})
 install(DIRECTORY config launch DESTINATION share/${PROJECT_NAME})
 
 if(BUILD_TESTING)
   find_package(ament_cmake_pytest REQUIRED)
   ament_add_pytest_test(trace_summary test/test_trace_summary.py)
+  ament_add_pytest_test(delivery_bench test/test_delivery_bench.py TIMEOUT 65)
 endif()
 
 ament_package()

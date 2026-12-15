@@ -1,0 +1,24 @@
+<?xml version="1.0"?>
+<!-- Copyright 2026 Maik Knof
+     SPDX-License-Identifier: Apache-2.0 -->
+<package format="3">
+  <name>tf2_shm_gz_bridge</name>
+  <version>0.3.0</version>
+  <description>Bridge Gazebo Transport pose arrays directly into shared dynamic TF rings.</description>
+  <maintainer email="knofm@rwu.de">Maik Knof</maintainer>
+  <license file="LICENSE">Apache-2.0</license>
+  <buildtool_depend>ament_cmake</buildtool_depend>
+  <depend>rcl_interfaces</depend>
+  <depend>rclcpp</depend>
+  <depend>rclcpp_components</depend>
+  <depend>ros_gz_bridge</depend>
+  <depend condition="$ROS_DISTRO == 'humble'">ignition-msgs8</depend>
+  <depend condition="$ROS_DISTRO == 'humble'">ignition-transport11</depend>
+  <depend condition="$ROS_DISTRO != 'humble'">gz_msgs_vendor</depend>
+  <depend condition="$ROS_DISTRO != 'humble'">gz_transport_vendor</depend>
+  <depend>tf2_msgs</depend>
+  <depend>tf2_shm_ros</depend>
+  <test_depend>ament_cmake_gtest</test_depend>
+  <test_depend>tf2_shm_core</test_depend>
+  <export><build_type>ament_cmake</build_type></export>
+</package>

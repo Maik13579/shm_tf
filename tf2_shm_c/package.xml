@@ -10,6 +10,8 @@
   <maintainer email="knofm@rwu.de">Maik Knof</maintainer>
   <license>Apache-2.0</license>
   <buildtool_depend>ament_cmake</buildtool_depend>
+  <build_depend>tf2_shm_model</build_depend>
+  <exec_depend>tf2_shm_model</exec_depend>
   <build_depend>tf2_shm_core</build_depend>
   <exec_depend>tf2_shm_core</exec_depend>
   <test_depend>ament_cmake_test</test_depend>

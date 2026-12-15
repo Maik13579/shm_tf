@@ -14,6 +14,7 @@
 
 #include "tf2_shm_core/async_waiter.hpp"
 #include "tf2_shm_ros/buffer.hpp"
+#include "tf2_shm_ros/compatible_buffer.hpp"
 
 using namespace std::chrono_literals;
 using tf2_shm::Timestamp;
@@ -290,7 +291,8 @@ TEST_F(AsyncTeardown, CanDestroyBufferFromItsOwnCallback)
   EXPECT_DOUBLE_EQ(pending.get().transform.translation.x, 2);
 }
 
-TEST(AsyncBuffer, MessageFilterWithDeferredTransformOnSingleFutexFallback)
+template<class Reader, class FilterBuffer = Reader>
+void check_deferred_message_filter()
 {
   auto context = std::make_shared<rclcpp::Context>();
   rclcpp::InitOptions init_options;
@@ -307,7 +309,7 @@ TEST(AsyncBuffer, MessageFilterWithDeferredTransformOnSingleFutexFallback)
   tf2_shm::GraphWriter writer(ns.writer);
   ns.client.domain_id.reset();
   ns.client.use_futex_waitv = false;
-  tf2_shm_ros::Buffer buffer(*node, ns.client);
+  Reader buffer(*node, ns.client);
   insert(writer, 1000000000, 1);
   auto override_options = ns.client;
   override_options.domain_id = context->get_domain_id() + 1;
@@ -319,7 +321,7 @@ TEST(AsyncBuffer, MessageFilterWithDeferredTransformOnSingleFutexFallback)
     override_buffer.lookupTransform("map", "sensor", stamp(1000000000), tf2::Duration::zero())
     .transform.translation.x, 9);
   using Point = geometry_msgs::msg::PointStamped;
-  using Filter = tf2_ros::MessageFilter<Point, tf2_shm_ros::Buffer>;
+  using Filter = tf2_ros::MessageFilter<Point, FilterBuffer>;
   Filter filter(buffer, "map", 4, message_filter_node<Filter>(node, 0), 2s);
   unsigned delivered = 0;
   filter.registerCallback([&](const std::shared_ptr<const Point> & point) {
@@ -345,6 +347,16 @@ TEST(AsyncBuffer, MessageFilterWithDeferredTransformOnSingleFutexFallback)
   EXPECT_EQ(delivered, 1U);
   executor.remove_node(node);
   context->shutdown("test completed");
+}
+
+TEST(AsyncBuffer, MessageFilterWithDeferredTransformOnSingleFutexFallback)
+{
+  check_deferred_message_filter<tf2_shm_ros::Buffer>();
+}
+
+TEST(AsyncBuffer, StockMessageFilterUsesCompatibleBuffer)
+{
+  check_deferred_message_filter<tf2_shm_ros::CompatibleBuffer, tf2_ros::Buffer>();
 }
 
 TEST(AsyncBuffer, RosContextShutdownInterruptsSynchronousLookups)
@@ -379,4 +391,32 @@ TEST(AsyncBuffer, RosContextShutdownInterruptsSynchronousLookups)
   EXPECT_TRUE(discovery.get());
   ASSERT_EQ(deferred.wait_for(1s), std::future_status::ready);
   EXPECT_THROW(deferred.get(), tf2::LookupException);
+}
+
+TEST(AsyncBuffer, FullWaitUsesBothStampsAndOneCancellationHandle)
+{
+  for (const bool vector_wait : {false, true}) {
+    Namespace ns;
+    ns.client.use_futex_waitv = vector_wait;
+    tf2_shm::GraphWriter writer(ns.writer);
+    tf2_shm_ros::Buffer buffer(ns.client);
+    insert(writer, 10, 1);
+    auto future = buffer.waitForTransform("sensor", stamp(30), "sensor", stamp(20), "map", 2s, {});
+    insert(writer, 20, 2);
+    EXPECT_EQ(future.wait_for(5ms), std::future_status::timeout);
+    insert(writer, 30, 3);
+    ASSERT_EQ(future.wait_for(1s), std::future_status::ready);
+    EXPECT_DOUBLE_EQ(future.get().transform.translation.x, -1.0);
+    EXPECT_EQ(future.get().header.stamp.nanosec, 30U);
+    auto immediate = buffer.waitForTransform("sensor", rclcpp::Time(30), "sensor",
+        rclcpp::Time(20), "map", rclcpp::Duration::from_seconds(1), {});
+    EXPECT_EQ(immediate.get(), future.get());
+    auto invalid = buffer.waitForTransform("sensor", stamp(30), "sensor", stamp(20), "", 1s, {});
+    EXPECT_THROW(invalid.get(), tf2::InvalidArgumentException);
+    auto timed = buffer.waitForTransform("sensor", stamp(40), "sensor", stamp(20), "map", 10ms, {});
+    EXPECT_THROW(timed.get(), tf2::TimeoutException);
+    auto pending = buffer.waitForTransform("sensor", stamp(40), "sensor", stamp(20), "map", 1s, {});
+    buffer.cancel(pending);
+    EXPECT_THROW(pending.get(), tf2::LookupException);
+  }
 }

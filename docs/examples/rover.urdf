@@ -1,0 +1,11 @@
+<?xml version="1.0"?>
+<robot name="rover">
+  <link name="base_link"/>
+  <link name="mast"/>
+  <joint name="mast_pan" type="continuous">
+    <parent link="base_link"/>
+    <child link="mast"/>
+    <origin xyz="0.5 0 1.0"/>
+    <axis xyz="0 0 1"/>
+  </joint>
+</robot>

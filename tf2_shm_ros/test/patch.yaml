@@ -1,0 +1,4 @@
+static_transforms:
+  - parent: mount
+    child: sensor
+    xyz: [2.5, 0, 0]

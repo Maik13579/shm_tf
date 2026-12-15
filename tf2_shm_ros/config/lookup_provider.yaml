@@ -1,0 +1,8 @@
+tf2_shm_lookup_provider:
+  ros__parameters:
+    common:
+      shm_namespace: default
+      shm_prefix: tf2_shm
+    requests:
+      max_pending: 128
+      max_timeout_seconds: 5.0

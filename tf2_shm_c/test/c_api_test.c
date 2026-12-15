@@ -8,6 +8,9 @@
  */
 
 #include "tf2_shm_c/tf2_shm.h"
+#ifdef TF2_SHM_WITH_MODEL
+#include "tf2_shm_c/model.h"
+#endif
 
 #include <stdio.h>
 #include <string.h>
@@ -49,6 +52,9 @@ int main(void)
   tf2_shm_pose sample = {10, {1.0, 2.0, 3.0}, {0.0, 0.0, 0.6, 0.8}};
   tf2_shm_pose result = {.timestamp_ns = -1};
   int exit_code = 1;
+#ifdef TF2_SHM_WITH_MODEL
+  tf2_shm_model *model = NULL;
+#endif
 
   CHECK(tf2_shm_buffer_open(NULL, NULL) == TF2_SHM_INVALID_ARGUMENT);
   CHECK(tf2_shm_buffer_open(&namespace_options, &buffer) == TF2_SHM_OK);
@@ -118,9 +124,31 @@ int main(void)
   CHECK(tf2_shm_ring_writer_open(&namespace_options, "base", "sensor", &direct) == TF2_SHM_OK);
   CHECK(tf2_shm_ring_writer_insert(direct, &sample) == TF2_SHM_DUPLICATE);
   CHECK(strcmp(tf2_shm_status_string(TF2_SHM_TIMEOUT), "timeout") == 0);
+#ifdef TF2_SHM_WITH_MODEL
+  CHECK(tf2_shm_model_create(&model) == TF2_SHM_OK);
+  CHECK(tf2_shm_model_load_file(model, "absent.yaml", NULL) == TF2_SHM_INVALID_ARGUMENT);
+  CHECK(tf2_shm_model_add(model, "old_parent", "tool", &sample) == TF2_SHM_OK);
+  CHECK(tf2_shm_model_add(model, "base", "tool", &mount) == TF2_SHM_OK);
+  CHECK(tf2_shm_model_add(model, "tool", "base", &mount) == TF2_SHM_INVALID_ARGUMENT);
+  if (tf2_shm_model_supports("json")) {
+    CHECK(tf2_shm_model_load_string(model,
+      "{\"static_transforms\":[{\"parent\":\"tool\",\"child\":\"cam\",\"xyz\":[1,0,0]}]}",
+      "json", NULL) == TF2_SHM_OK);
+  }
+  CHECK(tf2_shm_model_apply(model, writer) == TF2_SHM_OK);
+  CHECK(tf2_shm_lookup(buffer, "base", "tool", 1, 0, &result) == TF2_SHM_OK);
+  CHECK(near(result.translation[0], 5.0));
+  if (tf2_shm_model_supports("json")) {
+    CHECK(tf2_shm_lookup(buffer, "base", "cam", 1, 0, &result) == TF2_SHM_OK);
+    CHECK(near(result.translation[0], 6.0));
+  }
+#endif
   exit_code = 0;
 
 cleanup:
+#ifdef TF2_SHM_WITH_MODEL
+  tf2_shm_model_destroy(model);
+#endif
   tf2_shm_ring_writer_destroy(other_direct);
   tf2_shm_ring_writer_destroy(direct);
   tf2_shm_writer_destroy(other_writer);

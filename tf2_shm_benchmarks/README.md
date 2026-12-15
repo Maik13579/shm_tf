@@ -18,6 +18,9 @@ The TF2 action server is a useful comparison when many clients need one history.
 | -------------------- | -------------------------------------------------------------------------------------------------------------------- |
 | `tf2_shm_micro`      | Latest, recent, random historical, and two-time lookups. Also compares native point batches with individual queries. |
 | `tf2_shm_contention` | Concurrent threads and processes, wake latency, registry attachment, and listener restart.                           |
+| `delivery_bench.py` | [DDS and TCP relay delivery](docs/delivery.md) with the same ROS broadcaster, listeners and reader workload. |
+| `tf2_shm_relay_bench` | [Local and relayed delivery](../tf2_shm_relay/README.md#loopback-benchmark) with two to four simulated PCs. |
+| `lookup_bench.py` | [Direct and service lookups](../tf2_shm_client/README.md#benchmark) in otherwise identical C++ or Python ROS nodes. |
 | `run_system.py`      | C++ or Python client scaling, including process CPU and PSS.                                                         |
 | `python_bench.py`    | Python-facing lookup latency with matching message outputs, plus native NumPy batches.                               |
 | `cloud_bench.py`     | C++ and Python `PointCloud2` transforms through the standard TF2 message API.                                        |

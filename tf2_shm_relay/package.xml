@@ -1,0 +1,12 @@
+<?xml version="1.0"?>
+<package format="3">
+  <name>tf2_shm_relay</name>
+  <version>0.3.0</version>
+  <description>Native TCP relay for fixed-parent dynamic transform rings.</description>
+  <maintainer email="knofm@rwu.de">Maik Knof</maintainer>
+  <license>Apache-2.0</license>
+  <buildtool_depend>cmake</buildtool_depend>
+  <depend>tf2_shm_core</depend>
+  <depend>yaml-cpp</depend>
+  <export><build_type>cmake</build_type></export>
+</package>

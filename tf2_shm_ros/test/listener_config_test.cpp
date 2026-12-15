@@ -16,6 +16,7 @@
 #include "tf2_shm_core/buffer.hpp"
 #include "tf2_shm_core/direct_ring_writer.hpp"
 #include "tf2_shm_ros/listener.hpp"
+#include "tf2_shm_model/model.hpp"
 
 namespace
 {
@@ -112,6 +113,50 @@ TEST_F(ListenerConfig, PublishesFixedDirectEdgeAtStartup)
   tf2_shm::DirectRingWriter writer(native, "map", "robot/odom");
   EXPECT_EQ(writer.insert(1, {}), tf2_shm::InsertStatus::accepted);
   EXPECT_EQ(reader.lookupTransform("map", "robot/odom", 0).status, tf2_shm::Status::ok);
+}
+
+TEST_F(ListenerConfig, LoadsOrderedModelFilesBeforeSubscriptions)
+{
+  const std::string dir = TF2_SHM_LISTENER_MODELS;
+  auto config = options();
+  config.append_parameter_override("model.files",
+    std::vector<std::string>{dir + "mount.yml", dir + "sensor.json", dir + "patch.yaml"});
+  config.append_parameter_override("model.frame_prefix", "r/");
+  if (!tf2_shm::Model::supports("yaml") || !tf2_shm::Model::supports("json")) {
+    EXPECT_THROW(tf2_shm_ros::Listener{config}, std::invalid_argument);
+    return;
+  }
+  auto native = reader_options;
+  native.domain_id = context->get_domain_id();
+  tf2_shm::Buffer reader(native);
+  {
+    tf2_shm_ros::Listener listener(config);
+    EXPECT_TRUE(listener.describe_parameter("model.files").read_only);
+    auto pose = reader.lookupTransform("r/base", "r/sensor", 123);
+    ASSERT_EQ(pose.status, tf2_shm::Status::ok);
+    EXPECT_NEAR(pose.pose.translation.x(), 1, 1e-10);
+    EXPECT_NEAR(pose.pose.translation.y(), 2.5, 1e-10);
+    EXPECT_FALSE(reader.getFrameId("base"));
+  }
+  config.append_parameter_override("buffer.direct_writers.r/sensor", "r/mount");
+  EXPECT_THROW(tf2_shm_ros::Listener{config}, std::invalid_argument);
+}
+
+TEST_F(ListenerConfig, AcceptsExpandedRobotDescription)
+{
+  auto config = options();
+  config.append_parameter_override("robot_description", std::string(
+      R"(<robot name="test"><link name="base"/><link name="tool"/>)"
+      R"(<joint name="j" type="fixed"><parent link="base"/><child link="tool"/></joint></robot>)"));
+  if (!tf2_shm::Model::supports("urdf")) {
+    EXPECT_THROW(tf2_shm_ros::Listener{config}, std::invalid_argument);
+    return;
+  }
+  tf2_shm_ros::Listener listener(config);
+  auto native = reader_options;
+  native.domain_id = context->get_domain_id();
+  tf2_shm::Buffer reader(native);
+  EXPECT_EQ(reader.lookupTransform("base", "tool", 123).status, tf2_shm::Status::ok);
 }
 
 TEST_F(ListenerConfig, CommitsOneRevisionPerTfMessage)

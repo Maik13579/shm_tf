@@ -1,0 +1,13 @@
+# Merge these settings into your robot's existing differential-drive configuration.
+# Keep the robot-specific wheel joints, dimensions, limits and update rate.
+controller_manager:
+  ros__parameters:
+    base_controller:
+      type: tf2_shm_controllers/DiffDriveController
+
+base_controller:
+  ros__parameters:
+    odom_frame_id: odom
+    base_frame_id: base_link
+    enable_odom_tf: false
+    common.shm_namespace: rover

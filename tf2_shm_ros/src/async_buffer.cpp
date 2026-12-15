@@ -67,15 +67,17 @@ thread_local const AsyncScope * AsyncScope::current_ = nullptr;
 
 // Rolling bundles the same two node interfaces into a single constructor argument.
 template<typename TimerType = tf2_ros::CreateTimerROS>
-Timer::SharedPtr make_ros_timer(rclcpp::Node & node)
+Timer::SharedPtr make_ros_timer(rclcpp::node_interfaces::NodeBaseInterface::SharedPtr base,
+  rclcpp::node_interfaces::NodeTimersInterface::SharedPtr timers,
+  rclcpp::CallbackGroup::SharedPtr group = {})
 {
-  auto base = node.get_node_base_interface();
-  auto timers = node.get_node_timers_interface();
-  if constexpr (std::is_constructible_v<TimerType, decltype(base), decltype(timers)>) {
-    return std::make_shared<TimerType>(std::move(base), std::move(timers));
+  if constexpr (std::is_constructible_v<TimerType, decltype(base), decltype(timers),
+    decltype(group)>)
+  {
+    return std::make_shared<TimerType>(std::move(base), std::move(timers), std::move(group));
   } else {
     return std::make_shared<TimerType>(
-      typename TimerType::RequiredInterfaces{std::move(base), std::move(timers)});
+      typename TimerType::RequiredInterfaces{std::move(base), std::move(timers)}, std::move(group));
   }
 }
 
@@ -96,13 +98,6 @@ auto create_frame_service(Node & node, ServiceCallback && callback, const rclcpp
     "tf2_frames", std::forward<ServiceCallback>(callback), qos.get_rmw_qos_profile());
 }
 
-bool can_wait(Status status)
-{
-  return status == Status::empty || status == Status::future || status == Status::unknown_frame ||
-         status == Status::disconnected || status == Status::busy ||
-         status == Status::listener_unavailable;
-}
-
 void remove_timer(const Timer::SharedPtr & timer, tf2_ros::TimerHandle handle) noexcept
 {
   try {
@@ -118,7 +113,8 @@ struct Request
   Future future{promise.get_future().share()};
   Callback callback;
   std::optional<tf2_shm::Cancellation> cancellation;
-  std::string target, source;
+  std::string target, source, fixed;
+  tf2_shm::Timestamp target_stamp{};
   tf2_shm::Timestamp stamp{};
   tf2_shm::Deadline deadline;
   std::atomic<bool> resolved{false};
@@ -277,9 +273,13 @@ struct Buffer::AsyncState : std::enable_shared_from_this<AsyncState>
             try {
               const auto remaining = std::chrono::duration_cast<tf2::Duration>(
                 request->deadline - std::chrono::steady_clock::now());
-              auto result = native->lookupTransform(request->target, request->source, request->stamp,
-                  std::max(remaining, 0ns), &*request->cancellation);
-              if (remaining <= 0ns && can_wait(result.status)) {result.status = Status::timeout;}
+              const auto timeout = std::max(remaining, 0ns);
+              auto result = request->fixed.empty() ?
+                native->lookupTransform(request->target, request->source, request->stamp,
+                  timeout, &*request->cancellation) :
+                native->lookupTransform(request->target, request->target_stamp, request->source,
+                  request->stamp, request->fixed, timeout, &*request->cancellation);
+              if (remaining <= 0ns && detail::can_wait(result.status)) {result.status = Status::timeout;}
               request->resolve(result);
             } catch (...) {
               request->fail(std::current_exception());
@@ -368,10 +368,16 @@ void Buffer::bind_shutdown(rclcpp::Context::SharedPtr context)
 }
 
 Buffer::Buffer(rclcpp::Node & node, BufferOptions options)
-: Buffer(std::move(options), node.get_node_base_interface()->get_context())
+: Buffer(node.get_node_base_interface(), node.get_node_timers_interface(), std::move(options), {})
+{}
+
+Buffer::Buffer(rclcpp::node_interfaces::NodeBaseInterface::SharedPtr base,
+  rclcpp::node_interfaces::NodeTimersInterface::SharedPtr timers, BufferOptions options,
+  rclcpp::CallbackGroup::SharedPtr group)
+: Buffer(std::move(options), base->get_context())
 {
-  setCreateTimerInterface(make_ros_timer(node));
-  bind_shutdown(node.get_node_base_interface()->get_context());
+  setCreateTimerInterface(make_ros_timer(base, std::move(timers), std::move(group)));
+  bind_shutdown(base->get_context());
 }
 
 Buffer::Buffer(rclcpp::Clock::SharedPtr clock, tf2::Duration, rclcpp::Node::SharedPtr node,
@@ -385,7 +391,8 @@ Buffer::Buffer(rclcpp::Clock::SharedPtr clock, tf2::Duration, rclcpp::Node::Shar
     if (context->is_valid()) {bind_shutdown(std::move(context));}
     return;
   }
-  setCreateTimerInterface(make_ros_timer(*node));
+  setCreateTimerInterface(make_ros_timer(
+      node->get_node_base_interface(), node->get_node_timers_interface()));
   std::weak_ptr<const tf2_shm::Buffer> reader = native_;
   frames_service_ = create_frame_service(*node,
       [reader](const tf2_msgs::srv::FrameGraph::Request::SharedPtr,
@@ -419,14 +426,42 @@ Future Buffer::waitForTransform(const std::string & target, const std::string & 
 Future Buffer::waitForTransform(const std::string & target, const std::string & source,
   const tf2::TimePoint & time, const tf2::Duration & timeout, Callback callback)
 {
+  return wait(target, source, time, timeout, std::move(callback), nullptr, time);
+}
+
+Future Buffer::waitForTransform(const std::string & target, const rclcpp::Time & target_time,
+  const std::string & source, const rclcpp::Time & source_time, const std::string & fixed,
+  const rclcpp::Duration & timeout, Callback callback)
+{
+  return waitForTransform(target, tf2_ros::fromRclcpp(target_time), source,
+    tf2_ros::fromRclcpp(source_time), fixed, tf2_ros::fromRclcpp(timeout), std::move(callback));
+}
+
+Future Buffer::waitForTransform(const std::string & target, const tf2::TimePoint & target_time,
+  const std::string & source, const tf2::TimePoint & source_time, const std::string & fixed,
+  const tf2::Duration & timeout, Callback callback)
+{
+  return wait(target, source, source_time, timeout, std::move(callback), &fixed, target_time);
+}
+
+Future Buffer::wait(const std::string & target, const std::string & source,
+  const tf2::TimePoint & time, const tf2::Duration & timeout, Callback callback,
+  const std::string * fixed, const tf2::TimePoint & target_time)
+{
   const auto started = std::chrono::steady_clock::now();
   const auto stamp = time.time_since_epoch().count();
-  auto result = detail::valid_name(target) && detail::valid_name(source) ?
-    native_->lookupTransform(target, source, stamp) : Result{Status::invalid_argument};
-  if (!can_wait(result.status) || timeout <= tf2::Duration::zero()) {
+  const auto target_stamp = target_time.time_since_epoch().count();
+  Result result{Status::invalid_argument};
+  if (detail::valid_name(target) && detail::valid_name(source) &&
+    (!fixed || detail::valid_name(*fixed)))
+  {
+    result = fixed ? native_->lookupTransform(target, target_stamp, source, stamp, *fixed) :
+      native_->lookupTransform(target, source, stamp);
+  }
+  if (!detail::can_wait(result.status) || timeout <= tf2::Duration::zero()) {
     std::promise<Message> immediate;
     Future future(immediate.get_future().share());
-    if (can_wait(result.status)) {result.status = Status::timeout;}
+    if (detail::can_wait(result.status)) {result.status = Status::timeout;}
     try {
       immediate.set_value(detail::to_transform(result, target, source));
     } catch (...) {
@@ -445,6 +480,8 @@ Future Buffer::waitForTransform(const std::string & target, const std::string & 
   request->target = target;
   request->source = source;
   request->stamp = stamp;
+  request->target_stamp = target_stamp;
+  if (fixed) {request->fixed = *fixed;}
   request->deadline = timeout >= tf2_shm::Deadline::max() - started ?
     tf2_shm::Deadline::max() : started + timeout;
   const auto native = native_;
@@ -463,7 +500,11 @@ Future Buffer::waitForTransform(const std::string & target, const std::string & 
         if (!state->waiter) {state->waiter = native->asyncWaiter();}
         if (state->waiter && state->waiter->add(handle, request->deadline,
             [native, request] {
-              return native->observeLookup(request->target, request->source, request->stamp);
+              if (request->fixed.empty()) {
+                return native->observeLookup(request->target, request->source, request->stamp);
+              }
+              return native->observeLookup(request->target, request->target_stamp,
+                request->source, request->stamp, request->fixed);
             },
             [state, request, native, handle](std::optional<Result> ready) {
               if (ready) {

@@ -8,6 +8,8 @@ A `Timestamp` is a signed integer in nanoseconds. Buffer timeouts use
 `std::chrono::nanoseconds` on a monotonic clock. A pose transforms coordinates
 from source into target. In a write, those frames are the child and parent.
 
+See [static models](../model-loaders.md#c) for the optional URDF, YAML and JSON loaders.
+
 ## Buffer
 
 ### `Buffer(options = {})`

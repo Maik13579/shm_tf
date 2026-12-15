@@ -17,6 +17,9 @@
 #include "tf2_shm_core/direct_ring_writer.hpp"
 #include "tf2_shm_core/detail/direct_writer_cache.hpp"
 #include "tf2_shm_core/graph.hpp"
+#ifdef TF2_SHM_WITH_MODEL
+#include "tf2_shm_model/model.hpp"
+#endif
 
 namespace py = pybind11;
 using namespace pybind11::literals;
@@ -47,6 +50,14 @@ public:
   {
     return use([&](GraphWriter & writer) {return writer.insert_batch(updates);});
   }
+
+#ifdef TF2_SHM_WITH_MODEL
+  // Copy while holding the GIL so another thread can safely edit its model.
+  void apply(Model model)
+  {
+    use([&](GraphWriter & writer) {model.apply(writer);});
+  }
+#endif
 
   void heartbeat() {use([](GraphWriter & writer) {writer.heartbeat();});}
   void reset() {use([](GraphWriter & writer) {writer.reset();});}
@@ -188,6 +199,26 @@ void bind_writer(py::module_ & module)
   .def("close", &Writer::close, "Stop the writer, wake readers, and release the namespace.")
   .def("__enter__", [](Writer & self) -> Writer & {return self;}, py::return_value_policy::reference)
   .def("__exit__", [](Writer & self, py::object, py::object, py::object) {self.close();});
+
+#ifdef TF2_SHM_WITH_MODEL
+  py::class_<Model>(module, "Model", "Ordered fixed transforms for a graph writer.")
+  .def(py::init<>())
+  .def_static("supports", &Model::supports, "format"_a)
+  .def_static("from_file", &Model::from_file, "path"_a, "frame_prefix"_a = "",
+    py::call_guard<py::gil_scoped_release>())
+  .def_static("from_files", &Model::from_files, "paths"_a, "frame_prefix"_a = "",
+    py::call_guard<py::gil_scoped_release>())
+  .def_static("from_string", &Model::from_string, "text"_a, "format"_a, "frame_prefix"_a = "",
+    py::call_guard<py::gil_scoped_release>())
+  .def("merge", &Model::merge, "other"_a)
+  .def("add", [](Model & self, const std::string & parent, const std::string & child,
+    const std::array<double, 3> & position, const std::array<double, 4> & xyzw) {
+      self.add(parent, child, native_pose(position, xyzw));
+    }, "parent"_a, "child"_a, "translation"_a, "quaternion_xyzw"_a)
+  .def_property_readonly("transforms", &Model::transforms, py::return_value_policy::copy)
+  .def("__len__", [](const Model & model) {return model.transforms().size();})
+  .def("apply", [](const Model & model, Writer & writer) {writer.apply(model);}, "writer"_a);
+#endif
 
   py::class_<RingWriterHandle>(module, "DirectRingWriter", "Claim and append to a configured ring.")
   .def(py::init([](const std::string & parent, const std::string & child,

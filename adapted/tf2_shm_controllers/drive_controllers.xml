@@ -1,0 +1,12 @@
+<library path="tf2_shm_controllers">
+  <class name="tf2_shm_controllers/DiffDriveController"
+         type="tf2_shm_controllers::DiffDriveController"
+         base_class_type="controller_interface::ChainableControllerInterface">
+    <description>DiffDriveController with a direct shared-memory odometry transform.</description>
+  </class>
+  <class name="tf2_shm_controllers/OmniWheelDriveController"
+         type="tf2_shm_controllers::OmniWheelDriveController"
+         base_class_type="controller_interface::ChainableControllerInterface">
+    <description>OmniWheelDriveController with a direct shared-memory odometry transform.</description>
+  </class>
+</library>

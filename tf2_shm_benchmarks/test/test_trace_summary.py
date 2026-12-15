@@ -53,3 +53,27 @@ def test_rejected_and_ambiguous_inputs_do_not_pair_with_later_writes():
     ])
     assert report['latencies']['receive_to_publish']['count'] == 1
     assert report['latencies']['receive_to_publish']['p50_us'] == 2
+
+
+def test_queue_split_batches_across_processes_and_owner_restarts():
+    def queue(us, name, data, instance=10):
+        line = event(us, 'queue_' + name, f'instance = {instance}, queue_id = 1, {data}')
+        return line.replace('vpid = 1', 'vpid = 2') if name in ('drain', 'result') else line
+
+    report = _module.summarize([
+        queue(1, 'submit', 'first = 0, count = 2, depth = 2'),
+        queue(2, 'refused', 'reason = 1, count = 3, depth = 2'),
+        queue(3, 'drain', 'first = 0, count = 1, depth = 2'),
+        queue(4, 'result', 'seq = 0, status = 0'),
+        queue(5, 'drain', 'first = 1, count = 1, depth = 1'),
+        queue(6, 'result', 'seq = 1, status = -1'),
+        queue(7, 'submit', 'first = 2, count = 1, depth = 1'),
+        queue(8, 'result', 'seq = 2, status = 0', instance=11),
+    ])
+    assert report['queues']['10/1'] == {
+        'peak_depth': 2, 'submitted': 3, 'refused_1': 3, 'drained': 2, 'accepted': 1, 'rejected_-1': 1,
+    }
+    assert report['latencies']['queue_submit_to_drain']['p50_us'] == 3
+    assert report['latencies']['queue_drain_to_result']['count'] == 2
+    assert report['latencies']['queue_submit_to_accept']['count'] == 1
+    assert report['latencies']['queue_submit_to_accept']['p50_us'] == 3

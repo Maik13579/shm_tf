@@ -18,7 +18,7 @@ find_package(tf2_shm_client REQUIRED)
 find_package(tf2_shm_ros REQUIRED)
 
 option(TF2_SHM_BENCH_NATIVE "Tune only benchmark executables for the local CPU" OFF)
-foreach(executable micro system contention async cloud)
+foreach(executable micro system contention async cloud transform_writer)
   add_executable(tf2_shm_${executable} src/${executable}.cpp)
   target_link_libraries(tf2_shm_${executable} PRIVATE tf2_shm_core::tf2_shm_core tf2::tf2)
   target_compile_options(tf2_shm_${executable} PRIVATE -Wall -Wextra -Wpedantic)

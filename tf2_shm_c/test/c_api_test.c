@@ -46,6 +46,7 @@ int main(void)
   tf2_shm_buffer *buffer = NULL;
   tf2_shm_writer *writer = NULL;
   tf2_shm_writer *other_writer = NULL;
+  tf2_shm_transform_writer *camera = NULL;
   tf2_shm_ring_writer *direct = NULL;
   tf2_shm_ring_writer *other_direct = NULL;
   const tf2_shm_pose mount = {1, {5.0, 0.0, 0.0}, {0.0, 0.0, 0.0, 1.0}};
@@ -143,9 +144,34 @@ int main(void)
     CHECK(near(result.translation[0], 6.0));
   }
 #endif
+  tf2_shm_ring_writer_destroy(direct);
+  direct = NULL;
+  tf2_shm_writer_destroy(writer);
+  writer = NULL;
+  // Two dynamic parents, one detection, and the three-frame static chain.
+  writer_options.max_frames = 6;
+  const char *prefixes[] = {"tag_"};
+  const tf2_shm_transform_queue queue = {"camera", prefixes, 1, 16, 8, 3};
+  CHECK(tf2_shm_writer_open_with_inputs(&writer_options, NULL, 0, &queue, 1, &writer) == TF2_SHM_OK);
+  CHECK(tf2_shm_transform_writer_open(&namespace_options, "camera", &camera) == TF2_SHM_OK);
+  CHECK(tf2_shm_transform_writer_try_enqueue(camera, "front", "tag_1", &mount) == TF2_SHM_OK);
+  CHECK(tf2_shm_transform_writer_try_enqueue_static(camera, "base", "tag_mount", NULL) ==
+    TF2_SHM_INVALID_ARGUMENT);
+  CHECK(tf2_shm_transform_writer_try_enqueue_static(camera, "base", "tag_mount", &mount) ==
+    TF2_SHM_OK);
+  const tf2_shm_transform_update obs[] = {
+    {"tag_mount", "tag_sensor", mount, 1}, {"rear", "tag_1", sample, 0}
+  };
+  CHECK(tf2_shm_transform_writer_try_enqueue_batch(camera, obs, 2) == TF2_SHM_OK);
+  CHECK(tf2_shm_lookup(buffer, "base", "tag_sensor", 9999, 1000000000, &result) == TF2_SHM_OK);
+  CHECK(tf2_shm_lookup(buffer, "rear", "tag_1", sample.timestamp_ns, 1000000000, &result) == TF2_SHM_OK);
+  tf2_shm_queue_stats stats;
+  CHECK(tf2_shm_writer_queue_stats(writer, "camera", &stats) == TF2_SHM_OK);
+  CHECK(stats.accepted == 4 && stats.depth == 0 && stats.children == 3);
   exit_code = 0;
 
 cleanup:
+  tf2_shm_transform_writer_destroy(camera);
 #ifdef TF2_SHM_WITH_MODEL
   tf2_shm_model_destroy(model);
 #endif

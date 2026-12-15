@@ -72,6 +72,36 @@ Advance the clock epoch and discard dynamic history while retaining static poses
 
 Stop the writer, wake readers, and release the namespace. Accepts `NULL`.
 
+## Transform writers
+
+### `tf2_shm_writer_open_with_inputs(options, edges, edge_count, queues, queue_count, out)`
+
+Create a graph owner with optional fixed edges and an array of `tf2_shm_transform_queue` entries. Zero queue capacity selects 128. [Configure prefix ownership and history](../transform-writers.md).
+
+### `tf2_shm_writer_queue_stats(writer, name, out)`
+
+Copy the named queue's counters into a caller-owned `tf2_shm_queue_stats`.
+
+### `tf2_shm_transform_writer_open(options, name, out)`
+
+Claim an existing queue. Serialize operations on the returned handle.
+
+### `tf2_shm_transform_writer_try_enqueue(writer, parent, child, pose)`
+
+Submit a dynamic observation. `TF2_SHM_OK` means queued. `TF2_SHM_QUEUE_FULL` indicates backpressure. Reopen the handle on `TF2_SHM_STALE_HANDLE`.
+
+### `tf2_shm_transform_writer_try_enqueue_static(writer, parent, child, pose)`
+
+Queue a timeless pose. The function ignores `pose->timestamp_ns`. Return codes match the dynamic submission function.
+
+### `tf2_shm_transform_writer_try_enqueue_batch(writer, updates, count)`
+
+Enqueue static and dynamic updates together or refuse the batch. Graph insertion can reject individual observations later.
+
+### `tf2_shm_transform_writer_destroy(writer)`
+
+Release the producer claim. Pending observations remain with the owner.
+
 ## Direct ring writer
 
 ### `tf2_shm_ring_writer_open(options, parent, child, out)`

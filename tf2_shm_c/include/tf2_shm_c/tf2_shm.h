@@ -21,6 +21,7 @@ extern "C" {
 typedef struct tf2_shm_buffer tf2_shm_buffer;
 typedef struct tf2_shm_writer tf2_shm_writer;
 typedef struct tf2_shm_ring_writer tf2_shm_ring_writer;
+typedef struct tf2_shm_transform_writer tf2_shm_transform_writer;
 
 /** Fixed-width status type for callers and foreign-function interfaces. */
 typedef int32_t tf2_shm_status;
@@ -52,7 +53,8 @@ enum
   TF2_SHM_NO_MEMORY = 23,
   TF2_SHM_SYSTEM_ERROR = 24,
   TF2_SHM_INTERNAL_ERROR = 25,
-  TF2_SHM_DELEGATED = 26
+  TF2_SHM_DELEGATED = 26,
+  TF2_SHM_QUEUE_FULL = 27
 };
 
 /** Zero-initialize options to use defaults. Strings are copied during open. */
@@ -131,6 +133,49 @@ TF2_SHM_C_API tf2_shm_status tf2_shm_writer_open(
 TF2_SHM_C_API tf2_shm_status tf2_shm_writer_open_with_direct_edges(
   const tf2_shm_writer_options *options, const tf2_shm_direct_edge *edges,
   size_t edge_count, tf2_shm_writer **out);
+
+/** A named input queue. Zero capacities use defaults. All strings are copied. */
+typedef struct tf2_shm_transform_queue
+{
+  const char *name;
+  const char *const *child_prefixes;
+  size_t prefix_count;
+  uint32_t queue_capacity;
+  uint32_t ring_capacity;
+  uint32_t max_children;
+} tf2_shm_transform_queue;
+
+typedef struct tf2_shm_queue_stats
+{
+  uint64_t submitted, depth, high_water, refused, accepted, rejected, stale_epoch, discarded;
+  uint32_t children;
+} tf2_shm_queue_stats;
+
+/** Open the graph owner with optional direct reservations and named input queues. */
+TF2_SHM_C_API tf2_shm_status tf2_shm_writer_open_with_inputs(
+  const tf2_shm_writer_options *options, const tf2_shm_direct_edge *edges, size_t edge_count,
+  const tf2_shm_transform_queue *queues, size_t queue_count, tf2_shm_writer **out);
+
+TF2_SHM_C_API tf2_shm_status tf2_shm_writer_queue_stats(
+  const tf2_shm_writer *writer, const char *name, tf2_shm_queue_stats *out);
+
+/** Claim one named input. Serialize calls on this handle. */
+TF2_SHM_C_API tf2_shm_status tf2_shm_transform_writer_open(
+  const tf2_shm_namespace_options *options, const char *name, tf2_shm_transform_writer **out);
+
+/** OK means queued. Graph insertion runs asynchronously. */
+TF2_SHM_C_API tf2_shm_status tf2_shm_transform_writer_try_enqueue(
+  tf2_shm_transform_writer *writer, const char *parent, const char *child, const tf2_shm_pose *pose);
+
+/** Submit a timeless transform. The pose timestamp is ignored. */
+TF2_SHM_C_API tf2_shm_status tf2_shm_transform_writer_try_enqueue_static(
+  tf2_shm_transform_writer *writer, const char *parent, const char *child, const tf2_shm_pose *pose);
+
+/** Enqueue all static and dynamic updates together or none. */
+TF2_SHM_C_API tf2_shm_status tf2_shm_transform_writer_try_enqueue_batch(
+  tf2_shm_transform_writer *writer, const tf2_shm_transform_update *updates, size_t count);
+
+TF2_SHM_C_API void tf2_shm_transform_writer_destroy(tf2_shm_transform_writer *writer);
 
 /** Claim a configured ring. Returns BUSY if it is claimed or resetting.
  *  Serialize operations on the handle. On failure, *out is NULL.

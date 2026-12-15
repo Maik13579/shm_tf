@@ -7,6 +7,7 @@
 
 #include "buffer_internal.hpp"
 #include "direct_internal.hpp"
+#include "queue_internal.hpp"
 #include "ring_internal.hpp"
 
 #include <sys/stat.h>
@@ -272,6 +273,7 @@ Status Attempt::buffer_info(const std::string & base, Buffer::BufferInfo & outpu
   {
     return Status::mapping_error;
   }
+  output.reserved_shm_bytes += detail::queue_reservation(instance);
   std::unordered_set<std::string_view> counted_static_pages;
   for (std::size_t i = 1; i < snapshot.frames.size(); ++i) {
     const auto & frame = snapshot.frames[i].info;

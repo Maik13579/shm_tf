@@ -10,7 +10,9 @@
 #include "tf2_shm_core/registry.hpp"
 
 #include <exception>
+#include <map>
 #include <memory>
+#include <mutex>
 #include <unordered_map>
 #include <vector>
 
@@ -35,6 +37,24 @@ struct Graph
   std::vector<FrameInfo> frames;
 };
 
+/// One named producer owns all children matching any of its literal prefixes.
+struct TransformWriterOptions
+{
+  std::vector<std::string> child_prefixes;
+  std::uint32_t queue_capacity{128};
+  std::uint32_t ring_capacity{};  ///< Zero inherits default_capacity. Exact overrides win.
+  std::uint32_t max_children{};  ///< Zero uses only the graph-wide limits.
+};
+
+/// Snapshot of one input queue. Counts are in samples, including batch members.
+struct QueueStats
+{
+  std::string name;
+  std::uint64_t submitted{}, depth{}, high_water{}, refused{}, accepted{}, rejected{},
+    stale_epoch{}, discarded{};
+  std::uint32_t children{};
+};
+
 /// Fixed sizes and lease duration selected when a listener starts.
 struct WriterOptions : NamespaceOptions
 {
@@ -48,6 +68,8 @@ struct WriterOptions : NamespaceOptions
   std::uint64_t max_shm_bytes{0};
   /// Child to fixed parent. Reserve these dynamic rings for direct writers at startup.
   std::unordered_map<std::string, std::string> direct_writers;
+  /// Empty by default. Configuring queues starts one native consumer for this owner.
+  std::map<std::string, TransformWriterOptions> transform_writers;
 };
 
 struct FrameStats
@@ -88,7 +110,7 @@ struct BatchInsertion
   std::exception_ptr error;
 };
 
-namespace detail {class RegistryOwner; class DirectControls;}
+namespace detail {class RegistryOwner; class DirectControls; class QueueWorker;}
 
 /// Owns the graph and its objects. Serialize all access to a GraphWriter.
 class GraphWriter
@@ -117,15 +139,21 @@ public:
 
   /// Copy the current topology and buffer metadata for diagnostics.
   Graph graph() const;
-  const WriterStats & stats() const noexcept {return stats_;}
+  WriterStats stats() const noexcept;
+  std::vector<QueueStats> queue_stats() const;
   FrameStats frame_stats(FrameId id) const;
 
 private:
+  friend class detail::QueueWorker;
+  std::unique_lock<std::mutex> lock_inputs() const;
+  void stop_locked() noexcept;
+  std::vector<BatchInsertion> insert_from(std::uint32_t source,
+    const std::vector<TransformUpdate> & updates);
   struct Frame;
   struct Batch;
   FrameId intern(const std::string & name);
   Insertion insert(const std::string & parent, const std::string & child,
-    Timestamp timestamp, const Pose & pose, bool is_static, Batch * batch);
+    Timestamp timestamp, const Pose & pose, bool is_static, Batch * batch, std::uint32_t source = 0);
   void reserve_static_ring(Frame & frame);
   void commit_graph_change() noexcept;
   std::size_t page_size_;
@@ -137,5 +165,6 @@ private:
   std::vector<SharedMemory> static_pages_;
   std::vector<Frame> frames_;
   WriterStats stats_;
+  std::unique_ptr<detail::QueueWorker> inputs_;
 };
 }  // namespace tf2_shm

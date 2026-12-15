@@ -10,6 +10,7 @@
 
 #include "registry_internal.hpp"
 #include "direct_internal.hpp"
+#include "queue_internal.hpp"
 #include "ring_internal.hpp"
 
 #include <cerrno>
@@ -21,82 +22,22 @@
 
 namespace tf2_shm
 {
+using detail::reserved_size;
+
 namespace
 {
-std::size_t reserved_size(std::size_t size, std::size_t page_size)
+// IDs 1..N follow the ordered queue configuration. Zero is regular input.
+std::uint32_t owner_id(const WriterOptions & options, const std::string & child)
 {
-  return (size + page_size - 1) / page_size * page_size;
-}
-
-std::size_t registry_backing(std::uint32_t frames, std::size_t page_size)
-{
-  return reserved_size(sizeof(DiscoveryHeader), page_size) +
-         reserved_size(registry_size(frames), page_size);
-}
-
-std::uint32_t child_capacity(const WriterOptions & options, const std::string & child)
-{
-  const auto found = options.capacities.find(child);
-  return found == options.capacities.end() ? options.default_capacity : found->second;
-}
-
-WriterOptions checked(WriterOptions options, std::size_t page_size)
-{
-  if (!valid_capacity(options.default_capacity)) {
-    throw std::invalid_argument("buffer.default_capacity must be a nonzero power of two");
-  }
-  for (const auto & [frame, capacity] : options.capacities) {
-    if (!detail::valid_frame_name(frame) || !valid_capacity(capacity)) {
-      throw std::invalid_argument("invalid capacity override for frame " + frame);
+  if (options.direct_writers.count(child)) {return UINT32_MAX;}
+  std::uint32_t id = 0;
+  for (const auto & entry : options.transform_writers) {
+    ++id;
+    for (const auto & prefix : entry.second.child_prefixes) {
+      if (child.compare(0, prefix.size(), prefix) == 0) {return id;}
     }
   }
-  std::unordered_set<std::string> names;
-  for (const auto & [child, parent] : options.direct_writers) {
-    if (!detail::valid_frame_name(child) || !detail::valid_frame_name(parent) || child == parent) {
-      throw std::invalid_argument("invalid configured direct edge for " + child);
-    }
-    names.insert(child);
-    names.insert(parent);
-  }
-  std::unordered_set<std::string> checked_children;
-  for (const auto & edge : options.direct_writers) {
-    std::unordered_set<std::string> path;
-    for (auto current = options.direct_writers.find(edge.first);
-      current != options.direct_writers.end() && !checked_children.count(current->first);
-      current = options.direct_writers.find(current->second))
-    {
-      if (!path.insert(current->first).second) {
-        throw std::invalid_argument("cycle in configured direct edges");
-      }
-    }
-    checked_children.merge(path);
-  }
-  if (options.preallocate_configured) {
-    for (const auto & entry : options.capacities) {names.insert(entry.first);}
-  }
-  if (names.size() > options.max_frames) {
-    throw std::invalid_argument("configured rings exceed registry.max_frames");
-  }
-  if (options.max_shm_bytes) {
-    std::uint64_t bytes = registry_backing(options.max_frames, page_size);
-    if (options.preallocate_configured) {
-      for (const auto & [child, capacity] : options.capacities) {
-        if (!options.direct_writers.count(child)) {
-          bytes += reserved_size(ring_size(capacity), page_size);
-        }
-      }
-    }
-    if (!options.direct_writers.empty()) {
-      bytes += reserved_size(detail::DirectControls::size(options.direct_writers.size()), page_size);
-      for (const auto & edge : options.direct_writers) {
-        bytes += reserved_size(ring_size(child_capacity(options, edge.first)), page_size);
-      }
-    }
-    if (bytes > options.max_shm_bytes) {
-      throw std::invalid_argument("buffer.max_shm_bytes is smaller than the startup reservation");
-    }
-  }
-  return options;
+  return 0;
 }
 }  // namespace
 
@@ -106,7 +47,7 @@ struct GraphWriter::Frame
   std::unique_ptr<RingWriter> ring;
   detail::DirectGate * direct{};
   std::uint64_t out_of_order{};
-  std::uint32_t static_slot{};
+  std::uint32_t static_slot{}, owner{};
 };
 
 struct GraphWriter::Batch
@@ -143,14 +84,14 @@ struct GraphWriter::Batch
 };
 
 GraphWriter::GraphWriter(WriterOptions options)
-: page_size_(detail::system_page_size()), options_(checked(std::move(options), page_size_)),
+: page_size_(detail::system_page_size()), options_(detail::checked(std::move(options), page_size_)),
   registry_(std::make_unique<detail::RegistryOwner>(options_))
 {
   frames_.reserve(std::size_t(options_.max_frames) + 1U);
   ids_.reserve(options_.max_frames);
   frames_.emplace_back();
   stats_.allocated = sizeof(DiscoveryHeader) + registry_size(options_.max_frames);
-  stats_.reserved_bytes = registry_backing(options_.max_frames, page_size_);
+  stats_.reserved_bytes = detail::registry_backing(options_.max_frames, page_size_);
   auto reserve_ring = [&](FrameId id, std::uint32_t capacity) {
       frames_[id].ring = std::make_unique<RingWriter>(
         frame_object(registry_->instance_name(), id), id, capacity, false);
@@ -167,7 +108,7 @@ GraphWriter::GraphWriter(WriterOptions options)
     for (const auto & [child, parent] : options_.direct_writers) {
       const auto parent_id = intern(parent);
       const auto child_id = intern(child);
-      const auto capacity = child_capacity(options_, child);
+      const auto capacity = detail::child_capacity(options_, child);
       reserve_ring(child_id, capacity);
       auto & frame = frames_[child_id];
       frame.info.parent = parent_id;
@@ -197,6 +138,11 @@ GraphWriter::GraphWriter(WriterOptions options)
     for (std::size_t i = 1; i < frames_.size(); ++i) {registry_->publish(frames_[i].info);}
     registry_->commit(static_cast<std::uint32_t>(frames_.size() - 1));
   }
+  if (!options_.transform_writers.empty()) {
+    inputs_ = std::make_unique<detail::QueueWorker>(
+      *this, registry_->instance_name(), options_, page_size_, stats_);
+    inputs_->start();
+  }
   registry_->start();
 }
 
@@ -218,6 +164,7 @@ FrameId GraphWriter::intern(const std::string & name)
   Frame frame;
   frame.info.id = id;
   frame.info.name = name;
+  frame.owner = owner_id(options_, name);
   frames_.push_back(std::move(frame));
   try {
     ids_.emplace(name, id);
@@ -230,16 +177,44 @@ FrameId GraphWriter::intern(const std::string & name)
 
 bool GraphWriter::is_delegated(const std::string & child) const noexcept
 {
-  return options_.direct_writers.count(child) != 0;
+  if (!inputs_) {return options_.direct_writers.count(child) != 0;}
+  auto lock = lock_inputs();
+  const auto it = ids_.find(child);
+  return it == ids_.end() ? owner_id(options_, child) != 0 : frames_[it->second].owner != 0;
+}
+
+std::unique_lock<std::mutex> GraphWriter::lock_inputs() const
+{
+  return inputs_ ? std::unique_lock<std::mutex>(inputs_->mutex) : std::unique_lock<std::mutex>();
+}
+
+WriterStats GraphWriter::stats() const noexcept
+{
+  auto lock = lock_inputs();
+  return stats_;
+}
+
+std::vector<QueueStats> GraphWriter::queue_stats() const
+{
+  auto lock = lock_inputs();
+  return inputs_ ? inputs_->stats() : std::vector<QueueStats>{};
 }
 
 Insertion GraphWriter::insert(const std::string & parent, const std::string & child,
   Timestamp timestamp, const Pose & pose, bool is_static)
 {
+  auto lock = lock_inputs();
   return insert(parent, child, timestamp, pose, is_static, nullptr);
 }
 
 std::vector<BatchInsertion> GraphWriter::insert_batch(const std::vector<TransformUpdate> & updates)
+{
+  auto lock = lock_inputs();
+  return insert_from(0, updates);
+}
+
+std::vector<BatchInsertion> GraphWriter::insert_from(std::uint32_t source,
+  const std::vector<TransformUpdate> & updates)
 {
   std::vector<BatchInsertion> results(updates.size());
   Batch batch(*this, updates.size());
@@ -247,7 +222,7 @@ std::vector<BatchInsertion> GraphWriter::insert_batch(const std::vector<Transfor
     const auto & update = updates[i];
     try {
       results[i].result = insert(update.parent, update.child, update.timestamp,
-          update.pose, update.is_static, &batch);
+          update.pose, update.is_static, &batch, source);
     } catch (const std::exception &) {
       results[i].error = std::current_exception();
     }
@@ -256,9 +231,12 @@ std::vector<BatchInsertion> GraphWriter::insert_batch(const std::vector<Transfor
 }
 
 Insertion GraphWriter::insert(const std::string & parent, const std::string & child,
-  Timestamp timestamp, const Pose & pose, bool is_static, Batch * batch)
+  Timestamp timestamp, const Pose & pose, bool is_static, Batch * batch, std::uint32_t source)
 {
-  if (is_delegated(child)) {
+  const auto known_child = ids_.find(child);
+  const auto owner = known_child == ids_.end() ? owner_id(options_, child) :
+    frames_[known_child->second].owner;
+  if (source != owner) {
     if (is_static) {
       ++stats_.received;
       ++stats_.rejected;
@@ -279,7 +257,6 @@ Insertion GraphWriter::insert(const std::string & parent, const std::string & ch
     return reject();
   }
 
-  const auto known_child = ids_.find(child);
   const auto known_parent = ids_.find(parent);
   const auto new_count = static_cast<unsigned>(known_child == ids_.end()) +
     static_cast<unsigned>(known_parent == ids_.end());
@@ -290,6 +267,10 @@ Insertion GraphWriter::insert(const std::string & parent, const std::string & ch
   }
   auto * existing = known_child != ids_.end() && frames_[known_child->second].info.has_buffer ?
     frames_[known_child->second].ring.get() : nullptr;
+  if (!existing && source && !inputs_->can_create(source)) {
+    ++stats_.registry_full;
+    return reject(InsertStatus::registry_full);
+  }
   if (existing && static_cast<bool>(existing->view().header->is_static) != is_static) {
     return reject();
   }
@@ -322,7 +303,7 @@ Insertion GraphWriter::insert(const std::string & parent, const std::string & ch
   std::uint32_t capacity = 0;
   std::size_t previous_bytes = 0;
   if (!existing) {
-    capacity = is_static ? 1U : child_capacity(options_, child);
+    capacity = is_static ? 1U : detail::child_capacity(options_, child);
     const auto * reserved = known_child == ids_.end() ? nullptr :
       frames_[known_child->second].ring.get();
     auto new_bytes = reserved_size(ring_size(capacity), page_size_);
@@ -355,8 +336,10 @@ Insertion GraphWriter::insert(const std::string & parent, const std::string & ch
     };
   FrameId parent_id, id;
   try {
-    parent_id = intern(parent);
-    id = intern(child);
+    // Resolve existing IDs before inserting a name can invalidate map iterators.
+    id = known_child == ids_.end() ? invalid_frame : known_child->second;
+    parent_id = known_parent == ids_.end() ? intern(parent) : known_parent->second;
+    if (id == invalid_frame) {id = intern(child);}
   } catch (...) {
     rollback();
     throw;
@@ -392,6 +375,7 @@ Insertion GraphWriter::insert(const std::string & parent, const std::string & ch
     frame.info.shm_size = ring_size(capacity);
     frame.info.is_static = is_static;
     frame.info.has_buffer = true;
+    if (source) {inputs_->created(source);}
     ++(is_static ? stats_.static_frames : stats_.dynamic_frames);
   }
 
@@ -463,6 +447,7 @@ void GraphWriter::commit_graph_change() noexcept
 
 void GraphWriter::reset()
 {
+  auto lock = lock_inputs();
   if (!registry_->active()) {return;}
   if (direct_) {
     const auto deadline = std::chrono::steady_clock::now() + options_.liveness_lease;
@@ -471,17 +456,19 @@ void GraphWriter::reset()
     }
     for (auto & frame : frames_) {
       if (frame.direct && !frame.direct->drain(frame.info.shm_name, deadline)) {
-        stop();
+        stop_locked();
         throw std::system_error(ETIMEDOUT, std::generic_category(),
                 "could not drain direct writer for " + frame.info.name);
       }
     }
   }
   registry_->begin();
+  if (inputs_) {inputs_->begin_reset();}
   registry_->advance_epoch();
   for (auto & frame : frames_) {
     if (frame.info.has_buffer) {frame.ring->reset();}
   }
+  if (inputs_) {inputs_->end_reset();}
   ++stats_.resets;
   commit_graph_change();
   if (direct_) {
@@ -493,11 +480,22 @@ void GraphWriter::reset()
 
 void GraphWriter::heartbeat() noexcept
 {
+  auto lock = lock_inputs();
   registry_->heartbeat();
 }
 
 void GraphWriter::stop() noexcept
 {
+  {
+    auto lock = lock_inputs();
+    stop_locked();
+  }
+  if (inputs_) {inputs_->join();}
+}
+
+void GraphWriter::stop_locked() noexcept
+{
+  if (inputs_) {inputs_->request_stop();}
   if (!registry_->active()) {return;}
   registry_->stop();
   for (auto & frame : frames_) {
@@ -507,6 +505,7 @@ void GraphWriter::stop() noexcept
 
 Graph GraphWriter::graph() const
 {
+  auto lock = lock_inputs();
   Graph output;
   output.instance_id = registry_->instance_name().substr(1);
   output.revision = registry_->header().revision.load(std::memory_order_relaxed);
@@ -517,6 +516,7 @@ Graph GraphWriter::graph() const
 
 FrameStats GraphWriter::frame_stats(FrameId id) const
 {
+  auto lock = lock_inputs();
   const auto & frame = frames_.at(id);
   FrameStats stats;
   stats.out_of_order = frame.out_of_order;

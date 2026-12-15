@@ -14,6 +14,11 @@
 
 namespace tf2_shm::detail
 {
+std::size_t reserved_size(std::size_t size, std::size_t page_size);
+std::size_t registry_backing(std::uint32_t frames, std::size_t page_size);
+std::uint32_t child_capacity(const WriterOptions & options, const std::string & child);
+WriterOptions checked(WriterOptions options, std::size_t page_size);
+
 inline bool valid_frame_name(std::string_view name)
 {
   return !name.empty() && name.size() < frame_name_bytes && name.front() != '/' &&

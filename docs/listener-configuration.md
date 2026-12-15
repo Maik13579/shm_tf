@@ -83,7 +83,7 @@ Set `buffer.preallocate_configured: true` to reserve the configured dynamic ring
 
 ## Budget `/dev/shm`
 
-`buffer.max_shm_bytes` caps the page-rounded discovery, registry, and ring
+`buffer.max_shm_bytes` caps the page-rounded discovery, registry, direct-writer control and ring
 allocations for the current listener. The default `0` leaves the budget
 unlimited. Startup fails if the discovery, registry, and any preallocated rings
 exceed the budget. A new frame that would exceed it is rejected while existing
@@ -104,5 +104,13 @@ The listener reserves the full capacity of every allocated ring, even if it cont
 | 100 dynamic + 100 static, including discovery/registry  |                  9.48 MiB |
 
 Measure the host page size with `getconf PAGESIZE`. To size a custom configuration, round each object up to a page separately and add the results. The registry uses `64 + 320 × (max_frames + 1)` bytes. A ring of capacity `C` uses `align_up(64 + 16 × C, 64) + 64 × C` bytes before page rounding. Each 192-byte static ring occupies a slot in a shared page, with 21 slots per 4 KiB page. Count one page for each group of up to 21 static rings on those hosts. The discovery object takes one page. Include configured rings when preallocation is enabled.
+
+When you configure one or more direct writers, also budget for **one control
+object per listener**. Its size is `64 + 12 × number_of_direct_rings` bytes on
+the supported platforms, rounded up to a page. On a 4 KiB system, 1–336 direct
+rings add 4 KiB in total for control data. Count both local and relay-imported
+rings. Their dynamic rings are allocated at startup even when
+`preallocate_configured` is false. For example, two direct rings of capacity
+1,024 add `2 × 84 KiB + 4 KiB = 172 KiB` to the discovery and registry budget.
 
 The listener reports page-rounded `reserved_shm_bytes` in `/diagnostics`. Its `allocated_bytes` field reports the sizes before page rounding. Use `df -h /dev/shm` to check total available space, including other applications and old objects that readers may still have mapped. If a replacement listener must start while readers are holding old mappings, allow room for both instances’ live pages. For example, reserve at least 24 MiB for two copies of the 128-ring workload, plus space for other shared-memory users.

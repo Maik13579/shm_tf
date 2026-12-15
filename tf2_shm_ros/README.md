@@ -34,6 +34,19 @@ load the `tf2_shm_ros::LookupProvider` component. The provider uses a read-only 
 
 [Configuration, C++ and Python clients, and measurements](../tf2_shm_client/README.md)
 
+## Run one robot across multiple PCs
+
+Copy the same [robot configuration](config/robot.yaml) to each PC and select
+the local host at launch. This starts the listener and native relay and
+reserves the imported and locally direct rings automatically.
+
+```bash
+ros2 launch tf2_shm_ros distributed.launch.py config:=robot.yaml host:=navigation
+```
+
+See [One robot, multiple PCs](../docs/distributed.md) for the frame ownership
+rules, composition, and how to check the connections.
+
 ## Broadcast dynamic transforms
 
 `tf2_shm_ros::TransformBroadcaster` accepts the same node, QoS, publisher options,

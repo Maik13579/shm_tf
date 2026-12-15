@@ -30,7 +30,24 @@ producer to write directly. The listener ignores `/tf` for reserved children,
 even if their direct writer is offline, so their shared history then stops
 updating.
 
-## Set up the producer
+## Choose a producer
+
+| Where the transform comes from | How to write it |
+| --- | --- |
+| Your own node already calls `sendTransform()` | Use the [C++](../tf2_shm_ros/README.md#broadcast-dynamic-transforms) or [Python](../tf2_shm_ros_py/README.md#broadcast-dynamic-transforms) broadcaster. |
+| A node publishes odometry, a pose or a transform message | Use a [bridge component](../tf2_shm_bridge/README.md#bridge-a-ros-topic) or its [C++ writer](../tf2_shm_bridge/README.md#write-from-c). |
+| Mobile base odometry | Select an [adapted ros2_control controller](../adapted/tf2_shm_controllers/README.md). |
+| A local or global EKF or UKF | Run the [adapted robot_localization filter](../adapted/tf2_shm_robot_localization/README.md). |
+| Movable joints in a URDF | Use the [adapted robot state publisher and YAML generator](../adapted/tf2_shm_robot_state_publisher/README.md). |
+| Gazebo pose arrays | Use the [Gazebo bridge](../adapted/tf2_shm_gz_bridge/README.md). |
+| A producer on another PC | Let the [relay](distributed.md) claim the imported ring. |
+
+A topic bridge still waits for the input message. Writing inside the controller
+or filter avoids that extra hop. Choose one writer for each child. For example,
+when an EKF produces filtered odometry, feed it wheel odometry and let only
+the EKF write `odom → base_link`. [Example with a controller and global EKF](examples/README.md)
+
+## Set up your own ROS broadcaster
 
 1. List your selected edges at listener startup. `buffer.direct_writers` maps
    each child frame to its parent. [Listener YAML example](listener-configuration.md#write-a-fixed-edge-directly)

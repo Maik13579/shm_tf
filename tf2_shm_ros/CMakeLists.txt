@@ -56,6 +56,8 @@ if(BUILD_TESTING)
   find_package(ament_cmake_pytest REQUIRED)
   ament_add_pytest_test(lookup_provider_test test/test_lookup_provider.py TIMEOUT 40
     ENV PYTHONDONTWRITEBYTECODE=1 "TF2_SHM_PROVIDER=$<TARGET_FILE:tf2_shm_lookup_provider>")
+  ament_add_pytest_test(distributed_launch_test test/test_distributed_launch.py TIMEOUT 60
+    ENV PYTHONDONTWRITEBYTECODE=1)
   ament_add_gtest(compatibility_test test/compatibility_test.cpp)
   target_link_libraries(compatibility_test tf2_shm_ros tf2::tf2)
   ament_add_gtest(timed_lookup_test test/timed_lookup_test.cpp)

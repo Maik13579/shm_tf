@@ -1,0 +1,13 @@
+port: 18500
+hosts:
+  control:
+    address: 192.168.1.10
+    frames:
+      base_link: odom
+  navigation:
+    address: 192.168.1.11
+    frames:
+      odom: map
+  perception:
+    address: 192.168.1.12
+    frames: {}

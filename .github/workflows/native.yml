@@ -84,6 +84,33 @@ jobs:
           cmake --build build/native/consumer
           ctest --test-dir build/native/consumer --output-on-failure --no-tests=error
 
+      - name: Check out yaml-cpp for the native relay
+        if: inputs.language == 'cpp'
+        uses: actions/checkout@v4
+        with:
+          repository: jbeder/yaml-cpp
+          ref: 0.8.0
+          path: build/native/yaml-cpp-src
+          persist-credentials: false
+
+      - name: Build and test the relay without ROS
+        if: inputs.language == 'cpp'
+        run: |
+          cmake -S build/native/yaml-cpp-src -B build/native/yaml-cpp \
+            -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$PWD/build/native/deps" \
+            -DCMAKE_POSITION_INDEPENDENT_CODE=ON -DYAML_CPP_BUILD_TESTS=OFF -DYAML_CPP_BUILD_TOOLS=OFF
+          cmake --build build/native/yaml-cpp
+          cmake --install build/native/yaml-cpp
+          cmake -S tf2_shm_relay -B build/native/relay -DCMAKE_BUILD_TYPE=Release \
+            -DBUILD_TESTING=ON -DCMAKE_INSTALL_PREFIX="$PWD/build/native/install" \
+            -DCMAKE_PREFIX_PATH="$PWD/build/native/install;$PWD/build/native/deps"
+          cmake --build build/native/relay
+          ctest --test-dir build/native/relay --output-on-failure --no-tests=error
+          cmake --install build/native/relay
+          export LD_LIBRARY_PATH="$PWD/build/native/install/lib"
+          tf_relay="$PWD/build/native/install/bin/tf2_shm_relay"
+          "$tf_relay" --config tf2_shm_ros/config/robot.yaml --host navigation --print-reservations
+
       - name: Build and install the native Python bindings
         if: inputs.language != 'cpp'
         run: |

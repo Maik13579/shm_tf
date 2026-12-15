@@ -10,6 +10,8 @@ Forthcoming
   deferred transform lookup and availability services.
 * Support two-time ``waitForTransform()`` calls through a fixed frame with one
   timeout and cancellation handle.
+* Add ``distributed.launch.py`` to start the listener and native relay with
+  direct ring reservations derived from one shared robot configuration.
 * Trace the end of each listener TF message so the summary can match batched
   samples and discard rejected inputs at the message boundary.
 

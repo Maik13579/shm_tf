@@ -18,7 +18,7 @@ find_package(tf2_ros REQUIRED)
 find_package(tf2_shm_core REQUIRED)
 
 add_library(tf2_shm_ros SHARED src/buffer.cpp src/async_buffer.cpp src/frame_graph.cpp src/listener.cpp)
-target_sources(tf2_shm_ros PRIVATE src/transform_broadcaster.cpp)
+target_sources(tf2_shm_ros PRIVATE src/compatible_buffer.cpp src/transform_broadcaster.cpp)
 target_compile_features(tf2_shm_ros PUBLIC cxx_std_17)
 target_compile_options(tf2_shm_ros PRIVATE -Wall -Wextra -Wpedantic)
 target_include_directories(tf2_shm_ros PUBLIC
@@ -54,6 +54,14 @@ if(BUILD_TESTING)
   target_compile_definitions(listener_config_test PRIVATE
     TF2_SHM_LISTENER_CONFIG="${CMAKE_CURRENT_SOURCE_DIR}/config/listener.yaml")
   find_package(message_filters REQUIRED)
+  find_package(laser_geometry REQUIRED)
+  find_package(rclcpp_lifecycle REQUIRED)
+  find_package(sensor_msgs REQUIRED)
+  find_package(tf2_geometry_msgs REQUIRED)
+  ament_add_gtest(compatible_buffer_test test/compatible_buffer_test.cpp)
+  target_link_libraries(compatible_buffer_test tf2_shm_ros laser_geometry::laser_geometry
+    message_filters::message_filters rclcpp_lifecycle::rclcpp_lifecycle
+    tf2_geometry_msgs::tf2_geometry_msgs ${sensor_msgs_TARGETS})
   ament_add_gtest(async_compatibility_test test/async_compatibility_test.cpp)
   target_link_libraries(async_compatibility_test tf2_shm_ros message_filters::message_filters)
 endif()

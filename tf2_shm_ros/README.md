@@ -4,6 +4,25 @@
 
 Use this package to ingest `/tf` and `/tf_static` from ROS 2 or to read the shared history through the C++ TF2 API. The listener is available as the `tf2_shm_listener` executable and the `tf2_shm_ros::Listener` component.
 
+## Pass a shared reader to existing TF2 code
+
+Some libraries, including Nav2 pose utilities, take a `tf2_ros::Buffer &` or
+`std::shared_ptr<tf2_ros::Buffer>`. Create a `CompatibleBuffer` where the
+application creates its buffer and pass it to the existing code.
+
+```cpp
+#include <tf2_shm_ros/compatible_buffer.hpp>
+
+std::shared_ptr<tf2_ros::Buffer> buffer =
+  std::make_shared<tf2_shm_ros::CompatibleBuffer>(*node);
+auto pose = buffer->lookupTransform("map", "base_link", tf2::TimePointZero);
+```
+
+Run the shared listener separately. **Do not attach a TF2 TransformListener**
+to this buffer. The adapter handles virtual reads and stock message filters.
+Some TF2 methods access local state directly. Check the
+[API limits](../docs/api/ros-cpp.md#compatiblebuffer) before using it with a library.
+
 ## Broadcast dynamic transforms
 
 `tf2_shm_ros::TransformBroadcaster` accepts the same node, QoS, publisher options,
@@ -50,7 +69,7 @@ const auto timeout = rclcpp::Duration::from_seconds(0.1);
 const auto tf = buffer.lookupTransform("map", "robot/lidar", stamp, timeout);
 ```
 
-Use `buffer.native()` for frame handles, matrices, or batches. Integrations that require a concrete `tf2_ros::Buffer` need an adapter.
+Use `buffer.native()` for frame handles, matrices, or batches.
 
 Set `options.use_shared_backend = false` to give this buffer its own local
 cache. With the default settings, `clear()` evicts the cache for all buffers in

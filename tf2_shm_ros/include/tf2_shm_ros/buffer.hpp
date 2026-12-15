@@ -152,6 +152,10 @@ public:
   const tf2_shm::Buffer & native() const noexcept {return *native_;}
 
 private:
+  friend class CompatibleBuffer;
+  Buffer(rclcpp::node_interfaces::NodeBaseInterface::SharedPtr base,
+    rclcpp::node_interfaces::NodeTimersInterface::SharedPtr timers, BufferOptions options,
+    rclcpp::CallbackGroup::SharedPtr group);
   struct AsyncState;
   tf2_ros::TransformStampedFuture wait(const std::string & target, const std::string & source,
     const tf2::TimePoint & time, const tf2::Duration & timeout,

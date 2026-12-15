@@ -67,15 +67,17 @@ thread_local const AsyncScope * AsyncScope::current_ = nullptr;
 
 // Rolling bundles the same two node interfaces into a single constructor argument.
 template<typename TimerType = tf2_ros::CreateTimerROS>
-Timer::SharedPtr make_ros_timer(rclcpp::Node & node)
+Timer::SharedPtr make_ros_timer(rclcpp::node_interfaces::NodeBaseInterface::SharedPtr base,
+  rclcpp::node_interfaces::NodeTimersInterface::SharedPtr timers,
+  rclcpp::CallbackGroup::SharedPtr group = {})
 {
-  auto base = node.get_node_base_interface();
-  auto timers = node.get_node_timers_interface();
-  if constexpr (std::is_constructible_v<TimerType, decltype(base), decltype(timers)>) {
-    return std::make_shared<TimerType>(std::move(base), std::move(timers));
+  if constexpr (std::is_constructible_v<TimerType, decltype(base), decltype(timers),
+    decltype(group)>)
+  {
+    return std::make_shared<TimerType>(std::move(base), std::move(timers), std::move(group));
   } else {
     return std::make_shared<TimerType>(
-      typename TimerType::RequiredInterfaces{std::move(base), std::move(timers)});
+      typename TimerType::RequiredInterfaces{std::move(base), std::move(timers)}, std::move(group));
   }
 }
 
@@ -373,10 +375,16 @@ void Buffer::bind_shutdown(rclcpp::Context::SharedPtr context)
 }
 
 Buffer::Buffer(rclcpp::Node & node, BufferOptions options)
-: Buffer(std::move(options), node.get_node_base_interface()->get_context())
+: Buffer(node.get_node_base_interface(), node.get_node_timers_interface(), std::move(options), {})
+{}
+
+Buffer::Buffer(rclcpp::node_interfaces::NodeBaseInterface::SharedPtr base,
+  rclcpp::node_interfaces::NodeTimersInterface::SharedPtr timers, BufferOptions options,
+  rclcpp::CallbackGroup::SharedPtr group)
+: Buffer(std::move(options), base->get_context())
 {
-  setCreateTimerInterface(make_ros_timer(node));
-  bind_shutdown(node.get_node_base_interface()->get_context());
+  setCreateTimerInterface(make_ros_timer(base, std::move(timers), std::move(group)));
+  bind_shutdown(base->get_context());
 }
 
 Buffer::Buffer(rclcpp::Clock::SharedPtr clock, tf2::Duration, rclcpp::Node::SharedPtr node,
@@ -390,7 +398,8 @@ Buffer::Buffer(rclcpp::Clock::SharedPtr clock, tf2::Duration, rclcpp::Node::Shar
     if (context->is_valid()) {bind_shutdown(std::move(context));}
     return;
   }
-  setCreateTimerInterface(make_ros_timer(*node));
+  setCreateTimerInterface(make_ros_timer(
+      node->get_node_base_interface(), node->get_node_timers_interface()));
   std::weak_ptr<const tf2_shm::Buffer> reader = native_;
   frames_service_ = create_frame_service(*node,
       [reader](const tf2_msgs::srv::FrameGraph::Request::SharedPtr,

@@ -125,6 +125,58 @@ Read the TF2 compatibility flag.
 
 Return the underlying read-only client for handles, observations, matrices, and native batches. See the [native C++ reference](cpp.md).
 
+## CompatibleBuffer
+
+Use [`tf2_shm_ros::CompatibleBuffer`](../../tf2_shm_ros/include/tf2_shm_ros/compatible_buffer.hpp)
+when a library requires a `tf2_ros::Buffer` or `tf2::BufferCore` reference or
+pointer. Prefer `tf2_shm_ros::Buffer` when you control the consumer. It also
+provides direct access to frame metadata, velocity, and native operations.
+
+### `CompatibleBuffer(node, options = {}, callback_group = {})`
+
+Pass a regular or lifecycle node by reference. The adapter uses the node's
+clock, context and domain, with the same namespace options as `Buffer`.
+A ready callback can run inline. Deferred callbacks run on the node's executor
+in the supplied group or the default group. Spin that group to deliver them.
+
+```cpp
+#include <tf2_shm_ros/compatible_buffer.hpp>
+
+tf2_shm_ros::BufferOptions options;
+options.shm_namespace = "robot_a";
+auto group = node->create_callback_group(rclcpp::CallbackGroupType::MutuallyExclusive);
+std::shared_ptr<tf2_ros::Buffer> buffer =
+  std::make_shared<tf2_shm_ros::CompatibleBuffer>(*node, options, group);
+```
+
+### `CompatibleBuffer(clock, options = {})`
+
+Use the default ROS context. Without a timer interface, deferred callbacks
+can run on a background thread. For executor delivery, use the node constructor
+or call `setCreateTimerInterface(timer)` **on the adapter** before passing it
+to the library. The setter on `tf2_ros::Buffer` is non-virtual and only
+configures the stock buffer.
+
+### Which calls use shared memory?
+
+- Simple and two-time `lookupTransform()` and `canTransform()`, with or without
+  timeouts, use the shared history. This includes `transform()` and
+  `laser_geometry` calls that use these lookups.
+- `waitForTransform()` and `cancel()` support the stock `tf2_ros::MessageFilter`.
+  Timeouts use the same monotonic deadlines as the direct reader.
+- `getAllFrameNames()` reads the shared graph. `clear()` invalidates the
+  process-local reader cache and leaves the listener's history intact.
+- `isUsingDedicatedThread()` returns true because the separate listener can
+  supply transforms while the caller waits. The adapter creates no local TF
+  subscriptions or listener thread.
+
+**Limitations.** The application must let you supply the buffer. Creating
+the adapter does not replace buffers constructed internally by other nodes.
+Never attach a `tf2_ros::TransformListener` to it. Non-virtual calls through
+stock types, including `setTransform()`, `_getFrameStrings()`, `_getParent()`,
+`allFramesAsYAML()`, `lookupVelocity()` and `addTransformableRequest()`,
+operate on TF2's own local state. Shared lookups never fall back to that state.
+
 ## TransformBroadcaster
 
 ### `TransformBroadcaster(node[, qos, publisher_options, options])`

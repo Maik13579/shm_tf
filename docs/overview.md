@@ -25,7 +25,7 @@ request the latest available transform.
 With `tf2_shm`, one listener fills a shared-memory history for applications
 on the same Linux host. The applications read that history directly. Existing
 publishers can keep publishing TF. Programs without ROS can use a native
-writer to supply the history and native C, C++, or Python readers to query it.
+writer to supply the history and native C, C++, Python, or Rust readers to query it.
 
 ![ROS TF broadcasters send transforms to one listener. The listener writes a shared history that C, C++, and Python clients read.](images/tf-shared-history.png)
 

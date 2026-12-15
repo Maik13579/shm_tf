@@ -2,7 +2,7 @@
 
 Use `tf2_shm_model` to define fixed mounts, sensor offsets and calibration
 frames once at startup. The same loaders work in the ROS listener and in native
-C++, C and Python applications. No extra process is needed.
+C++, C, Python and Rust applications. No extra process is needed.
 
 ## Load files with the native server
 
@@ -267,3 +267,20 @@ tf2_shm_status load_robot(tf2_shm_writer *writer)
 `tf2_shm_model_load_string(model, text, format, prefix)` accepts in-memory
 input. Use `tf2_shm_model_add(model, parent, child, &pose)` for a fixed pose.
 Pass `NULL` for an empty prefix.
+
+## Rust
+
+Build the [C library](native/install.md#c-library) with
+`-DTF2_SHM_WITH_MODEL=ON` and enable the Rust crate's `model` feature.
+The C library determines which file formats are available.
+With a mutable `GraphWriter` named `owner`, load the base description first
+and override individual mounts from a second file.
+
+```rust
+let mut model = tf2_shm::Model::new()?;
+model.load_file("robot.urdf", "")?;
+model.load_file("calibration.yaml", "")?;
+model.apply(&mut owner)?;
+```
+
+See the [Rust model API](api/rust.md#static-models) for inspecting the result.

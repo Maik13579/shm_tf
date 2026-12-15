@@ -1,13 +1,12 @@
 # Install the native libraries and tools
 
 Start with the C++ core below. You can also install the [C library](#c-library),
-[Python bindings](#native-python), [native graph server](../../tf2_shm_server/README.md#build-without-ros)
+[Python bindings](#native-python), [Rust crate](#native-rust), [native graph server](../../tf2_shm_server/README.md#build-without-ros)
 or [TCP relay](../../tf2_shm_relay/README.md#build-without-ros).
 
 ## C++ core
 
-Build the C++ core once for native use. Then follow the C or Python section
-if you need either of those interfaces.
+Build the C++ core once for native use. For Rust, install the C library next.
 
 From the repository root, build with CMake 3.16 or later, a C++17 toolchain,
 and Eigen 3.3 or later.
@@ -46,6 +45,20 @@ cmake --install build/standalone/c
 
 The library uses the C++ runtime. A program that links against the installed
 library can use a C compiler and the public C header.
+
+## Native Rust
+
+[Install the C library](#c-library) from this checkout first. Use stable Rust
+with Cargo, Clang and libclang development headers. Cargo generates the
+bindings from the installed headers. Run from the repository root.
+
+```bash
+export TF2_SHM_PREFIX="$PWD/build/standalone/install"
+export LD_LIBRARY_PATH="$TF2_SHM_PREFIX/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+cargo run --manifest-path tf2_shm_rust/Cargo.toml --locked --example lookup
+```
+
+[Use Rust in your application](rust.md) or [browse the Rust API](../api/rust.md).
 
 ## Native Python
 

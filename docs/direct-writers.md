@@ -41,7 +41,8 @@ buffer:
 With an embedded owner, pass the same mapping to `GraphWriter`. Open a
 `DirectRingWriter` in the producer and reuse it across samples. Reopen it
 after an owner restart. See [C](native/c.md#write-one-configured-edge),
-[C++](native/cpp.md#write-one-configured-edge) or
+[C++](native/cpp.md#write-one-configured-edge),
+[Rust](native/rust.md#write-one-configured-edge) or
 [Python](native/python.md#write-one-configured-edge).
 
 ## ROS 2 producers

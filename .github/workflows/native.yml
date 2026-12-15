@@ -27,7 +27,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: actions/setup-python@v5
-        if: inputs.language != 'cpp'
+        if: inputs.language == 'python' || inputs.language == 'c'
         with:
           python-version: '3.12'
 
@@ -59,7 +59,7 @@ jobs:
               https://github.com/google/googletest/archive/refs/tags/v1.14.0.tar.gz \
               8ad598c73ad796e0d8280b082cebd82a630d73e73cd3c70057938a6501bba5d7 \
               -DBUILD_GMOCK=OFF
-          else
+          elif [[ "$NATIVE_LANGUAGE" != rust ]]; then
             install_dependency pybind11 \
               https://github.com/pybind/pybind11/archive/refs/tags/v2.13.6.tar.gz \
               e08cb87f4773da97fa7b5f035de8763abc656d87d5773e62f6da0587d1f0ec20 \
@@ -138,7 +138,7 @@ jobs:
           "$prefix/bin/tf2_shm_server" --help
 
       - name: Build and install the native Python bindings
-        if: inputs.language != 'cpp'
+        if: inputs.language == 'python' || inputs.language == 'c'
         run: |
           cmake -S tf2_shm_py -B build/native/python -DCMAKE_BUILD_TYPE=Release \
             -DTF2_SHM_STANDALONE=ON -DCMAKE_PREFIX_PATH="$PWD/build/native/install;$PWD/build/native/deps" \
@@ -154,7 +154,7 @@ jobs:
           python3 tf2_shm_py/test/test_standalone.py
 
       - name: Build and test the C API and installed example
-        if: inputs.language == 'c'
+        if: inputs.language == 'c' || inputs.language == 'rust'
         run: |
           prefix="$PWD/build/native/install"
           cmake -S tf2_shm_c -B build/native/c -DCMAKE_BUILD_TYPE=Release \
@@ -165,6 +165,40 @@ jobs:
           cmake --install build/native/c
           cmake -S tf2_shm_c/examples -B build/native/c-example -DCMAKE_PREFIX_PATH="$prefix"
           cmake --build build/native/c-example
+
+      - name: Read Python transforms from the C example
+        if: inputs.language == 'c'
+        run: |
+          prefix="$PWD/build/native/install"
           export PYTHONPATH="$prefix/lib/python3.12/site-packages"
           export LD_LIBRARY_PATH="$prefix/lib"
           python3 tf2_shm_c/test/python_interop.py build/native/c-example/read_pose
+
+      - name: Check the Rust workspace against the installed C library
+        if: inputs.language == 'rust'
+        run: |
+          export TF2_SHM_PREFIX="$PWD/build/native/install"
+          export LD_LIBRARY_PATH="$TF2_SHM_PREFIX/lib"
+          cd tf2_shm_rust
+          cargo fmt --all -- --check
+          cargo clippy --locked --workspace --all-targets -- -D warnings
+          cargo test --locked --workspace
+          cargo run --locked --example lookup
+
+      - name: Test Rust static models with external file parsers disabled
+        if: inputs.language == 'rust'
+        run: |
+          export TF2_SHM_PREFIX="$PWD/build/native/install"
+          export LD_LIBRARY_PATH="$TF2_SHM_PREFIX/lib"
+          cmake -S tf2_shm_model -B build/native/model -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_PREFIX_PATH="$TF2_SHM_PREFIX;$PWD/build/native/deps" \
+            -DCMAKE_INSTALL_PREFIX="$TF2_SHM_PREFIX" -DBUILD_TESTING=OFF -DTF2_SHM_MODEL_WITH_YAML=OFF \
+            -DTF2_SHM_MODEL_WITH_URDF=OFF -DTF2_SHM_MODEL_WITH_JSON=OFF
+          cmake --build build/native/model
+          cmake --install build/native/model
+          cmake -S tf2_shm_c -B build/native/c -DTF2_SHM_WITH_MODEL=ON
+          cmake --build build/native/c
+          cmake --install build/native/c
+          cd tf2_shm_rust
+          cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
+          cargo test --locked --workspace --all-features

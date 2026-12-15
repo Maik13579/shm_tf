@@ -1,4 +1,5 @@
 /build/
+/tf2_shm_rust/target/
 /install/
 /log/
 __pycache__/

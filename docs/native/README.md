@@ -6,7 +6,7 @@ same shared memory to read or write transforms. Choose how to run the owner.
 | If you want to… | Start here |
 | --- | --- |
 | Run a server from YAML | [Standalone server](../../tf2_shm_server/README.md) |
-| Keep the graph in an existing application | [C](c.md), [C++](cpp.md) or [Python](python.md) |
+| Keep the graph in an existing application | [C](c.md), [C++](cpp.md), [Python](python.md) or [Rust](rust.md) |
 | Read an existing graph | Open a [buffer](../api/README.md#native) with the same domain, prefix and namespace. |
 
 ## Try a lookup in Python

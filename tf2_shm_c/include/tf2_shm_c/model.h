@@ -32,6 +32,17 @@ TF2_SHM_MODEL_API tf2_shm_status tf2_shm_model_load_string(
 TF2_SHM_MODEL_API tf2_shm_status tf2_shm_model_add(
   tf2_shm_model *model, const char *parent, const char *child, const tf2_shm_pose *pose);
 
+/** Merge an already parsed model. Later definitions win by child. */
+TF2_SHM_MODEL_API tf2_shm_status tf2_shm_model_merge(
+  tf2_shm_model *model, const tf2_shm_model *other);
+
+/** Return the edge count. The model must remain alive while reading edges. */
+TF2_SHM_MODEL_API size_t tf2_shm_model_size(const tf2_shm_model *model);
+
+/** Read one edge. Names are borrowed until the next mutation or destruction. */
+TF2_SHM_MODEL_API tf2_shm_status tf2_shm_model_get(
+  const tf2_shm_model *model, size_t index, tf2_shm_transform_update *out);
+
 /** Validate against the writer and submit a single batch. Storage errors can be partial. */
 TF2_SHM_MODEL_API tf2_shm_status tf2_shm_model_apply(
   const tf2_shm_model *model, tf2_shm_writer *writer);

@@ -2,6 +2,10 @@
 Changelog for package tf2_shm_cli
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+0.4.0 (2026-12-15)
+------------------
+* Align the CLI version with the ``tf2_shm`` 0.4.0 release.
+
 0.3.0 (2026-12-13)
 ------------------
 * Report the listener and client registry ABI versions in

@@ -2,6 +2,10 @@
 Changelog for package tf2_shm_ros_py
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+0.4.0 (2026-12-15)
+------------------
+* Align the Python ROS wrapper version with the ``tf2_shm`` 0.4.0 release.
+
 0.3.0 (2026-12-13)
 ------------------
 * Add ``TransformBroadcaster.sendTransformBatch()`` with a per-transform

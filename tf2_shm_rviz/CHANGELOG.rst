@@ -2,8 +2,8 @@
 Changelog for package tf2_shm_rviz
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-Forthcoming
------------
+0.4.0 (2026-12-15)
+------------------
 * Add adapted TF, RobotModel, and LaserScan displays that work with either
   RViz's stock TF transformer or Shared Memory TF.
 * Preserve the stock controls and rendering, including motion compensation

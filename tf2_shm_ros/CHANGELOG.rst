@@ -2,20 +2,22 @@
 Changelog for package tf2_shm_ros
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-Forthcoming
------------
-* Load fixed transforms from ordered model files and expanded robot descriptions
-  before starting the listener's subscriptions.
-* Add ``CompatibleBuffer`` for shared-memory lookups through concrete TF2
-  buffer types, including stock message filters and lifecycle callback groups.
-* Add the read-only ``tf2_shm_lookup_provider`` component and executable with
-  deferred transform lookup and availability services.
-* Support two-time ``waitForTransform()`` calls through a fixed frame with one
-  timeout and cancellation handle.
+0.4.0 (2026-12-15)
+------------------
+* Load fixed transforms from ``model.files`` and ``robot_description``
+  before the listener subscribes to TF. Later definitions override earlier
+  ones for the same child frame.
+* Add ``CompatibleBuffer`` for libraries that accept a ``tf2_ros::Buffer``.
+  Support stock message filters and callback groups on lifecycle nodes.
+* Support two-time ``waitForTransform()`` calls through a fixed frame with
+  one deadline and cancellation handle.
+* Add the read-only ``tf2_shm_lookup_provider`` component and executable.
+  Defer lookup and availability responses while keeping the executor free
+  to handle other requests.
 * Add ``distributed.launch.py`` to start the listener and native relay with
-  direct ring reservations derived from one shared robot configuration.
-* Trace the end of each listener TF message so the summary can match batched
-  samples and discard rejected inputs at the message boundary.
+  direct ring reservations derived from a shared robot configuration.
+* Trace the end of each listener TF message so the trace summary can match
+  batched samples and discard rejected inputs at the message boundary.
 
 0.3.0 (2026-12-13)
 ------------------

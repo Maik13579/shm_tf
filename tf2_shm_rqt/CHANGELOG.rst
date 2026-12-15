@@ -2,6 +2,10 @@
 Changelog for package tf2_shm_rqt
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+0.4.0 (2026-12-15)
+------------------
+* Align the rqt plugin version with the ``tf2_shm`` 0.4.0 release.
+
 0.3.0 (2026-12-13)
 ------------------
 * Align the plugin package version with the ``tf2_shm`` 0.3.0 release

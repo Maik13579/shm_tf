@@ -2,9 +2,11 @@
 Changelog for package tf2_shm_c
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-Forthcoming
------------
-* Add optional ``tf2_shm_model`` handles to load and apply static transforms.
+0.4.0 (2026-12-15)
+------------------
+* Add the optional ``tf2_shm_model`` handle in ``tf2_shm_c/model.h``.
+  Load fixed transforms from files or strings, add poses in code and
+  apply the combined model to a graph writer in one batch.
 
 0.3.0 (2026-12-13)
 ------------------

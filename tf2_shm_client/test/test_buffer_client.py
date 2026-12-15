@@ -37,9 +37,13 @@ def test_response_cancel_close_and_timeouts():
             rclpy.spin_until_future_complete(node, future, timeout_sec=2)
             assert future.result().header.stamp.nanosec == 42
             future = client.lookup_transform_async('past', 'base')
-            rclpy.spin_until_future_complete(node, future, timeout_sec=2)
+            # Rolling propagates the future's exception during spin. Older rclpy
+            # versions surface it when reading the result.
             with pytest.raises(ExtrapolationException):
+                rclpy.spin_until_future_complete(node, future, timeout_sec=2)
                 future.result()
+            assert future.done()
+
             async def read():
                 transform = await client.lookup_transform_async('map', 'base', Time(nanoseconds=77))
                 return transform.header.stamp.nanosec

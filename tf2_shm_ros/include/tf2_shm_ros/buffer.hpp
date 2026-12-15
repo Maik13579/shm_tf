@@ -102,6 +102,16 @@ public:
     const std::string & source, const rclcpp::Time & time, const rclcpp::Duration & timeout,
     tf2_ros::TransformReadyCallback callback);
 
+  /// Observe both legs of a time-travel lookup under one deadline and cancellation handle.
+  tf2_ros::TransformStampedFuture waitForTransform(const std::string & target,
+    const tf2::TimePoint & target_time, const std::string & source,
+    const tf2::TimePoint & source_time, const std::string & fixed,
+    const tf2::Duration & timeout, tf2_ros::TransformReadyCallback callback);
+  tf2_ros::TransformStampedFuture waitForTransform(const std::string & target,
+    const rclcpp::Time & target_time, const std::string & source,
+    const rclcpp::Time & source_time, const std::string & fixed,
+    const rclcpp::Duration & timeout, tf2_ros::TransformReadyCallback callback);
+
   /// Suppress delivery of a pending callback and release its lookup.
   void cancel(const tf2_ros::TransformStampedFuture & future) override;
   /// Use the caller's executor for deferred callback delivery.
@@ -143,6 +153,10 @@ public:
 
 private:
   struct AsyncState;
+  tf2_ros::TransformStampedFuture wait(const std::string & target, const std::string & source,
+    const tf2::TimePoint & time, const tf2::Duration & timeout,
+    tf2_ros::TransformReadyCallback callback, const std::string * fixed,
+    const tf2::TimePoint & target_time);
   Buffer(BufferOptions options, rclcpp::Context::SharedPtr context);
   void bind_shutdown(rclcpp::Context::SharedPtr context);
   std::shared_ptr<tf2_shm::Buffer> native_;

@@ -34,6 +34,13 @@ Return a `VelocityStamped` for a tracking frame relative to an observation frame
 
 Return a `tf2_ros::TransformStampedFuture`. Completion can be inline for a ready transform. Deferred completion uses the configured timer interface when available. The timeout uses a monotonic deadline. See the [MessageFilter example](../../tf2_shm_ros/README.md#use-a-messagefilter).
 
+### `Buffer::waitForTransform(target, target_time, source, source_time, fixed, timeout, callback)`
+
+Wait for both legs of a two-time lookup through the fixed frame. One future,
+deadline and cancellation handle cover the entire lookup. Both TF2 and rclcpp
+time types are supported. Construct the buffer with a node to deliver deferred
+callbacks on its executor. A ready result can invoke the callback inline.
+
 ### `Buffer::cancel(future)`
 
 Cancel a pending transform wait and suppress its callback if delivery has not started.

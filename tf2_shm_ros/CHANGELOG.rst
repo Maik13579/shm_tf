@@ -4,6 +4,8 @@ Changelog for package tf2_shm_ros
 
 Forthcoming
 -----------
+* Support two-time ``waitForTransform()`` calls through a fixed frame with one
+  timeout and cancellation handle.
 * Trace the end of each listener TF message so the summary can match batched
   samples and discard rejected inputs at the message boundary.
 

@@ -380,3 +380,31 @@ TEST(AsyncBuffer, RosContextShutdownInterruptsSynchronousLookups)
   ASSERT_EQ(deferred.wait_for(1s), std::future_status::ready);
   EXPECT_THROW(deferred.get(), tf2::LookupException);
 }
+
+TEST(AsyncBuffer, FullWaitUsesBothStampsAndOneCancellationHandle)
+{
+  for (const bool vector_wait : {false, true}) {
+    Namespace ns;
+    ns.client.use_futex_waitv = vector_wait;
+    tf2_shm::GraphWriter writer(ns.writer);
+    tf2_shm_ros::Buffer buffer(ns.client);
+    insert(writer, 10, 1);
+    auto future = buffer.waitForTransform("sensor", stamp(30), "sensor", stamp(20), "map", 2s, {});
+    insert(writer, 20, 2);
+    EXPECT_EQ(future.wait_for(5ms), std::future_status::timeout);
+    insert(writer, 30, 3);
+    ASSERT_EQ(future.wait_for(1s), std::future_status::ready);
+    EXPECT_DOUBLE_EQ(future.get().transform.translation.x, -1.0);
+    EXPECT_EQ(future.get().header.stamp.nanosec, 30U);
+    auto immediate = buffer.waitForTransform("sensor", rclcpp::Time(30), "sensor",
+        rclcpp::Time(20), "map", rclcpp::Duration::from_seconds(1), {});
+    EXPECT_EQ(immediate.get(), future.get());
+    auto invalid = buffer.waitForTransform("sensor", stamp(30), "sensor", stamp(20), "", 1s, {});
+    EXPECT_THROW(invalid.get(), tf2::InvalidArgumentException);
+    auto timed = buffer.waitForTransform("sensor", stamp(40), "sensor", stamp(20), "map", 10ms, {});
+    EXPECT_THROW(timed.get(), tf2::TimeoutException);
+    auto pending = buffer.waitForTransform("sensor", stamp(40), "sensor", stamp(20), "map", 1s, {});
+    buffer.cancel(pending);
+    EXPECT_THROW(pending.get(), tf2::LookupException);
+  }
+}

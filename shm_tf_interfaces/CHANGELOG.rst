@@ -2,6 +2,12 @@
 Changelog for package shm_tf_interfaces
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+0.6.0 (2026-12-16)
+------------------
+* Rename ``tf2_shm_interfaces`` to ``shm_tf_interfaces``.
+* Update service and message types to use ``shm_tf_interfaces``. Rebuild
+  clients and providers together to use the same ROS 2 types.
+
 0.5.0 (2026-12-15)
 ------------------
 * Align the package version with the ``shm_tf`` 0.5.0 release.

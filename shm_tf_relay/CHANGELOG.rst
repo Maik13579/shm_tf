@@ -2,6 +2,12 @@
 Changelog for package shm_tf_relay
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+0.6.0 (2026-12-16)
+------------------
+* Rename ``tf2_shm_relay`` to ``shm_tf_relay``.
+* Update startup scripts to run ``shm_tf_relay`` and match the local
+  graph owner's shared memory prefix on each host.
+
 0.5.0 (2026-12-15)
 ------------------
 * Relay dynamically discovered child frames by prefix. Preserve each

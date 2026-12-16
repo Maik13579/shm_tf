@@ -2,6 +2,12 @@
 Changelog for package shm_tf_rqt
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+0.6.0 (2026-12-16)
+------------------
+* Rename ``tf2_shm_rqt`` to ``shm_tf_rqt``.
+* Use ``shm_tf_rqt.plugin.SharedMemoryTfTree`` when launching the
+  standalone tree viewer.
+
 0.5.0 (2026-12-15)
 ------------------
 * Align the package version with the ``shm_tf`` 0.5.0 release.

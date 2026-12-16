@@ -2,6 +2,12 @@
 Changelog for package shm_tf_cli
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+0.6.0 (2026-12-16)
+------------------
+* Rename ``tf2_shm_cli`` to ``shm_tf_cli``.
+* Run ``ros2 shm_tf`` instead of ``ros2 tf2_shm`` in shell commands and
+  scripts.
+
 0.5.0 (2026-12-15)
 ------------------
 * Align the package version with the ``shm_tf`` 0.5.0 release.

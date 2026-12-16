@@ -2,6 +2,13 @@
 Changelog for package shm_tf_rviz
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+0.6.0 (2026-12-16)
+------------------
+* Rename ``tf2_shm_rviz`` to ``shm_tf_rviz``.
+* Update the transformer and display class IDs in saved RViz
+  configurations. Use the ``shm_tf_rviz/`` prefix and change the display
+  name suffix from ``(tf2_shm)`` to ``(shm_tf)``.
+
 0.5.0 (2026-12-15)
 ------------------
 * Align the package version with the ``shm_tf`` 0.5.0 release.

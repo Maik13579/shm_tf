@@ -2,6 +2,12 @@
 Changelog for package shm_tf_bridge
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+0.6.0 (2026-12-16)
+------------------
+* Rename ``tf2_shm_bridge`` to ``shm_tf_bridge``.
+* Use the ``shm_tf_bridge::`` prefix for component names and link C++
+  writers against ``shm_tf_bridge::writer``.
+
 0.5.0 (2026-12-15)
 ------------------
 * Align the package version with the ``shm_tf`` 0.5.0 release.

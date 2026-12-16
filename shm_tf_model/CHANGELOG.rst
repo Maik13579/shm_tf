@@ -2,6 +2,12 @@
 Changelog for package shm_tf_model
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+0.6.0 (2026-12-16)
+------------------
+* Rename ``tf2_shm_model`` to ``shm_tf_model``.
+* Include ``shm_tf_model/model.hpp`` and use ``shm_tf::Model`` to load
+  static transforms.
+
 0.5.0 (2026-12-15)
 ------------------
 * Align the package version with the ``shm_tf`` 0.5.0 release.

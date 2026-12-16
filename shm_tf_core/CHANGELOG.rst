@@ -2,6 +2,15 @@
 Changelog for package shm_tf_core
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+0.6.0 (2026-12-16)
+------------------
+* Rename ``tf2_shm_core`` to ``shm_tf_core``.
+* Update C++ includes to use ``shm_tf_core/`` and the namespace to
+  ``shm_tf``. Rebuild applications against the renamed library.
+* The default shared memory prefix changed from ``tf2_shm`` to ``shm_tf``.
+  Upgrade the graph owner, readers and writers together so they discover
+  the same history.
+
 0.5.0 (2026-12-15)
 ------------------
 * Add ``TransformWriter`` for producers that discover new child frames or

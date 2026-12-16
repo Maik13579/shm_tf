@@ -2,6 +2,12 @@
 Changelog for package shm_tf_py
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+0.6.0 (2026-12-16)
+------------------
+* Rename ``tf2_shm_py`` to ``shm_tf_py``.
+* Import the native Python API from ``shm_tf`` and update any explicit
+  shared memory prefix to match the graph owner.
+
 0.5.0 (2026-12-15)
 ------------------
 * Configure named queues on ``GraphWriter`` and inspect them with

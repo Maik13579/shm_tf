@@ -2,6 +2,15 @@
 Changelog for package shm_tf_ros
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+0.6.0 (2026-12-16)
+------------------
+* Rename ``tf2_shm_ros`` to ``shm_tf_ros``.
+* Update launch files and parameter files to use ``shm_tf_listener`` and
+  ``shm_tf_lookup_provider``. The listener still reads ``/tf`` and
+  ``/tf_static``.
+* Update C++ includes and component names to use ``shm_tf_ros`` and
+  rebuild dependent packages.
+
 0.5.0 (2026-12-15)
 ------------------
 * Configure named input queues with ``buffer.transform_writers``. Report

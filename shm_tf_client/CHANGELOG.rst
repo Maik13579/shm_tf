@@ -2,6 +2,12 @@
 Changelog for package shm_tf_client
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+0.6.0 (2026-12-16)
+------------------
+* Rename ``tf2_shm_client`` to ``shm_tf_client``.
+* Use ``shm_tf_client`` for C++ and Python clients. The default provider
+  name is now ``shm_tf_lookup_provider``.
+
 0.5.0 (2026-12-15)
 ------------------
 * Align the package version with the ``shm_tf`` 0.5.0 release.

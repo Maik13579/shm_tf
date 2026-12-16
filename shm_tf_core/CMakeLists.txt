@@ -4,7 +4,7 @@
 # Build and export the ROS-independent shared memory library.
 
 cmake_minimum_required(VERSION 3.16)
-project(shm_tf_core VERSION 0.5.0 LANGUAGES C CXX)
+project(shm_tf_core VERSION 0.6.0 LANGUAGES C CXX)
 
 option(SHM_TF_STANDALONE "Build without ament even if ROS 2 is available" OFF)
 if(NOT SHM_TF_STANDALONE)

@@ -2,13 +2,16 @@
 Changelog for package shm_tf_c
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-Forthcoming
------------
+0.6.0 (2026-12-16)
+------------------
+* Rename ``tf2_shm_c`` to ``shm_tf_c``.
+* Include ``shm_tf_c/shm_tf.h``, use the ``shm_tf_`` function prefix and
+  ``SHM_TF_`` constants, and relink against ``libshm_tf_c``.
 * Add two-time and handle lookups, batched matrices and points, velocity,
   pose math, graph inspection, cancellation and pollable lookup requests.
 * Expose per-child ring sizing, insertion details, writer and queue
   statistics, queue notifications and static model inspection and merging.
-  Existing handle creation functions and option layouts remain compatible.
+  The new functions preserve existing option layouts.
 
 0.5.0 (2026-12-15)
 ------------------

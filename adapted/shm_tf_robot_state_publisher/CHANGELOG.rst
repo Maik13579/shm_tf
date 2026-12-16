@@ -2,6 +2,12 @@
 Changelog for package shm_tf_robot_state_publisher
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+0.6.0 (2026-12-16)
+------------------
+* Rename ``tf2_shm_robot_state_publisher`` to ``shm_tf_robot_state_publisher``.
+* Update launch files to use the renamed package and the
+  ``shm_tf_robot_state_publisher::RobotStatePublisher`` component.
+
 0.5.0 (2026-12-15)
 ------------------
 * Align the package version with the ``shm_tf`` 0.5.0 release.

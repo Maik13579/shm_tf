@@ -2,6 +2,13 @@
 Changelog for package shm_tf_robot_localization
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+0.6.0 (2026-12-16)
+------------------
+* Rename ``tf2_shm_robot_localization`` to ``shm_tf_robot_localization``.
+* Update launch files to load ``shm_tf_robot_localization::Ekf`` or
+  ``shm_tf_robot_localization::Ukf``. The standalone executables remain
+  ``ekf_node`` and ``ukf_node``.
+
 0.5.0 (2026-12-15)
 ------------------
 * Align the package version with the ``shm_tf`` 0.5.0 release.

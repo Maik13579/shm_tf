@@ -2,6 +2,12 @@
 Changelog for package shm_tf_controllers
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+0.6.0 (2026-12-16)
+------------------
+* Rename ``tf2_shm_controllers`` to ``shm_tf_controllers``.
+* Update controller type names in YAML files to use the
+  ``shm_tf_controllers/`` plugin prefix.
+
 0.5.0 (2026-12-15)
 ------------------
 * Align the package version with the ``shm_tf`` 0.5.0 release.

@@ -1,0 +1,20 @@
+<?xml version="1.0"?>
+<library path="shm_tf_rviz">
+  <class name="shm_tf_rviz/TF (shm_tf)"
+         type="shm_tf_rviz::displays::TFDisplay"
+         base_class_type="rviz_common::Display">
+    <description>Shows the TF frame tree, axes, and parent arrows with TF or Shared Memory TF.</description>
+    <message_type>tf2_msgs/msg/TFMessage</message_type>
+  </class>
+  <class name="shm_tf_rviz/RobotModel (shm_tf)"
+         type="shm_tf_rviz::displays::RobotModelDisplay"
+         base_class_type="rviz_common::Display">
+    <description>Shows the URDF model using link transforms from the active frame transformer.</description>
+  </class>
+  <class name="shm_tf_rviz/LaserScan (shm_tf)"
+         type="shm_tf_rviz::displays::LaserScanDisplay"
+         base_class_type="rviz_common::Display">
+    <description>Shows laser scans with motion compensation using the active frame transformer.</description>
+    <message_type>sensor_msgs/msg/LaserScan</message_type>
+  </class>
+</library>

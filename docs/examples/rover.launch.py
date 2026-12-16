@@ -19,7 +19,7 @@ def generate_launch_description():
     here = Path(__file__).resolve().parent
     host = LaunchConfiguration('host')
     distributed = PathJoinSubstitution([
-        FindPackageShare('tf2_shm_ros'), 'launch', 'distributed.launch.py',
+        FindPackageShare('shm_tf_ros'), 'launch', 'distributed.launch.py',
     ])
     return LaunchDescription([
         DeclareLaunchArgument('host', choices=['control', 'navigation']),
@@ -30,8 +30,8 @@ def generate_launch_description():
         ),
         Node(
             condition=IfCondition(PythonExpression(["'", host, "' == 'control'"])),
-            package='tf2_shm_robot_state_publisher',
-            executable='tf2_shm_robot_state_publisher',
+            package='shm_tf_robot_state_publisher',
+            executable='shm_tf_robot_state_publisher',
             parameters=[{
                 'robot_description': ParameterValue((here / 'rover.urdf').read_text(), value_type=str),
                 'common.shm_namespace': 'rover',
@@ -41,7 +41,7 @@ def generate_launch_description():
         ),
         Node(
             condition=IfCondition(PythonExpression(["'", host, "' == 'navigation'"])),
-            package='tf2_shm_robot_localization', executable='ekf_node',
+            package='shm_tf_robot_localization', executable='ekf_node',
             name='ekf_filter_node', parameters=[str(here / 'ekf.yaml')], output='screen',
         ),
         ExecuteProcess(

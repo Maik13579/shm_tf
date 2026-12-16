@@ -11,7 +11,7 @@ in their own processes. Adding a reader costs local cache space and lookup
 work, but requires no additional history or TF subscriptions.
 
 The owner has a fixed cost even with one reader. A standard TF2 buffer can
-be simpler for a single ROS node. The [benchmarks](../tf2_shm_benchmarks/docs/benchmarks.md)
+be simpler for a single ROS node. The [benchmarks](../shm_tf_benchmarks/docs/benchmarks.md)
 compare memory and CPU use as the number of readers grows.
 
 ## One writer per ring

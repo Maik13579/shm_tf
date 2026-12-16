@@ -1,0 +1,10 @@
+<!-- Copyright 2026 Maik Knof
+     SPDX-License-Identifier: Apache-2.0
+     Maintainer: Maik Knof -->
+<library path="shm_tf_rviz">
+  <class name="shm_tf_rviz/Shared Memory TF"
+         type="shm_tf_rviz::SharedMemoryTransformer"
+         base_class_type="rviz_common::transformation::FrameTransformer">
+    <description>Reads transforms from a local shm_tf listener.</description>
+  </class>
+</library>

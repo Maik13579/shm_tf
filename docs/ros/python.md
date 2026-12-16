@@ -1,7 +1,7 @@
 # Getting started with ROS 2 and Python
 
 [Install the ROS packages](install.md) and [start the demo listener and
-publisher](README.md#start-a-ros-2-listener). Use `tf2_shm.ros.Buffer`
+publisher](README.md#start-a-ros-2-listener). Use `shm_tf.ros.Buffer`
 when you want TF2-style methods that accept ROS timestamps and return
 `geometry_msgs.msg.TransformStamped`.
 
@@ -13,7 +13,7 @@ sourced the workspace.
 ```python
 from rclpy.duration import Duration
 from rclpy.time import Time
-from tf2_shm.ros import Buffer
+from shm_tf.ros import Buffer
 
 with Buffer() as buffer:
     transform = buffer.lookup_transform(
@@ -37,7 +37,7 @@ the transform is pending. This example runs with `asyncio`.
 import asyncio
 
 from rclpy.time import Time
-from tf2_shm.ros import Buffer
+from shm_tf.ros import Buffer
 
 
 async def main():
@@ -52,4 +52,4 @@ asyncio.run(main())
 ```
 
 Inside an `rclpy` node, construct the buffer with `Buffer(node=node)` and let
-its executor deliver deferred results. [Python ROS API](../../tf2_shm_ros_py/README.md)
+its executor deliver deferred results. [Python ROS API](../../shm_tf_ros_py/README.md)

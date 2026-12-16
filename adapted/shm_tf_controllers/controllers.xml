@@ -1,0 +1,22 @@
+<library path="shm_tf_controllers">
+  <class name="shm_tf_controllers/AckermannSteeringController"
+         type="shm_tf_controllers::AckermannSteeringController"
+         base_class_type="controller_interface::ChainableControllerInterface">
+    <description>AckermannSteeringController with a direct shared-memory odometry transform.</description>
+  </class>
+  <class name="shm_tf_controllers/BicycleSteeringController"
+         type="shm_tf_controllers::BicycleSteeringController"
+         base_class_type="controller_interface::ChainableControllerInterface">
+    <description>BicycleSteeringController with a direct shared-memory odometry transform.</description>
+  </class>
+  <class name="shm_tf_controllers/MecanumDriveController"
+         type="shm_tf_controllers::MecanumDriveController"
+         base_class_type="controller_interface::ChainableControllerInterface">
+    <description>MecanumDriveController with a direct shared-memory odometry transform.</description>
+  </class>
+  <class name="shm_tf_controllers/TricycleSteeringController"
+         type="shm_tf_controllers::TricycleSteeringController"
+         base_class_type="controller_interface::ChainableControllerInterface">
+    <description>TricycleSteeringController with a direct shared-memory odometry transform.</description>
+  </class>
+</library>

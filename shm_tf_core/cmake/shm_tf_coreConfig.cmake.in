@@ -1,0 +1,12 @@
+# Copyright 2026 Maik Knof
+# SPDX-License-Identifier: Apache-2.0
+# Maintainer: Maik Knof
+# Import the native target and resolve its public dependencies.
+
+@PACKAGE_INIT@
+
+include(CMakeFindDependencyMacro)
+find_dependency(Eigen3 3.3 CONFIG)
+find_dependency(Threads)
+include("${CMAKE_CURRENT_LIST_DIR}/shm_tf_coreTargets.cmake")
+check_required_components(shm_tf_core)

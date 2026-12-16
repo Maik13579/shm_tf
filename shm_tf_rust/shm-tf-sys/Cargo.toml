@@ -1,0 +1,14 @@
+[package]
+name = "shm-tf-sys"
+description = "Raw bindings to the installed shm_tf_c library"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+links = "shm_tf_c"
+
+[features]
+model = []
+
+[build-dependencies]
+bindgen = { version = "0.72", default-features = false, features = ["runtime"] }

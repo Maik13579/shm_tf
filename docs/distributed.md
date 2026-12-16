@@ -1,6 +1,6 @@
 # One robot, multiple PCs
 
-Use a [relay](../tf2_shm_relay/README.md) when different PCs on the same
+Use a [relay](../shm_tf_relay/README.md) when different PCs on the same
 robot produce transforms that other PCs need locally. Each PC runs its own
 listener and keeps its own history. Applications continue to query their
 local buffer, even when the network is down.
@@ -15,7 +15,7 @@ a global EKF, see [Run a two-PC robot](examples/README.md).
 
 ## Configure the robot once
 
-Start with [robot.yaml](../tf2_shm_ros/config/robot.yaml). Change the IP
+Start with [robot.yaml](../shm_tf_ros/config/robot.yaml). Change the IP
 addresses to match the robot, then copy the same file to every PC. Each
 address must be a distinct local IPv4 address on the corresponding PC.
 
@@ -27,7 +27,7 @@ chain, but publishes neither edge.
 ```yaml
 listener:
   common:
-    shm_prefix: tf2_shm
+    shm_prefix: shm_tf
     shm_namespace: default
   buffer:
     default_capacity: 1024
@@ -116,7 +116,7 @@ The default import queue holds 128 pending samples shared by all peers.
 Size it for bursts, including one sample per known child on reconnect.
 A full queue drops new arrivals. Check listener diagnostics for refusals
 and graph rejections. For configuration and limits see the
-[native relay guide](../tf2_shm_relay/README.md#dynamic-exports).
+[native relay guide](../shm_tf_relay/README.md#dynamic-exports).
 
 ## Start the robot
 
@@ -125,13 +125,13 @@ these commands on each host from the directory containing `robot.yaml`.
 
 ```bash
 # Control PC
-ros2 launch tf2_shm_ros distributed.launch.py config:=robot.yaml host:=control
+ros2 launch shm_tf_ros distributed.launch.py config:=robot.yaml host:=control
 
 # Navigation PC
-ros2 launch tf2_shm_ros distributed.launch.py config:=robot.yaml host:=navigation
+ros2 launch shm_tf_ros distributed.launch.py config:=robot.yaml host:=navigation
 
 # Perception PC
-ros2 launch tf2_shm_ros distributed.launch.py config:=robot.yaml host:=perception
+ros2 launch shm_tf_ros distributed.launch.py config:=robot.yaml host:=perception
 ```
 
 The launch file starts both the listener and the native relay. Add
@@ -149,7 +149,7 @@ match that host's `ROS_DOMAIN_ID`. TCP links can span ROS domains.
 Before starting any processes, preview the selected host's settings.
 
 ```bash
-tf2_shm_relay --config robot.yaml --host navigation --print-reservations
+shm_tf_relay --config robot.yaml --host navigation --print-reservations
 ```
 
 The launch file reserves every locally direct child and every exported
@@ -165,9 +165,9 @@ entry in this file. The regular single-PC launch files still accept it.
 After the producers start, check the graph on the perception PC.
 
 ```bash
-ros2 tf2_shm info base_link
-ros2 tf2_shm info odom
-ros2 tf2_shm doctor map base_link
+ros2 shm_tf info base_link
+ros2 shm_tf info odom
+ros2 shm_tf doctor map base_link
 ```
 
 If a ring is empty, check its owner and the relay connection. A reserved
@@ -193,5 +193,5 @@ or isolate the TF topics if those updates should stay on one PC.
   Check timestamps when freshness matters. Keep clocks aligned across PCs
   because the relay preserves the producer's timestamps.
 - Use a trusted network. The relay uses plain TCP with no authentication
-  or encryption. See [delivery limits](../tf2_shm_relay/README.md#delivery-and-failure-behaviour)
+  or encryption. See [delivery limits](../shm_tf_relay/README.md#delivery-and-failure-behaviour)
   for queue and ring overruns.

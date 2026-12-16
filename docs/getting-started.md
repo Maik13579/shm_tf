@@ -9,8 +9,8 @@ the same history.
 | First lookup | [Share a sensor mount between processes](native/README.md) | [Read a transform published on TF](ros/README.md) |
 | Install | [CMake](native/install.md) | [colcon](ros/install.md) |
 | Examples | [C](native/c.md) · [C++](native/cpp.md) · [Python](native/python.md) | [C++](ros/cpp.md) · [Python](ros/python.md) |
-| Graph owner | [Standalone server](../tf2_shm_server/README.md) or an embedded `GraphWriter` | [Listener](ros/listener-configuration.md) |
-| Multiple PCs | [Native relay](../tf2_shm_relay/README.md) | [Distributed launch](distributed.md) |
+| Graph owner | [Standalone server](../shm_tf_server/README.md) or an embedded `GraphWriter` | [Listener](ros/listener-configuration.md) |
+| Multiple PCs | [Native relay](../shm_tf_relay/README.md) | [Distributed launch](distributed.md) |
 
 ## If the first lookup fails
 

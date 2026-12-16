@@ -1,0 +1,32 @@
+# SPDX-License-Identifier: Apache-2.0
+cmake_minimum_required(VERSION 3.16)
+project(shm_tf_server VERSION 0.5.0 LANGUAGES CXX)
+
+include(GNUInstallDirs)
+find_package(shm_tf_core CONFIG REQUIRED)
+find_package(shm_tf_model CONFIG REQUIRED)
+find_package(yaml-cpp REQUIRED)
+find_package(Threads REQUIRED)
+
+add_executable(shm_tf_server src/main.cpp src/config.cpp)
+target_compile_features(shm_tf_server PRIVATE cxx_std_17)
+target_compile_options(shm_tf_server PRIVATE -Wall -Wextra -Wpedantic)
+target_link_libraries(shm_tf_server PRIVATE
+  shm_tf_core::shm_tf_core shm_tf_model::shm_tf_model Threads::Threads)
+if(TARGET yaml-cpp::yaml-cpp)
+  target_link_libraries(shm_tf_server PRIVATE yaml-cpp::yaml-cpp)
+else()
+  target_link_libraries(shm_tf_server PRIVATE yaml-cpp)
+endif()
+set_target_properties(shm_tf_server PROPERTIES INSTALL_RPATH "$ORIGIN/../${CMAKE_INSTALL_LIBDIR}")
+install(TARGETS shm_tf_server RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+install(DIRECTORY config DESTINATION ${CMAKE_INSTALL_DATADIR}/${PROJECT_NAME})
+install(FILES README.md DESTINATION ${CMAKE_INSTALL_DATADIR}/${PROJECT_NAME})
+
+include(CTest)
+if(BUILD_TESTING)
+  add_executable(server_test test/server_test.cpp)
+  target_link_libraries(server_test PRIVATE shm_tf_core::shm_tf_core shm_tf_model::shm_tf_model)
+  add_test(NAME server_test COMMAND server_test $<TARGET_FILE:shm_tf_server>)
+  set_tests_properties(server_test PROPERTIES TIMEOUT 25)
+endif()

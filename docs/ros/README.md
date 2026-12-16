@@ -10,7 +10,7 @@ The examples below use `map` as the target frame and `lidar` as the source
 frame. Start the listener in one terminal.
 
 ```bash
-ros2 run tf2_shm_ros tf2_shm_listener
+ros2 run shm_tf_ros shm_tf_listener
 ```
 
 In another terminal, publish a static transform that puts the lidar one metre
@@ -26,7 +26,7 @@ in every terminal. The listener and clients need access to the same `/dev/shm`.
 You can check the result with the CLI from a third terminal.
 
 ```bash
-ros2 tf2_shm lookup map lidar --timeout 2
+ros2 shm_tf lookup map lidar --timeout 2
 ```
 
 The output includes `translation_xyz 1.0 0.0 0.0`. The first argument is
@@ -39,7 +39,7 @@ a different namespace, simulation time, or direct writers.
 ## Local or remote lookups?
 
 Use a local buffer whenever your process can open the shared history. If a
-node cannot access it, the [service client](../../tf2_shm_client/README.md)
+node cannot access it, the [service client](../../shm_tf_client/README.md)
 provides the same basic lookups through a ROS executor.
 
 | Behavior | Local ROS buffer | Service client |
@@ -61,4 +61,4 @@ path, [reserve a direct writer](../direct-writers.md#set-up-your-own-ros-broadca
 For new child IDs or changing parents, a local producer can
 [send observations to a listener queue](listener-configuration.md#reserve-child-prefixes-for-queued-transforms).
 
-[ROS 2 API reference](../api/README.md#ros-2) · [Two-PC example](../examples/README.md) · [RViz](../../tf2_shm_rviz/README.md)
+[ROS 2 API reference](../api/README.md#ros-2) · [Two-PC example](../examples/README.md) · [RViz](../../shm_tf_rviz/README.md)

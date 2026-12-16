@@ -1,6 +1,6 @@
 # Native Python API
 
-Import from `tf2_shm`. The [standalone Python guide](../native/python.md)
+Import from `shm_tf`. The [standalone Python guide](../native/python.md)
 shows how to run a writer and a reader. Timestamps are integer nanoseconds and
 numeric timeouts are seconds. Time 0 selects the latest common time, and timeout
 0 checks without blocking. Lookup failures usually raise `TransformError`, with
@@ -130,7 +130,7 @@ entries still succeed. All accepted topology changes use one revision, and each
 ring publishes independently.
 
 ```python
-from tf2_shm import TransformUpdate
+from shm_tf import TransformUpdate
 
 identity = (0, 0, 0, 1)
 outcomes = writer.insert_batch([
@@ -165,7 +165,7 @@ Pass a dictionary of queue names and options as `GraphWriter(transform_writers=.
 
 Get a list of `QueueStats` snapshots ordered by queue name.
 
-### `TransformWriter(name, *, domain_id=None, shm_namespace="default", shm_prefix="tf2_shm")`
+### `TransformWriter(name, *, domain_id=None, shm_namespace="default", shm_prefix="shm_tf")`
 
 Exclusively claim a running owner's named input. Supports a context manager.
 
@@ -187,7 +187,7 @@ Release the claim. Further submissions on this handle raise `RuntimeError`.
 
 ## Direct writers and utilities
 
-### `DirectRingWriter(parent, child, *, domain_id=None, shm_namespace='default', shm_prefix='tf2_shm')`
+### `DirectRingWriter(parent, child, *, domain_id=None, shm_namespace='default', shm_prefix='shm_tf')`
 
 Claim a configured dynamic ring. The parent must match its configured parent. Use it with `with` to release the claim automatically.
 

@@ -34,8 +34,8 @@ jobs:
           git ls-files -- '*.c' '*.cc' '*.cpp' '*.cxx' |
             cppcheck --enable=warning,portability --library=googletest --library=qt --std=c++17 \
               --error-exitcode=1 --quiet \
-              -I tf2_shm_core/include -I tf2_shm_c/include -I tf2_shm_model/include -I tf2_shm_ros/include \
-              -UTF2_SHM_ENABLE_TRACING -i tf2_shm_core/src/trace_provider.cpp \
-              --suppress=assignBoolToPointer:tf2_shm_py/src/bindings.cpp \
-              --suppress=assignBoolToPointer:tf2_shm_py/src/writer_bindings.cpp \
+              -I shm_tf_core/include -I shm_tf_c/include -I shm_tf_model/include -I shm_tf_ros/include \
+              -USHM_TF_ENABLE_TRACING -i shm_tf_core/src/trace_provider.cpp \
+              --suppress=assignBoolToPointer:shm_tf_py/src/bindings.cpp \
+              --suppress=assignBoolToPointer:shm_tf_py/src/writer_bindings.cpp \
               --file-list=-

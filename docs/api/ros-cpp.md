@@ -1,9 +1,9 @@
 # ROS 2 C++ API
 
-Use `tf2_shm_ros::Buffer` from [`buffer.hpp`](../../tf2_shm_ros/include/tf2_shm_ros/buffer.hpp)
-or `tf2_shm_ros::TransformBroadcaster` from
-[`transform_broadcaster.hpp`](../../tf2_shm_ros/include/tf2_shm_ros/transform_broadcaster.hpp).
-Link `tf2_shm_ros::tf2_shm_ros`. See [the ROS C++ example](../ros/cpp.md).
+Use `shm_tf_ros::Buffer` from [`buffer.hpp`](../../shm_tf_ros/include/shm_tf_ros/buffer.hpp)
+or `shm_tf_ros::TransformBroadcaster` from
+[`transform_broadcaster.hpp`](../../shm_tf_ros/include/shm_tf_ros/transform_broadcaster.hpp).
+Link `shm_tf_ros::shm_tf_ros`. See [the ROS C++ example](../ros/cpp.md).
 
 The listener owns history retention. Lookups return target-from-source transforms.
 Use `tf2::TimePointZero` or the corresponding zero `rclcpp::Time` for latest.
@@ -32,7 +32,7 @@ Return a `VelocityStamped` for a tracking frame relative to an observation frame
 
 ### `Buffer::waitForTransform(target, source, time, timeout, callback)`
 
-Return a `tf2_ros::TransformStampedFuture`. Completion can be inline for a ready transform. Deferred completion uses the configured timer interface when available. The timeout uses a monotonic deadline. See the [MessageFilter example](../../tf2_shm_ros/README.md#use-a-messagefilter).
+Return a `tf2_ros::TransformStampedFuture`. Completion can be inline for a ready transform. Deferred completion uses the configured timer interface when available. The timeout uses a monotonic deadline. See the [MessageFilter example](../../shm_tf_ros/README.md#use-a-messagefilter).
 
 ### `Buffer::waitForTransform(target, target_time, source, source_time, fixed, timeout, callback)`
 
@@ -127,9 +127,9 @@ Return the underlying read-only client for handles, observations, matrices, and 
 
 ## CompatibleBuffer
 
-Use [`tf2_shm_ros::CompatibleBuffer`](../../tf2_shm_ros/include/tf2_shm_ros/compatible_buffer.hpp)
+Use [`shm_tf_ros::CompatibleBuffer`](../../shm_tf_ros/include/shm_tf_ros/compatible_buffer.hpp)
 when a library requires a `tf2_ros::Buffer` or `tf2::BufferCore` reference or
-pointer. Prefer `tf2_shm_ros::Buffer` when you control the consumer. It also
+pointer. Prefer `shm_tf_ros::Buffer` when you control the consumer. It also
 provides direct access to frame metadata, velocity, and native operations.
 
 ### `CompatibleBuffer(node, options = {}, callback_group = {})`
@@ -140,13 +140,13 @@ A ready callback can run inline. Deferred callbacks run on the node's executor
 in the supplied group or the default group. Spin that group to deliver them.
 
 ```cpp
-#include <tf2_shm_ros/compatible_buffer.hpp>
+#include <shm_tf_ros/compatible_buffer.hpp>
 
-tf2_shm_ros::BufferOptions options;
+shm_tf_ros::BufferOptions options;
 options.shm_namespace = "robot_a";
 auto group = node->create_callback_group(rclcpp::CallbackGroupType::MutuallyExclusive);
 std::shared_ptr<tf2_ros::Buffer> buffer =
-  std::make_shared<tf2_shm_ros::CompatibleBuffer>(*node, options, group);
+  std::make_shared<shm_tf_ros::CompatibleBuffer>(*node, options, group);
 ```
 
 ### `CompatibleBuffer(clock, options = {})`

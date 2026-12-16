@@ -1,16 +1,16 @@
 # Tracing TF publication and waits
 
-The optional `tf2_shm` LTTng userspace provider records when the listener processes TF samples, when writers publish samples to rings, when the graph commits, and what happens while clients wait. The trace clock measures elapsed time. The TF timestamps carried in event fields can come from wall time, simulation, or bag replay. [LTTng userspace tracing](https://lttng.org/docs/v2.13/#doc-tracing-your-own-user-application)
+The optional `shm_tf` LTTng userspace provider records when the listener processes TF samples, when writers publish samples to rings, when the graph commits, and what happens while clients wait. The trace clock measures elapsed time. The TF timestamps carried in event fields can come from wall time, simulation, or bag replay. [LTTng userspace tracing](https://lttng.org/docs/v2.13/#doc-tracing-your-own-user-application)
 
 ## Enable tracing
 
-`TF2_SHM_ENABLE_TRACING` defaults to `OFF`. Set it to `ON` at CMake configure time to build the provider. The optional build uses LTTng-UST 2.13 or newer. From a sourced ROS workspace, build a separate overlay if you want to keep a regular build alongside it.
+`SHM_TF_ENABLE_TRACING` defaults to `OFF`. Set it to `ON` at CMake configure time to build the provider. The optional build uses LTTng-UST 2.13 or newer. From a sourced ROS workspace, build a separate overlay if you want to keep a regular build alongside it.
 
 ```bash
-TF2_SHM_ENABLE_TRACING=1 rosdep install --from-paths src -riy
-colcon build --base-paths src --packages-up-to tf2_shm_benchmarks tf2_shm_cli \
+SHM_TF_ENABLE_TRACING=1 rosdep install --from-paths src -riy
+colcon build --base-paths src --packages-up-to shm_tf_benchmarks shm_tf_cli \
   --build-base build-tracing --install-base install-tracing \
-  --cmake-args -DCMAKE_BUILD_TYPE=Release -DTF2_SHM_ENABLE_TRACING=ON
+  --cmake-args -DCMAKE_BUILD_TYPE=Release -DSHM_TF_ENABLE_TRACING=ON
 source install-tracing/setup.bash
 ```
 
@@ -21,40 +21,40 @@ The capture uses the `lttng` command. The summary script reads the resulting CTF
 In a shell with the tracing overlay sourced, start a userspace session and record the process and thread IDs needed to pair events.
 
 ```bash
-trace_dir="$PWD/tf2-shm-trace"
-lttng create tf2-shm-demo --output="$trace_dir"
+trace_dir="$PWD/shm-tf-trace"
+lttng create shm-tf-demo --output="$trace_dir"
 lttng enable-channel --userspace --subbuf-size=64K --num-subbuf=8 channel0
-lttng enable-event --userspace --channel=channel0 'tf2_shm:*'
+lttng enable-event --userspace --channel=channel0 'shm_tf:*'
 lttng add-context --userspace --channel=channel0 --type=vpid --type=vtid
-lttng start tf2-shm-demo
+lttng start shm-tf-demo
 ```
 
 Start a listener in a second shell using the same ROS domain and overlay.
 
 ```bash
-ros2 run tf2_shm_ros tf2_shm_listener --ros-args \
+ros2 run shm_tf_ros shm_tf_listener --ros-args \
   -p common.shm_namespace:=trace_demo -p common.tf_topic:=/trace_demo/tf
 ```
 
 In a third shell, start a blocking lookup before publishing TF. Then run the async benchmark, which also supplies the TF samples.
 
 ```bash
-ros2 tf2_shm --shm-namespace trace_demo lookup map bench_0 --timeout 5 &
+ros2 shm_tf --shm-namespace trace_demo lookup map bench_0 --timeout 5 &
 lookup_pid=$!
 sleep 1
-ros2 run tf2_shm_benchmarks tf2_shm_async shared trace_demo 16 4 25 10
+ros2 run shm_tf_benchmarks shm_tf_async shared trace_demo 16 4 25 10
 wait "$lookup_pid"
 ```
 
 Stop and read the trace from the first shell.
 
 ```bash
-lttng stop tf2-shm-demo
-lttng destroy tf2-shm-demo
-ros2 run tf2_shm_benchmarks trace_summary.py "$trace_dir"
+lttng stop shm-tf-demo
+lttng destroy shm-tf-demo
+ros2 run shm_tf_benchmarks trace_summary.py "$trace_dir"
 ```
 
-Add `--json` for machine-readable event counts and latency summaries. For a smaller capture, select just the events of interest when calling `lttng enable-event`, for example `tf2_shm:lookup_wait_*`.
+Add `--json` for machine-readable event counts and latency summaries. For a smaller capture, select just the events of interest when calling `lttng enable-event`, for example `shm_tf:lookup_wait_*`.
 
 ## Events
 
@@ -80,7 +80,7 @@ Tracing compiled out removes its call sites. In a trace-enabled build with recor
 
 ## Transform writer queues
 
-Enable `tf2_shm:queue_*` in both the producer and the graph owner. Keep the
+Enable `shm_tf:queue_*` in both the producer and the graph owner. Keep the
 `vpid` and `vtid` contexts from the example above. The summary matches samples
 across processes by owner instance, queue ID and sequence number. It expands
 each submitted and drained range independently, so a large batch can span

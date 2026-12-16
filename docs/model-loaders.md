@@ -1,12 +1,12 @@
 # Load static transforms
 
-Use `tf2_shm_model` to define fixed mounts, sensor offsets and calibration
+Use `shm_tf_model` to define fixed mounts, sensor offsets and calibration
 frames once at startup. The same loaders work in the ROS listener and in native
 C++, C, Python and Rust applications. No extra process is needed.
 
 ## Load files with the native server
 
-Add a top-level `model` section to the [server configuration](../tf2_shm_server/README.md#configuration).
+Add a top-level `model` section to the [server configuration](../shm_tf_server/README.md#configuration).
 Relative paths start at the directory containing the server YAML.
 
 ```yaml
@@ -24,7 +24,7 @@ Save this example as `listener.yaml`. Set the paths to files on the machine
 running the listener. Relative paths resolve from its working directory.
 
 ```yaml
-tf2_shm_listener:
+shm_tf_listener:
   ros__parameters:
     model:
       files:
@@ -35,7 +35,7 @@ tf2_shm_listener:
 ```
 
 ```bash
-ros2 run tf2_shm_ros tf2_shm_listener --ros-args --params-file listener.yaml
+ros2 run shm_tf_ros shm_tf_listener --ros-args --params-file listener.yaml
 ```
 
 The listener reads `model.files` **in list order** and selects a loader from
@@ -62,7 +62,7 @@ link. It preserves fixed descendants of moving joints. For example, a camera
 mounted on a moving arm keeps its fixed transform to the arm. A joint-state
 publisher or a direct writer must still supply the moving edge.
 
-Expand Xacro before loading. See the [small URDF example](../tf2_shm_model/test/base.urdf).
+Expand Xacro before loading. See the [small URDF example](../shm_tf_model/test/base.urdf).
 
 ## YAML and JSON
 
@@ -113,7 +113,7 @@ For example, list `robot.urdf` first and `calibration.yaml` second in
 the server configuration above or in the following ROS parameters.
 
 ```yaml
-tf2_shm_listener:
+shm_tf_listener:
   ros__parameters:
     model:
       files: ["/etc/robot/robot.urdf", "/etc/robot/calibration.yaml"]
@@ -169,45 +169,45 @@ source file and dependency discovery.
 
 | CMake switch | Required when enabled |
 | --- | --- |
-| `TF2_SHM_MODEL_WITH_URDF` | urdfdom |
-| `TF2_SHM_MODEL_WITH_YAML` | yaml-cpp |
-| `TF2_SHM_MODEL_WITH_JSON` | nlohmann_json |
+| `SHM_TF_MODEL_WITH_URDF` | urdfdom |
+| `SHM_TF_MODEL_WITH_YAML` | yaml-cpp |
+| `SHM_TF_MODEL_WITH_JSON` | nlohmann_json |
 
 For example, build only the YAML loader from the repository root.
 
 ```bash
 prefix="$PWD/build/standalone/install"
-cmake -S tf2_shm_model -B build/standalone/model \
+cmake -S shm_tf_model -B build/standalone/model \
   -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF \
   -DCMAKE_PREFIX_PATH="$prefix" -DCMAKE_INSTALL_PREFIX="$prefix" \
   -DCMAKE_INSTALL_LIBDIR=lib \
-  -DTF2_SHM_MODEL_WITH_URDF=OFF \
-  -DTF2_SHM_MODEL_WITH_YAML=ON \
-  -DTF2_SHM_MODEL_WITH_JSON=OFF
+  -DSHM_TF_MODEL_WITH_URDF=OFF \
+  -DSHM_TF_MODEL_WITH_YAML=ON \
+  -DSHM_TF_MODEL_WITH_JSON=OFF
 cmake --build build/standalone/model --parallel
 cmake --install build/standalone/model
 ```
 
 All three switches can be `OFF` for programmatic models. Tests require GoogleTest.
 For the [C library](native/install.md#c-library) or [Python bindings](native/install.md#native-python),
-install the model first and add `-DTF2_SHM_WITH_MODEL=ON` to the binding's CMake
+install the model first and add `-DSHM_TF_WITH_MODEL=ON` to the binding's CMake
 command. The ROS workspace build enables those bindings by default. Its package
 manifests declare dependencies for the full build, so rosdep can still install
 all parsers even when CMake disables one.
 
 ## C++
 
-Link `tf2_shm_model::tf2_shm_model` after `find_package(tf2_shm_model CONFIG REQUIRED)`.
+Link `shm_tf_model::shm_tf_model` after `find_package(shm_tf_model CONFIG REQUIRED)`.
 Use your existing graph writer. Keep it alive and refresh its heartbeat as in
 the [native writer example](native/cpp.md).
 
 ```cpp
-#include <tf2_shm_model/model.hpp>
+#include <shm_tf_model/model.hpp>
 
-void load_robot(tf2_shm::GraphWriter & writer)
+void load_robot(shm_tf::GraphWriter & writer)
 {
-  auto model = tf2_shm::Model::from_files({"robot.urdf", "sensors.yaml"}, "r/");
-  model.merge(tf2_shm::Model::from_file("tool.json", "r/"));
+  auto model = shm_tf::Model::from_files({"robot.urdf", "sensors.yaml"}, "r/");
+  model.merge(shm_tf::Model::from_file("tool.json", "r/"));
   model.apply(writer);
 }
 ```
@@ -222,7 +222,7 @@ insertion status.
 ## Python
 
 ```python
-from tf2_shm_model import Model
+from shm_tf_model import Model
 
 def load_robot(writer):
     model = Model.from_files(["robot.urdf", "sensors.yaml"], frame_prefix="r/")
@@ -237,47 +237,47 @@ Programmatic `add` takes an XYZW quaternion. Invalid input raises `ValueError`.
 
 ## C API
 
-Include [model.h](../tf2_shm_c/include/tf2_shm_c/model.h) and link
-`tf2_shm_c::tf2_shm_c`. Later load calls override earlier definitions by child. A failed parse or merge
+Include [model.h](../shm_tf_c/include/shm_tf_c/model.h) and link
+`shm_tf_c::shm_tf_c`. Later load calls override earlier definitions by child. A failed parse or merge
 leaves the model unchanged. Destroying a model leaves the applied poses in
 the writer.
 
 ```c
-#include <tf2_shm_c/model.h>
+#include <shm_tf_c/model.h>
 
-tf2_shm_status load_robot(tf2_shm_writer *writer)
+shm_tf_status load_robot(shm_tf_writer *writer)
 {
-  tf2_shm_model *model = NULL;
-  tf2_shm_status rc = tf2_shm_model_create(&model);
-  if (rc == TF2_SHM_OK) {
-    rc = tf2_shm_model_load_file(model, "robot.urdf", "r/");
+  shm_tf_model *model = NULL;
+  shm_tf_status rc = shm_tf_model_create(&model);
+  if (rc == SHM_TF_OK) {
+    rc = shm_tf_model_load_file(model, "robot.urdf", "r/");
   }
-  if (rc == TF2_SHM_OK) {
-    rc = tf2_shm_model_load_file(model, "sensors.yaml", "r/");
+  if (rc == SHM_TF_OK) {
+    rc = shm_tf_model_load_file(model, "sensors.yaml", "r/");
   }
-  if (rc == TF2_SHM_OK) {
-    rc = tf2_shm_model_apply(model, writer);
+  if (rc == SHM_TF_OK) {
+    rc = shm_tf_model_apply(model, writer);
   }
-  tf2_shm_model_destroy(model);
+  shm_tf_model_destroy(model);
   return rc;
 }
 ```
 
-`tf2_shm_model_supports(format)` checks availability.
-`tf2_shm_model_load_string(model, text, format, prefix)` accepts in-memory
-input. Use `tf2_shm_model_add(model, parent, child, &pose)` for a fixed pose.
+`shm_tf_model_supports(format)` checks availability.
+`shm_tf_model_load_string(model, text, format, prefix)` accepts in-memory
+input. Use `shm_tf_model_add(model, parent, child, &pose)` for a fixed pose.
 Pass `NULL` for an empty prefix.
 
 ## Rust
 
 Build the [C library](native/install.md#c-library) with
-`-DTF2_SHM_WITH_MODEL=ON` and enable the Rust crate's `model` feature.
+`-DSHM_TF_WITH_MODEL=ON` and enable the Rust crate's `model` feature.
 The C library determines which file formats are available.
 With a mutable `GraphWriter` named `owner`, load the base description first
 and override individual mounts from a second file.
 
 ```rust
-let mut model = tf2_shm::Model::new()?;
+let mut model = shm_tf::Model::new()?;
 model.load_file("robot.urdf", "")?;
 model.load_file("calibration.yaml", "")?;
 model.apply(&mut owner)?;

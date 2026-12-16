@@ -1,0 +1,102 @@
+#!/usr/bin/env python3
+# Copyright 2026 Maik Knof
+# SPDX-License-Identifier: Apache-2.0
+# Maintainer: Maik Knof
+# Launch an existing Python entry point with shared-memory TF imports.
+
+"""Replace the Python TF2 reader and skip its local listener."""
+
+import os
+from pathlib import Path
+import runpy
+import sys
+import weakref
+
+
+def install_shim():
+    import rclpy
+    import tf2_ros
+    from shm_tf.ros import Buffer as SharedBuffer
+
+    buffers = weakref.WeakSet()
+
+    class Buffer(SharedBuffer):
+        def __init__(self, cache_time=None, node=None):
+            context = node.context if node is not None else rclpy.get_default_context()
+            domain_id = context.get_domain_id() if context.ok() else None
+            super().__init__(
+                cache_time=cache_time, node=node, domain_id=domain_id,
+                shm_namespace=os.environ.get('SHM_TF_NAMESPACE', 'default'),
+                shm_prefix=os.environ.get('SHM_TF_PREFIX', 'shm_tf'),
+            )
+            self._domain_id = domain_id if domain_id is not None else int(
+                os.environ.get('ROS_DOMAIN_ID') or '0'
+            )
+            buffers.add(self)
+
+        def _connect_listener(self, node):
+            if node.context.get_domain_id() != self._domain_id:
+                raise ValueError('TF2 buffer domain differs from listener node domain. '
+                                 'Construct the buffer with node=node.')
+            self._attach_node(node)
+
+    class SharedListener:
+        def __init__(self, buffer, node=None, *args, **kwargs):
+            self._shared = isinstance(buffer, Buffer)
+            if self._shared:
+                self.buffer = buffer
+                self.node = node
+                if node is not None:
+                    buffer._connect_listener(node)
+            else:
+                super().__init__(buffer, node, *args, **kwargs)
+
+        def unregister(self):
+            if not self._shared:
+                super().unregister()
+
+    tf2_ros.Buffer = tf2_ros.buffer.Buffer = Buffer
+
+    class TransformListener(SharedListener, tf2_ros.TransformListener):
+        pass
+
+    tf2_ros.TransformListener = tf2_ros.transform_listener.TransformListener = TransformListener
+    original_static = getattr(tf2_ros, 'StaticTransformListener', None)
+    if original_static is not None:
+        class StaticTransformListener(SharedListener, original_static):
+            pass
+
+        sys.modules[original_static.__module__].StaticTransformListener = StaticTransformListener
+        tf2_ros.StaticTransformListener = StaticTransformListener
+    return buffers
+
+
+def main():
+    usage = 'Usage: shm_tf_python SCRIPT [ARGS...] or shm_tf_python -m MODULE [ARGS...]'
+    arguments = sys.argv[1:]
+    if arguments in (['-h'], ['--help']):
+        print(usage)
+        return
+    if not arguments or arguments == ['-m']:
+        raise SystemExit(usage)
+
+    buffers = install_shim()
+    try:
+        if arguments[0] == '-m':
+            sys.argv = arguments[1:]
+            sys.path[0] = os.getcwd()
+            runpy.run_module(arguments[1], run_name='__main__', alter_sys=True)
+        else:
+            script = Path(arguments[0])
+            if not script.is_file():
+                raise SystemExit(f'Python entry point does not exist: {script}')
+            sys.argv = arguments
+            sys.path[0] = str(script.resolve().parent)
+            runpy.run_path(str(script), run_name='__main__')
+    finally:
+        for buffer in list(buffers):
+            buffer.close()
+
+
+if __name__ == '__main__':
+    main()

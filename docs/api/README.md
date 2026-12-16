@@ -11,6 +11,6 @@
 ## ROS 2
 
 - [ROS 2 C++](ros-cpp.md) covers TF2 compatibility, asynchronous lookups, and broadcasting.
-- [ROS message writer](../../tf2_shm_bridge/README.md) covers single and batched direct writes from odometry, pose and transform messages.
+- [ROS message writer](../../shm_tf_bridge/README.md) covers single and batched direct writes from odometry, pose and transform messages.
 - [ROS 2 Python](ros-python.md) covers ROS messages, futures, and broadcasting.
-- [Service clients](../../tf2_shm_client/README.md) provide C++ and Python lookups without a local mapping.
+- [Service clients](../../shm_tf_client/README.md) provide C++ and Python lookups without a local mapping.

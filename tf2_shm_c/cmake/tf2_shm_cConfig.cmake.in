@@ -1,9 +1,0 @@
-# Copyright 2026 Maik Knof
-# SPDX-License-Identifier: Apache-2.0
-# Maintainer: Maik Knof
-# Import the C library without requiring C++ headers or a C++ compiler.
-
-@PACKAGE_INIT@
-
-include("${CMAKE_CURRENT_LIST_DIR}/tf2_shm_cTargets.cmake")
-check_required_components(tf2_shm_c)

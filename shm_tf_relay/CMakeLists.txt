@@ -1,0 +1,38 @@
+cmake_minimum_required(VERSION 3.16)
+project(shm_tf_relay VERSION 0.5.0 LANGUAGES CXX)
+
+include(GNUInstallDirs)
+find_package(shm_tf_core REQUIRED)
+find_package(yaml-cpp REQUIRED)
+find_package(Threads REQUIRED)
+
+add_executable(shm_tf_relay src/main.cpp src/config.cpp src/rings.cpp src/network.cpp)
+target_compile_features(shm_tf_relay PRIVATE cxx_std_17)
+target_compile_options(shm_tf_relay PRIVATE -Wall -Wextra -Wpedantic)
+target_link_libraries(shm_tf_relay PRIVATE shm_tf_core::shm_tf_core Threads::Threads)
+if(TARGET yaml-cpp::yaml-cpp)
+  target_link_libraries(shm_tf_relay PRIVATE yaml-cpp::yaml-cpp)
+else()
+  target_link_libraries(shm_tf_relay PRIVATE yaml-cpp)
+endif()
+add_executable(shm_tf_relay_bench benchmark/relay_bench.cpp)
+target_compile_features(shm_tf_relay_bench PRIVATE cxx_std_17)
+target_compile_options(shm_tf_relay_bench PRIVATE -Wall -Wextra -Wpedantic)
+target_include_directories(shm_tf_relay_bench PRIVATE src)
+target_link_libraries(shm_tf_relay_bench PRIVATE shm_tf_core::shm_tf_core Threads::Threads)
+
+install(TARGETS shm_tf_relay shm_tf_relay_bench RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+install(FILES config/robot.yaml README.md DESTINATION ${CMAKE_INSTALL_DATADIR}/${PROJECT_NAME})
+
+include(CTest)
+if(BUILD_TESTING)
+  add_executable(relay_test test/relay_test.cpp)
+  target_link_libraries(relay_test PRIVATE shm_tf_core::shm_tf_core Threads::Threads)
+  add_test(NAME relay_test COMMAND relay_test $<TARGET_FILE:shm_tf_relay>)
+  set_tests_properties(relay_test PROPERTIES TIMEOUT 40)
+  add_test(NAME relay_benchmark_smoke COMMAND shm_tf_relay_bench
+    --relay $<TARGET_FILE:shm_tf_relay> --hosts 4 --hz 100 --seconds 1)
+  add_test(NAME relay_dynamic_smoke COMMAND shm_tf_relay_bench
+    --relay $<TARGET_FILE:shm_tf_relay> --hosts 2 --dynamic --hz 100 --seconds 1)
+  set_tests_properties(relay_benchmark_smoke relay_dynamic_smoke PROPERTIES TIMEOUT 20)
+endif()

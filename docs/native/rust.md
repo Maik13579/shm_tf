@@ -1,8 +1,8 @@
 # Standalone Rust
 
 Cargo is Rust's build and dependency manager. A Rust library is called a
-crate. This repository includes a crate named `tf2-shm` that links to
-`libtf2_shm_c.so`. The C++ core handles shared memory and lookup math.
+crate. This repository includes a crate named `shm-tf` that links to
+`libshm_tf_c.so`. The C++ core handles shared memory and lookup math.
 
 ## Run your first lookup
 
@@ -13,12 +13,12 @@ below assume the standalone installation prefix used in that guide.
 Run them from the repository root.
 
 ```bash
-export TF2_SHM_PREFIX="$PWD/build/standalone/install"
-export LD_LIBRARY_PATH="$TF2_SHM_PREFIX/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-cargo run --manifest-path tf2_shm_rust/Cargo.toml --locked --example lookup
+export SHM_TF_PREFIX="$PWD/build/standalone/install"
+export LD_LIBRARY_PATH="$SHM_TF_PREFIX/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+cargo run --manifest-path shm_tf_rust/Cargo.toml --locked --example lookup
 ```
 
-The [example](../../tf2_shm_rust/examples/lookup.rs) owns a temporary
+The [example](../../shm_tf_rust/examples/lookup.rs) owns a temporary
 graph, inserts a fixed lidar mount, reads it back and releases the graph
 when the program exits. No listener or server is needed.
 
@@ -26,10 +26,10 @@ when the program exits. No listener or server is needed.
 Lidar position in base (m): [0.3, 0.0, 0.8]
 ```
 
-`TF2_SHM_PREFIX` tells Cargo where to find the native headers and library.
+`SHM_TF_PREFIX` tells Cargo where to find the native headers and library.
 `LD_LIBRARY_PATH` lets the running program find the library. Repeat the
 exports in a new terminal. With a sourced colcon workspace, set
-`TF2_SHM_PREFIX="$(ros2 pkg prefix tf2_shm_c)"` and export it instead.
+`SHM_TF_PREFIX="$(ros2 pkg prefix shm_tf_c)"` and export it instead.
 Colcon builds the C library. Cargo builds the Rust crates separately.
 
 ## Read an existing graph
@@ -39,16 +39,16 @@ In your application's `Cargo.toml`, add a local dependency under
 
 ```toml
 [dependencies]
-tf2-shm = { path = "../tf2_shm/tf2_shm_rust" }
+shm-tf = { path = "../shm_tf/shm_tf_rust" }
 ```
 
 The import uses an underscore. In `src/main.rs`, match the namespace,
-prefix and domain of your [server](../../tf2_shm_server/README.md),
-[listener](../../tf2_shm_ros/README.md) or embedded owner.
+prefix and domain of your [server](../../shm_tf_server/README.md),
+[listener](../../shm_tf_ros/README.md) or embedded owner.
 
 ```rust
 use std::time::Duration;
-use tf2_shm::{Buffer, Namespace, Query, Result};
+use shm_tf::{Buffer, Namespace, Query, Result};
 
 fn main() -> Result<()> {
     let reader = Buffer::open(&Namespace::default())?;
@@ -73,7 +73,7 @@ timestamp and a unit quaternion. This function takes a sample from the
 caller and writes it to an already open ring.
 
 ```rust
-use tf2_shm::{DirectRingWriter, Namespace, Pose, Result};
+use shm_tf::{DirectRingWriter, Namespace, Pose, Result};
 
 fn open_odometry() -> Result<DirectRingWriter> {
     DirectRingWriter::open(&Namespace::default(), "odom", "base_link")
@@ -95,7 +95,7 @@ For children that can appear or change parents, configure a
 `camera` queue the `tag/` child prefix.
 
 ```rust
-use tf2_shm::{Namespace, Pose, Result, TransformWriter, Update};
+use shm_tf::{Namespace, Pose, Result, TransformWriter, Update};
 
 fn open_camera() -> Result<TransformWriter> {
     TransformWriter::open(&Namespace::default(), "camera")

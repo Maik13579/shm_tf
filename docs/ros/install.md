@@ -11,7 +11,7 @@ Selecting the dependency paths before running rosdep keeps Gazebo, RViz and
 controller dependencies out of this installation.
 
 ```bash
-packages=(tf2_shm_ros tf2_shm_ros_py tf2_shm_cli)
+packages=(shm_tf_ros shm_tf_ros_py shm_tf_cli)
 mapfile -t paths < <(colcon list --base-paths src --packages-up-to "${packages[@]}" --paths-only)
 rosdep install --from-paths "${paths[@]}" -riy
 colcon build --base-paths src --packages-up-to "${packages[@]}" \
@@ -20,7 +20,7 @@ source install/setup.bash
 ```
 
 This includes the lookup provider and native relay. For a service-only client
-on another PC, use `packages=(tf2_shm_client)` instead. To add a specific adapter,
+on another PC, use `packages=(shm_tf_client)` instead. To add a specific adapter,
 append its package name to the array before running the commands.
 
 ## Full ROS installation

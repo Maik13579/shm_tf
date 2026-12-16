@@ -26,7 +26,7 @@
   <path class="arrow" d="M 386 59 H 529"/>
   <text class="detail" x="458" y="47">TF messages</text>
   <rect class="box" x="534" y="25" width="220" height="68" rx="10"/>
-  <text class="title" x="644" y="52">tf2_shm listener</text>
+  <text class="title" x="644" y="52">shm_tf listener</text>
   <text class="detail" x="644" y="75">One writer</text>
   <path class="arrow" d="M 644 93 V 143"/>
   <text class="detail" x="733" y="120">Writes updates</text>

@@ -7,10 +7,10 @@ Each package works independently and requires no preload shim.
 
 | Package | Upstream project | What changes |
 | --- | --- | --- |
-| [tf2_shm_controllers](tf2_shm_controllers/README.md) | [ros2_controllers](https://github.com/ros-controls/ros2_controllers) | Derived controller plugins write the mobile base transform during each odometry update. |
-| [tf2_shm_gz_bridge](tf2_shm_gz_bridge/README.md) | [ros_gz_bridge](https://github.com/gazebosim/ros_gz/tree/ros2/ros_gz_bridge) | A Gazebo Transport callback converts pose arrays, writes dynamic TF rings and optionally publishes the ROS batch. |
-| [tf2_shm_robot_localization](tf2_shm_robot_localization/README.md) | [robot_localization](https://github.com/cra-ros-pkg/robot_localization) | EKF and UKF components read sensor and odometry transforms from shared memory and write the filtered transform directly. |
-| [tf2_shm_robot_state_publisher](tf2_shm_robot_state_publisher/README.md) | [robot_state_publisher](https://github.com/ros/robot_state_publisher) | The publisher writes movable joint transforms directly. A URDF tool generates the listener reservations. |
+| [shm_tf_controllers](shm_tf_controllers/README.md) | [ros2_controllers](https://github.com/ros-controls/ros2_controllers) | Derived controller plugins write the mobile base transform during each odometry update. |
+| [shm_tf_gz_bridge](shm_tf_gz_bridge/README.md) | [ros_gz_bridge](https://github.com/gazebosim/ros_gz/tree/ros2/ros_gz_bridge) | A Gazebo Transport callback converts pose arrays, writes dynamic TF rings and optionally publishes the ROS batch. |
+| [shm_tf_robot_localization](shm_tf_robot_localization/README.md) | [robot_localization](https://github.com/cra-ros-pkg/robot_localization) | EKF and UKF components read sensor and odometry transforms from shared memory and write the filtered transform directly. |
+| [shm_tf_robot_state_publisher](shm_tf_robot_state_publisher/README.md) | [robot_state_publisher](https://github.com/ros/robot_state_publisher) | The publisher writes movable joint transforms directly. A URDF tool generates the listener reservations. |
 
 ## Choose one writer per child frame
 
@@ -20,7 +20,7 @@ with its parent in the listener configuration. For example, a robot with
 local odometry, global localization and an arm might use
 
 ```yaml
-tf2_shm_listener:
+shm_tf_listener:
   ros__parameters:
     buffer:
       direct_writers:

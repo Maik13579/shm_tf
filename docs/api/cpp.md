@@ -1,8 +1,8 @@
 # Native C++ API
 
-Include [`buffer.hpp`](../../tf2_shm_core/include/tf2_shm_core/buffer.hpp)
-for reading and [`graph.hpp`](../../tf2_shm_core/include/tf2_shm_core/graph.hpp)
-for writing. Link `tf2_shm_core::tf2_shm_core`. See [the standalone C++ example](../native/cpp.md).
+Include [`buffer.hpp`](../../shm_tf_core/include/shm_tf_core/buffer.hpp)
+for reading and [`graph.hpp`](../../shm_tf_core/include/shm_tf_core/graph.hpp)
+for writing. Link `shm_tf_core::shm_tf_core`. See [the standalone C++ example](../native/cpp.md).
 
 A `Timestamp` is a signed integer in nanoseconds. Buffer timeouts use
 `std::chrono::nanoseconds` on a monotonic clock. A pose transforms coordinates
@@ -90,7 +90,7 @@ Run a one-time or two-time nonblocking lookup and return the notification counte
 
 ### `Buffer::asyncWaiter()`
 
-Get the graph's shared, lazy `AsyncWaiter` when vector futex waits are available. An empty pointer signals the need for a single-wait fallback. See the [request interface](../../tf2_shm_core/include/tf2_shm_core/async_waiter.hpp).
+Get the graph's shared, lazy `AsyncWaiter` when vector futex waits are available. An empty pointer signals the need for a single-wait fallback. See the [request interface](../../shm_tf_core/include/shm_tf_core/async_waiter.hpp).
 
 ### `Buffer::clearCache()`
 
@@ -118,8 +118,8 @@ then check `result` as for `insert`. Later valid entries can still succeed.
 
 ```cpp
 const auto outcomes = writer.insert_batch({
-  {"map", "mount", 1, tf2_shm::Pose{}, true},
-  {"mount", "sensor", 100, tf2_shm::Pose{}},
+  {"map", "mount", 1, shm_tf::Pose{}, true},
+  {"mount", "sensor", 100, shm_tf::Pose{}},
 });
 ```
 
@@ -156,7 +156,7 @@ Read an edge's retained sample count, time bounds, and wake metrics by frame ID.
 
 ## Transform writers
 
-Include `tf2_shm_core/transform_writer.hpp`. Set `WriterOptions::transform_writers` to a map of queue names to `TransformWriterOptions{child_prefixes, queue_capacity, ring_capacity, max_children}`. [Configuration and examples](../transform-writers.md)
+Include `shm_tf_core/transform_writer.hpp`. Set `WriterOptions::transform_writers` to a map of queue names to `TransformWriterOptions{child_prefixes, queue_capacity, ring_capacity, max_children}`. [Configuration and examples](../transform-writers.md)
 
 ### `GraphWriter::queue_stats()`
 

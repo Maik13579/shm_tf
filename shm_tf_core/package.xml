@@ -1,0 +1,21 @@
+<?xml version="1.0"?>
+<!-- Copyright 2026 Maik Knof
+     SPDX-License-Identifier: Apache-2.0
+     Maintainer: Maik Knof
+     Declare dependencies for the native shared memory library. -->
+
+<package format="3">
+  <name>shm_tf_core</name>
+  <version>0.5.0</version>
+  <description>ROS-independent shared memory transformation history and lookup.</description>
+  <maintainer email="knofm@rwu.de">Maik Knof</maintainer>
+  <license>Apache-2.0</license>
+  <buildtool_depend>ament_cmake</buildtool_depend>
+  <buildtool_depend condition="$SHM_TF_ENABLE_TRACING == 1">pkg-config</buildtool_depend>
+  <depend>eigen</depend>
+  <build_depend condition="$SHM_TF_ENABLE_TRACING == 1">liblttng-ust-dev</build_depend>
+  <build_export_depend condition="$SHM_TF_ENABLE_TRACING == 1">liblttng-ust-dev</build_export_depend>
+  <exec_depend condition="$SHM_TF_ENABLE_TRACING == 1">liblttng-ust</exec_depend>
+  <test_depend>ament_cmake_gtest</test_depend>
+  <export><build_type>ament_cmake</build_type></export>
+</package>

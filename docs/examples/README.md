@@ -6,9 +6,9 @@ look up the mast pose in `map`. Each runs a local listener and a relay.
 
 | Transform | Owner | Producer in the demo | On a robot |
 | --- | --- | --- | --- |
-| `odom → base_link` | Control | Synthetic odometry via a direct broadcaster | [Base controller](../../adapted/tf2_shm_controllers/README.md) |
-| `base_link → mast` | Control | [Robot state publisher](../../adapted/tf2_shm_robot_state_publisher/README.md) reading synthetic joint states | Same publisher reading encoder data |
-| `map → odom` | Navigation | [Global EKF](../../adapted/tf2_shm_robot_localization/README.md) reading synthetic global poses and relayed odometry TF | Same EKF using a real global pose source |
+| `odom → base_link` | Control | Synthetic odometry via a direct broadcaster | [Base controller](../../adapted/shm_tf_controllers/README.md) |
+| `base_link → mast` | Control | [Robot state publisher](../../adapted/shm_tf_robot_state_publisher/README.md) reading synthetic joint states | Same publisher reading encoder data |
+| `map → odom` | Navigation | [Global EKF](../../adapted/shm_tf_robot_localization/README.md) reading synthetic global poses and relayed odometry TF | Same EKF using a real global pose source |
 
 ```mermaid
 flowchart LR
@@ -68,8 +68,8 @@ local role. All readers use the `rover` shared-memory namespace.
 
 ```bash
 export ROS_DOMAIN_ID=179  # Use 178 on control.
-ros2 tf2_shm --shm-namespace rover lookup map mast --timeout 5
-ros2 tf2_shm --shm-namespace rover watch map mast --rate 2
+ros2 shm_tf --shm-namespace rover lookup map mast --timeout 5
+ros2 shm_tf --shm-namespace rover watch map mast --rate 2
 ```
 
 Expect a translation close to **(3.5, 0, 1) metres** and changing yaw. The

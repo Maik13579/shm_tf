@@ -1,16 +1,16 @@
-# tf2_shm
+# shm_tf
 
-[![ROS 2 Humble](https://github.com/Maik13579/tf2_shm/actions/workflows/ros2-humble.yml/badge.svg?branch=main&event=push)](https://github.com/Maik13579/tf2_shm/actions/workflows/ros2-humble.yml?query=branch%3Amain+event%3Apush)
-[![ROS 2 Jazzy](https://github.com/Maik13579/tf2_shm/actions/workflows/ros2-jazzy.yml/badge.svg?branch=main&event=push)](https://github.com/Maik13579/tf2_shm/actions/workflows/ros2-jazzy.yml?query=branch%3Amain+event%3Apush)
-[![ROS 2 Lyrical](https://github.com/Maik13579/tf2_shm/actions/workflows/ros2-lyrical.yml/badge.svg?branch=main&event=push)](https://github.com/Maik13579/tf2_shm/actions/workflows/ros2-lyrical.yml?query=branch%3Amain+event%3Apush)
-[![ROS 2 Rolling](https://github.com/Maik13579/tf2_shm/actions/workflows/ros2-rolling.yml/badge.svg?branch=main&event=push)](https://github.com/Maik13579/tf2_shm/actions/workflows/ros2-rolling.yml?query=branch%3Amain+event%3Apush)
+[![ROS 2 Humble](https://github.com/Maik13579/shm_tf/actions/workflows/ros2-humble.yml/badge.svg?branch=main&event=push)](https://github.com/Maik13579/shm_tf/actions/workflows/ros2-humble.yml?query=branch%3Amain+event%3Apush)
+[![ROS 2 Jazzy](https://github.com/Maik13579/shm_tf/actions/workflows/ros2-jazzy.yml/badge.svg?branch=main&event=push)](https://github.com/Maik13579/shm_tf/actions/workflows/ros2-jazzy.yml?query=branch%3Amain+event%3Apush)
+[![ROS 2 Lyrical](https://github.com/Maik13579/shm_tf/actions/workflows/ros2-lyrical.yml/badge.svg?branch=main&event=push)](https://github.com/Maik13579/shm_tf/actions/workflows/ros2-lyrical.yml?query=branch%3Amain+event%3Apush)
+[![ROS 2 Rolling](https://github.com/Maik13579/shm_tf/actions/workflows/ros2-rolling.yml/badge.svg?branch=main&event=push)](https://github.com/Maik13579/shm_tf/actions/workflows/ros2-rolling.yml?query=branch%3Amain+event%3Apush)
 
-[![Native C](https://github.com/Maik13579/tf2_shm/actions/workflows/native-c.yml/badge.svg?branch=main&event=push)](https://github.com/Maik13579/tf2_shm/actions/workflows/native-c.yml?query=branch%3Amain+event%3Apush)
-[![Native C++](https://github.com/Maik13579/tf2_shm/actions/workflows/native-cpp.yml/badge.svg?branch=main&event=push)](https://github.com/Maik13579/tf2_shm/actions/workflows/native-cpp.yml?query=branch%3Amain+event%3Apush)
-[![Native Python](https://github.com/Maik13579/tf2_shm/actions/workflows/native-python.yml/badge.svg?branch=main&event=push)](https://github.com/Maik13579/tf2_shm/actions/workflows/native-python.yml?query=branch%3Amain+event%3Apush)
-[![Native Rust](https://github.com/Maik13579/tf2_shm/actions/workflows/native-rust.yml/badge.svg?branch=main&event=push)](https://github.com/Maik13579/tf2_shm/actions/workflows/native-rust.yml?query=branch%3Amain+event%3Apush)
+[![Native C](https://github.com/Maik13579/shm_tf/actions/workflows/native-c.yml/badge.svg?branch=main&event=push)](https://github.com/Maik13579/shm_tf/actions/workflows/native-c.yml?query=branch%3Amain+event%3Apush)
+[![Native C++](https://github.com/Maik13579/shm_tf/actions/workflows/native-cpp.yml/badge.svg?branch=main&event=push)](https://github.com/Maik13579/shm_tf/actions/workflows/native-cpp.yml?query=branch%3Amain+event%3Apush)
+[![Native Python](https://github.com/Maik13579/shm_tf/actions/workflows/native-python.yml/badge.svg?branch=main&event=push)](https://github.com/Maik13579/shm_tf/actions/workflows/native-python.yml?query=branch%3Amain+event%3Apush)
+[![Native Rust](https://github.com/Maik13579/shm_tf/actions/workflows/native-rust.yml/badge.svg?branch=main&event=push)](https://github.com/Maik13579/shm_tf/actions/workflows/native-rust.yml?query=branch%3Amain+event%3Apush)
 
-`tf2_shm` lets C, C++, Python, and Rust applications on the same Linux machine share
+`shm_tf` lets C, C++, Python, and Rust applications on the same Linux machine share
 one history of coordinate transforms. Applications can look up the latest
 transform or go back to a specific time, for example to place a lidar point
 on a map using the robot’s pose when the scan was taken.
@@ -25,7 +25,7 @@ without ROS.
 
 **[Get started without ROS](docs/native/README.md)** · **[Get started with ROS 2](docs/ros/README.md)**
 
-[Choose a setup](docs/overview.md#which-setup-fits-my-robot) · [API reference](docs/api/README.md) · [Architecture](docs/architecture.md) · [Tracing](docs/tracing.md) · [Benchmarks](tf2_shm_benchmarks/README.md)
+[Choose a setup](docs/overview.md#which-setup-fits-my-robot) · [API reference](docs/api/README.md) · [Architecture](docs/architecture.md) · [Tracing](docs/tracing.md) · [Benchmarks](shm_tf_benchmarks/README.md)
 
 [Direct writers](docs/direct-writers.md) · [Transform writers](docs/transform-writers.md) · [One robot, multiple PCs](docs/distributed.md) · [Two-PC example](docs/examples/README.md)
 
@@ -37,42 +37,42 @@ These packages work without ROS.
 
 | Package | What it provides |
 | --- | --- |
-| [tf2_shm_core](tf2_shm_core/README.md) | Native C++ reader, writer, and transform math. |
-| [tf2_shm_c](tf2_shm_c/README.md) | Native C reader and writer. |
-| [tf2_shm_rust](tf2_shm_rust/README.md) | Safe Rust readers and writers backed by the C library. |
-| [tf2_shm_py](tf2_shm_py/README.md) | Native Python reader and writer, with NumPy outputs for lookups. |
-| [tf2_shm_server](tf2_shm_server/README.md) | Run a standalone graph owner with a YAML configuration, model files and native writers. |
-| [tf2_shm_model](docs/model-loaders.md) | Load fixed transforms from URDF, YAML and JSON files or define them in code. |
-| [tf2_shm_relay](tf2_shm_relay/README.md) | Native TCP relay for fixed edges and dynamically discovered children between PCs on one robot. |
+| [shm_tf_core](shm_tf_core/README.md) | Native C++ reader, writer, and transform math. |
+| [shm_tf_c](shm_tf_c/README.md) | Native C reader and writer. |
+| [shm_tf_rust](shm_tf_rust/README.md) | Safe Rust readers and writers backed by the C library. |
+| [shm_tf_py](shm_tf_py/README.md) | Native Python reader and writer, with NumPy outputs for lookups. |
+| [shm_tf_server](shm_tf_server/README.md) | Run a standalone graph owner with a YAML configuration, model files and native writers. |
+| [shm_tf_model](docs/model-loaders.md) | Load fixed transforms from URDF, YAML and JSON files or define them in code. |
+| [shm_tf_relay](shm_tf_relay/README.md) | Native TCP relay for fixed edges and dynamically discovered children between PCs on one robot. |
 
 ### ROS 2 packages
 
 | Package | What it provides |
 | --- | --- |
-| [tf2_shm_ros](tf2_shm_ros/README.md) | ROS 2 listener, diagnostics, and TF2 C++ compatibility. |
-| [tf2_shm_ros_py](tf2_shm_ros_py/README.md) | ROS 2 message, time, and async compatibility for Python. |
-| [tf2_shm_bridge](tf2_shm_bridge/README.md) | ROS 2 components and a C++ writer for odometry, poses and transforms. |
-| [tf2_shm_client](tf2_shm_client/README.md) | C++ and Python service clients for nodes without shared-memory access. |
-| [tf2_shm_interfaces](tf2_shm_interfaces/README.md) | ROS 2 service definitions for the read-only lookup provider. |
+| [shm_tf_ros](shm_tf_ros/README.md) | ROS 2 listener, diagnostics, and TF2 C++ compatibility. |
+| [shm_tf_ros_py](shm_tf_ros_py/README.md) | ROS 2 message, time, and async compatibility for Python. |
+| [shm_tf_bridge](shm_tf_bridge/README.md) | ROS 2 components and a C++ writer for odometry, poses and transforms. |
+| [shm_tf_client](shm_tf_client/README.md) | C++ and Python service clients for nodes without shared-memory access. |
+| [shm_tf_interfaces](shm_tf_interfaces/README.md) | ROS 2 service definitions for the read-only lookup provider. |
 
 ### Tools and visualization
 
 | Package | What it provides |
 | --- | --- |
-| [tf2_shm_cli](tf2_shm_cli/README.md) | `ros2 tf2_shm` commands for inspecting frames and looking up transforms. |
-| [tf2_shm_rviz](tf2_shm_rviz/README.md) | Shared-memory frame transformer and compatible displays for RViz. |
-| [tf2_shm_rqt](tf2_shm_rqt/README.md) | rqt viewer for the shared-memory TF tree and frame histories. |
-| [tf2_shm_benchmarks](tf2_shm_benchmarks/README.md) | Comparisons with standard TF2 and the TF2 action server. |
-| [tf2_shm_preload](tf2_shm_preload/README.md) | Experimental runtime adapters for C++ and Python TF2 readers and C++ broadcasters. |
+| [shm_tf_cli](shm_tf_cli/README.md) | `ros2 shm_tf` commands for inspecting frames and looking up transforms. |
+| [shm_tf_rviz](shm_tf_rviz/README.md) | Shared-memory frame transformer and compatible displays for RViz. |
+| [shm_tf_rqt](shm_tf_rqt/README.md) | rqt viewer for the shared-memory TF tree and frame histories. |
+| [shm_tf_benchmarks](shm_tf_benchmarks/README.md) | Comparisons with standard TF2 and the TF2 action server. |
+| [shm_tf_preload](shm_tf_preload/README.md) | Experimental runtime adapters for C++ and Python TF2 readers and C++ broadcasters. |
 
 ### [Adapted ROS 2 packages](adapted/README.md)
 
 | Package | What it provides |
 | --- | --- |
-| [tf2_shm_controllers](adapted/tf2_shm_controllers/README.md) | ros2_control plugins that write mobile base transforms during controller updates. |
-| [tf2_shm_gz_bridge](adapted/tf2_shm_gz_bridge/README.md) | Gazebo Transport pose arrays written directly to dynamic TF rings with optional ROS publication. |
-| [tf2_shm_robot_localization](adapted/tf2_shm_robot_localization/README.md) | EKF and UKF components and executables with shared-memory TF reads and writes. |
-| [tf2_shm_robot_state_publisher](adapted/tf2_shm_robot_state_publisher/README.md) | Joint transforms written directly to shared memory and a URDF-to-YAML generator. |
+| [shm_tf_controllers](adapted/shm_tf_controllers/README.md) | ros2_control plugins that write mobile base transforms during controller updates. |
+| [shm_tf_gz_bridge](adapted/shm_tf_gz_bridge/README.md) | Gazebo Transport pose arrays written directly to dynamic TF rings with optional ROS publication. |
+| [shm_tf_robot_localization](adapted/shm_tf_robot_localization/README.md) | EKF and UKF components and executables with shared-memory TF reads and writes. |
+| [shm_tf_robot_state_publisher](adapted/shm_tf_robot_state_publisher/README.md) | Joint transforms written directly to shared memory and a URDF-to-YAML generator. |
 
 ## Compatibility
 

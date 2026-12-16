@@ -2,7 +2,7 @@
 
 [Install the ROS packages](install.md) and [start the demo listener and
 publisher](README.md#start-a-ros-2-listener). Use
-`tf2_shm_ros::Buffer` to look up a `geometry_msgs::msg::TransformStamped`.
+`shm_tf_ros::Buffer` to look up a `geometry_msgs::msg::TransformStamped`.
 
 ## Look up a transform
 
@@ -13,11 +13,11 @@ Save this as `lookup.cpp`.
 
 #include <tf2/exceptions.hpp>
 #include <tf2/time.hpp>
-#include <tf2_shm_ros/buffer.hpp>
+#include <shm_tf_ros/buffer.hpp>
 
 int main()
 {
-  tf2_shm_ros::Buffer buffer;
+  shm_tf_ros::Buffer buffer;
   try {
     const auto tf = buffer.lookupTransform(
       "map", "lidar", tf2::TimePointZero, tf2::durationFromSec(2.0));
@@ -31,15 +31,15 @@ int main()
 ```
 
 Put this `CMakeLists.txt` next to it. In an existing ROS package, use the same
-exported target and declare `tf2_shm_ros` in `package.xml`.
+exported target and declare `shm_tf_ros` in `package.xml`.
 
 ```cmake
 cmake_minimum_required(VERSION 3.16)
 project(tf_lookup LANGUAGES CXX)
 
-find_package(tf2_shm_ros REQUIRED)
+find_package(shm_tf_ros REQUIRED)
 add_executable(tf_lookup lookup.cpp)
-target_link_libraries(tf_lookup PRIVATE tf2_shm_ros::tf2_shm_ros)
+target_link_libraries(tf_lookup PRIVATE shm_tf_ros::shm_tf_ros)
 ```
 
 In the terminal where you sourced the workspace, build and run the example.
@@ -57,8 +57,8 @@ The synchronous example reads shared memory without creating a ROS node.
 
 ## Wait without blocking a ROS callback
 
-In a ROS node, construct the buffer with `tf2_shm_ros::Buffer buffer(*node)`
+In a ROS node, construct the buffer with `shm_tf_ros::Buffer buffer(*node)`
 and keep it alive as long as it is in use. Call `waitForTransform()` with a
 completion callback, then keep spinning the executor. A ready transform can
 complete inline. Deferred callbacks run on the node’s executor.
-[Async API and MessageFilter example](../../tf2_shm_ros/README.md#use-a-messagefilter)
+[Async API and MessageFilter example](../../shm_tf_ros/README.md#use-a-messagefilter)

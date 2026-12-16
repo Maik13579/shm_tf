@@ -1,0 +1,28 @@
+<?xml version="1.0"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<package format="3">
+  <name>shm_tf_robot_state_publisher</name>
+  <version>0.5.0</version>
+  <description>Publish URDF link transforms directly into shm_tf.</description>
+  <maintainer email="knofm@rwu.de">Maik Knof</maintainer>
+  <license file="LICENSE">Apache-2.0</license>
+  <license file="LICENSE.robot_state_publisher">BSD-3-Clause</license>
+  <buildtool_depend>ament_cmake</buildtool_depend>
+  <depend>builtin_interfaces</depend>
+  <depend>geometry_msgs</depend>
+  <depend>kdl_parser</depend>
+  <depend>rcl_interfaces</depend>
+  <depend>rclcpp</depend>
+  <depend>rclcpp_components</depend>
+  <depend>sensor_msgs</depend>
+  <depend>std_msgs</depend>
+  <depend>tf2_ros</depend>
+  <depend>shm_tf_core</depend>
+  <depend>urdf</depend>
+  <depend>yaml_cpp_vendor</depend>
+  <exec_depend>shm_tf_ros</exec_depend>
+  <test_depend>ament_cmake_gtest</test_depend>
+  <test_depend>tf2_msgs</test_depend>
+  <test_depend>shm_tf_ros</test_depend>
+  <export><build_type>ament_cmake</build_type></export>
+</package>

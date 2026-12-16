@@ -1,6 +1,6 @@
 # Standalone Python
 
-The native `tf2_shm` module reads and writes shared-memory transforms on Linux.
+The native `shm_tf` module reads and writes shared-memory transforms on Linux.
 Use it to share transforms across Python, C++ and C processes.
 
 [Install the library](install.md#native-python) first.
@@ -13,7 +13,7 @@ reader from another terminal.
 ```python
 from time import monotonic_ns, sleep
 
-from tf2_shm import GraphWriter, InsertStatus
+from shm_tf import GraphWriter, InsertStatus
 
 with GraphWriter(domain_id=0, shm_namespace="standalone_demo") as writer:
     for i in range(300):
@@ -39,7 +39,7 @@ preserve static transforms.
 Save this as `reader.py`. Time zero requests the latest pose.
 
 ```python
-from tf2_shm import Buffer
+from shm_tf import Buffer
 
 with Buffer(domain_id=0, shm_namespace="standalone_demo") as buffer:
     timestamp, position, quaternion_xyzw = buffer.lookup_pose(
@@ -55,7 +55,7 @@ the current position, and the rotation quaternion.
 
 The C++ and Python examples use the same namespace and frame names. You can
 run the C++ writer with the Python reader or the Python writer with the C++
-reader. [Native Python API](../../tf2_shm_py/README.md)
+reader. [Native Python API](../../shm_tf_py/README.md)
 
 ## Write one configured edge
 
@@ -66,7 +66,7 @@ edge and append poses with the same timestamp source as the rest of the graph.
 ```python
 from time import monotonic_ns
 
-from tf2_shm import DirectRingWriter, InsertStatus
+from shm_tf import DirectRingWriter, InsertStatus
 
 with DirectRingWriter("map", "sensor", domain_id=0, shm_namespace="standalone_demo") as writer:
     status = writer.insert(monotonic_ns(), (1.5, 0.0, 0.0), (0.0, 0.0, 0.0, 1.0))

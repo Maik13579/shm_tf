@@ -68,8 +68,8 @@ jobs:
 
       - name: Build and install the C++ core
         run: |
-          cmake -S tf2_shm_core -B build/native/core -DCMAKE_BUILD_TYPE=Release \
-            -DTF2_SHM_STANDALONE=ON -DBUILD_TESTING="$BUILD_CORE_TESTS" \
+          cmake -S shm_tf_core -B build/native/core -DCMAKE_BUILD_TYPE=Release \
+            -DSHM_TF_STANDALONE=ON -DBUILD_TESTING="$BUILD_CORE_TESTS" \
             -DCMAKE_PREFIX_PATH="$PWD/build/native/deps" \
             -DCMAKE_INSTALL_PREFIX="$PWD/build/native/install"
           cmake --build build/native/core
@@ -79,7 +79,7 @@ jobs:
         if: inputs.language == 'cpp'
         run: |
           ctest --test-dir build/native/core --output-on-failure --no-tests=error
-          cmake -S tf2_shm_core/test/install_consumer -B build/native/consumer \
+          cmake -S shm_tf_core/test/install_consumer -B build/native/consumer \
             -DCMAKE_PREFIX_PATH="$PWD/build/native/install;$PWD/build/native/deps"
           cmake --build build/native/consumer
           ctest --test-dir build/native/consumer --output-on-failure --no-tests=error
@@ -101,25 +101,25 @@ jobs:
             -DCMAKE_POSITION_INDEPENDENT_CODE=ON -DYAML_CPP_BUILD_TESTS=OFF -DYAML_CPP_BUILD_TOOLS=OFF
           cmake --build build/native/yaml-cpp
           cmake --install build/native/yaml-cpp
-          cmake -S tf2_shm_relay -B build/native/relay -DCMAKE_BUILD_TYPE=Release \
+          cmake -S shm_tf_relay -B build/native/relay -DCMAKE_BUILD_TYPE=Release \
             -DBUILD_TESTING=ON -DCMAKE_INSTALL_PREFIX="$PWD/build/native/install" \
             -DCMAKE_PREFIX_PATH="$PWD/build/native/install;$PWD/build/native/deps"
           cmake --build build/native/relay
           ctest --test-dir build/native/relay --output-on-failure --no-tests=error
           cmake --install build/native/relay
           export LD_LIBRARY_PATH="$PWD/build/native/install/lib"
-          tf_relay="$PWD/build/native/install/bin/tf2_shm_relay"
-          "$tf_relay" --config tf2_shm_ros/config/robot.yaml --host navigation --print-reservations
+          tf_relay="$PWD/build/native/install/bin/shm_tf_relay"
+          "$tf_relay" --config shm_tf_ros/config/robot.yaml --host navigation --print-reservations
 
       - name: Test YAML-only and parser-free static models
         if: inputs.language == 'cpp'
         run: |
           for yaml in ON OFF; do
             model="build/native/model-$yaml"
-            cmake -S tf2_shm_model -B "$model" -DCMAKE_BUILD_TYPE=Release \
+            cmake -S shm_tf_model -B "$model" -DCMAKE_BUILD_TYPE=Release \
               -DCMAKE_PREFIX_PATH="$PWD/build/native/install;$PWD/build/native/deps" \
-              -DTF2_SHM_MODEL_WITH_YAML="$yaml" -DTF2_SHM_MODEL_WITH_URDF=OFF \
-              -DTF2_SHM_MODEL_WITH_JSON=OFF -DBUILD_TESTING=ON
+              -DSHM_TF_MODEL_WITH_YAML="$yaml" -DSHM_TF_MODEL_WITH_URDF=OFF \
+              -DSHM_TF_MODEL_WITH_JSON=OFF -DBUILD_TESTING=ON
             cmake --build "$model"
             ctest --test-dir "$model" --output-on-failure --no-tests=error
           done
@@ -129,19 +129,19 @@ jobs:
         run: |
           prefix="$PWD/build/native/install"
           cmake --install build/native/model-ON --prefix "$prefix"
-          cmake -S tf2_shm_server -B build/native/server -DCMAKE_BUILD_TYPE=Release \
+          cmake -S shm_tf_server -B build/native/server -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_PREFIX_PATH="$prefix;$PWD/build/native/deps" \
             -DCMAKE_INSTALL_PREFIX="$prefix" -DBUILD_TESTING=ON
           cmake --build build/native/server
           ctest --test-dir build/native/server --output-on-failure --no-tests=error
           cmake --install build/native/server
-          "$prefix/bin/tf2_shm_server" --help
+          "$prefix/bin/shm_tf_server" --help
 
       - name: Build and install the native Python bindings
         if: inputs.language == 'python' || inputs.language == 'c'
         run: |
-          cmake -S tf2_shm_py -B build/native/python -DCMAKE_BUILD_TYPE=Release \
-            -DTF2_SHM_STANDALONE=ON -DCMAKE_PREFIX_PATH="$PWD/build/native/install;$PWD/build/native/deps" \
+          cmake -S shm_tf_py -B build/native/python -DCMAKE_BUILD_TYPE=Release \
+            -DSHM_TF_STANDALONE=ON -DCMAKE_PREFIX_PATH="$PWD/build/native/install;$PWD/build/native/deps" \
             -DCMAKE_INSTALL_PREFIX="$PWD/build/native/install"
           cmake --build build/native/python
           cmake --install build/native/python
@@ -151,19 +151,19 @@ jobs:
         run: |
           export PYTHONPATH="$PWD/build/native/install/lib/python3.12/site-packages"
           export LD_LIBRARY_PATH="$PWD/build/native/install/lib"
-          python3 tf2_shm_py/test/test_standalone.py
+          python3 shm_tf_py/test/test_standalone.py
 
       - name: Build and test the C API and installed example
         if: inputs.language == 'c' || inputs.language == 'rust'
         run: |
           prefix="$PWD/build/native/install"
-          cmake -S tf2_shm_c -B build/native/c -DCMAKE_BUILD_TYPE=Release \
-            -DTF2_SHM_STANDALONE=ON -DBUILD_TESTING=ON -DCMAKE_INSTALL_PREFIX="$prefix" \
+          cmake -S shm_tf_c -B build/native/c -DCMAKE_BUILD_TYPE=Release \
+            -DSHM_TF_STANDALONE=ON -DBUILD_TESTING=ON -DCMAKE_INSTALL_PREFIX="$prefix" \
             -DCMAKE_PREFIX_PATH="$prefix;$PWD/build/native/deps"
           cmake --build build/native/c
           ctest --test-dir build/native/c --output-on-failure --no-tests=error
           cmake --install build/native/c
-          cmake -S tf2_shm_c/examples -B build/native/c-example -DCMAKE_PREFIX_PATH="$prefix"
+          cmake -S shm_tf_c/examples -B build/native/c-example -DCMAKE_PREFIX_PATH="$prefix"
           cmake --build build/native/c-example
 
       - name: Read Python transforms from the C example
@@ -172,14 +172,14 @@ jobs:
           prefix="$PWD/build/native/install"
           export PYTHONPATH="$prefix/lib/python3.12/site-packages"
           export LD_LIBRARY_PATH="$prefix/lib"
-          python3 tf2_shm_c/test/python_interop.py build/native/c-example/read_pose
+          python3 shm_tf_c/test/python_interop.py build/native/c-example/read_pose
 
       - name: Check the Rust workspace against the installed C library
         if: inputs.language == 'rust'
         run: |
-          export TF2_SHM_PREFIX="$PWD/build/native/install"
-          export LD_LIBRARY_PATH="$TF2_SHM_PREFIX/lib"
-          cd tf2_shm_rust
+          export SHM_TF_PREFIX="$PWD/build/native/install"
+          export LD_LIBRARY_PATH="$SHM_TF_PREFIX/lib"
+          cd shm_tf_rust
           cargo fmt --all -- --check
           cargo clippy --locked --workspace --all-targets -- -D warnings
           cargo test --locked --workspace
@@ -188,17 +188,17 @@ jobs:
       - name: Test Rust static models with external file parsers disabled
         if: inputs.language == 'rust'
         run: |
-          export TF2_SHM_PREFIX="$PWD/build/native/install"
-          export LD_LIBRARY_PATH="$TF2_SHM_PREFIX/lib"
-          cmake -S tf2_shm_model -B build/native/model -DCMAKE_BUILD_TYPE=Release \
-            -DCMAKE_PREFIX_PATH="$TF2_SHM_PREFIX;$PWD/build/native/deps" \
-            -DCMAKE_INSTALL_PREFIX="$TF2_SHM_PREFIX" -DBUILD_TESTING=OFF -DTF2_SHM_MODEL_WITH_YAML=OFF \
-            -DTF2_SHM_MODEL_WITH_URDF=OFF -DTF2_SHM_MODEL_WITH_JSON=OFF
+          export SHM_TF_PREFIX="$PWD/build/native/install"
+          export LD_LIBRARY_PATH="$SHM_TF_PREFIX/lib"
+          cmake -S shm_tf_model -B build/native/model -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_PREFIX_PATH="$SHM_TF_PREFIX;$PWD/build/native/deps" \
+            -DCMAKE_INSTALL_PREFIX="$SHM_TF_PREFIX" -DBUILD_TESTING=OFF -DSHM_TF_MODEL_WITH_YAML=OFF \
+            -DSHM_TF_MODEL_WITH_URDF=OFF -DSHM_TF_MODEL_WITH_JSON=OFF
           cmake --build build/native/model
           cmake --install build/native/model
-          cmake -S tf2_shm_c -B build/native/c -DTF2_SHM_WITH_MODEL=ON
+          cmake -S shm_tf_c -B build/native/c -DSHM_TF_WITH_MODEL=ON
           cmake --build build/native/c
           cmake --install build/native/c
-          cd tf2_shm_rust
+          cd shm_tf_rust
           cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
           cargo test --locked --workspace --all-features

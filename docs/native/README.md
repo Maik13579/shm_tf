@@ -5,7 +5,7 @@ same shared memory to read or write transforms. Choose how to run the owner.
 
 | If you want to… | Start here |
 | --- | --- |
-| Run a server from YAML | [Standalone server](../../tf2_shm_server/README.md) |
+| Run a server from YAML | [Standalone server](../../shm_tf_server/README.md) |
 | Keep the graph in an existing application | [C](c.md), [C++](cpp.md), [Python](python.md) or [Rust](rust.md) |
 | Read an existing graph | Open a [buffer](../api/README.md#native) with the same domain, prefix and namespace. |
 
@@ -18,7 +18,7 @@ mount available until you press Ctrl+C.
 
 ```python
 from time import sleep
-from tf2_shm import GraphWriter, InsertStatus
+from shm_tf import GraphWriter, InsertStatus
 
 with GraphWriter(domain_id=0, shm_namespace="mount_demo") as owner:
     result = owner.insert("base", "lidar", 0, (1, 0, 0), (0, 0, 0, 1), is_static=True)
@@ -34,7 +34,7 @@ frame. Save this as `reader.py` and run `python3 reader.py`. The target
 frame comes first. Time zero requests the latest pose.
 
 ```python
-from tf2_shm import Buffer
+from shm_tf import Buffer
 
 with Buffer(domain_id=0, shm_namespace="mount_demo") as reader:
     position, _ = reader.lookup_pose("base", "lidar", 0, timeout=1.0)
@@ -54,4 +54,4 @@ The server renews its own heartbeat. An embedded owner must call
 `heartbeat()` periodically, even while the sensors are idle. Use the same
 time source for dynamic observations and timestamped lookups.
 
-[Native API reference](../api/README.md#native) · [Relay between PCs](../../tf2_shm_relay/README.md)
+[Native API reference](../api/README.md#native) · [Relay between PCs](../../shm_tf_relay/README.md)

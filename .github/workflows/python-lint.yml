@@ -28,4 +28,4 @@ jobs:
           args: --version
 
       - name: Check Python sources and launcher
-        run: ruff check --no-cache --output-format=github . tf2_shm_preload/scripts/tf2_shm_python
+        run: ruff check --no-cache --output-format=github . shm_tf_preload/scripts/shm_tf_python

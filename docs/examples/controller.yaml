@@ -3,7 +3,7 @@
 controller_manager:
   ros__parameters:
     base_controller:
-      type: tf2_shm_controllers/DiffDriveController
+      type: shm_tf_controllers/DiffDriveController
 
 base_controller:
   ros__parameters:

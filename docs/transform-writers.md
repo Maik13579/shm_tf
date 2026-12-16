@@ -23,8 +23,8 @@ Choose one owner for the namespace.
 
 ### Native server
 
-Save `camera.yaml` and start the [server](../tf2_shm_server/README.md)
-with `tf2_shm_server --config camera.yaml`. The server handles the heartbeat.
+Save `camera.yaml` and start the [server](../shm_tf_server/README.md)
+with `shm_tf_server --config camera.yaml`. The server handles the heartbeat.
 
 ```yaml
 buffer:
@@ -72,7 +72,7 @@ This Python example works with either owner above. Supply the sensor stamp
 in nanoseconds using the same clock as other transforms.
 
 ```python
-from tf2_shm import Buffer, TransformWriter, EnqueueStatus
+from shm_tf import Buffer, TransformWriter, EnqueueStatus
 
 with TransformWriter("camera") as camera, Buffer() as reader:
     status = camera.try_enqueue_static("base", "camera/front", (0, 0, 1), (0, 0, 0, 1))
@@ -90,23 +90,23 @@ listener first because this program creates its own graph owner. A
 long-running owner must call `heartbeat()` periodically, even while idle.
 
 ```cpp
-#include <tf2_shm_core/buffer.hpp>
-#include <tf2_shm_core/transform_writer.hpp>
+#include <shm_tf_core/buffer.hpp>
+#include <shm_tf_core/transform_writer.hpp>
 #include <chrono>
 
 int main()
 {
-  tf2_shm::WriterOptions options;
+  shm_tf::WriterOptions options;
   options.transform_writers["camera"] = {{"tag_", "camera/"}, 128, 32, 512};
-  tf2_shm::GraphWriter owner(options);
-  tf2_shm::TransformWriter camera(options, "camera");
-  tf2_shm::Buffer reader;
+  shm_tf::GraphWriter owner(options);
+  shm_tf::TransformWriter camera(options, "camera");
+  shm_tf::Buffer reader;
   const auto status = camera.try_enqueue_batch({
     {"base", "camera/front", 0, {}, true},
     {"camera/front", "tag_42", 100, {}, false}});
-  if (status != tf2_shm::EnqueueStatus::queued) {return 1;}
+  if (status != shm_tf::EnqueueStatus::queued) {return 1;}
   return reader.lookupTransform("base", "tag_42", 100, std::chrono::seconds(1)).status
-         == tf2_shm::Status::ok ? 0 : 2;
+         == shm_tf::Status::ok ? 0 : 2;
 }
 ```
 
@@ -150,4 +150,4 @@ capacity to see whether a burst filled the queue. [Trace queue delays](tracing.m
 to distinguish waiting for the worker from inserting into the graph.
 
 [Native C](api/c.md#transform-writers) · [C++](api/cpp.md#transform-writers) ·
-[Python](api/python.md#transform-writers) · [Rust](native/rust.md#queue-a-detection) · [Benchmark](../tf2_shm_benchmarks/README.md#transform-writer-batches)
+[Python](api/python.md#transform-writers) · [Rust](native/rust.md#queue-a-detection) · [Benchmark](../shm_tf_benchmarks/README.md#transform-writer-batches)

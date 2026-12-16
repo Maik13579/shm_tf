@@ -1,4 +1,4 @@
-# What TF2 and tf2_shm do
+# What TF2 and shm_tf do
 
 A frame is a coordinate system with a name. A robot might use `map` for the
 world, `base_link` for its body, and `lidar` for a sensor. A transform gives
@@ -22,7 +22,7 @@ In ROS 2, broadcasters publish transforms on `/tf` and `/tf_static`. A
 uses the buffer to look up a transform between two frames at a given time or
 request the latest available transform.
 
-With `tf2_shm`, one listener fills a shared-memory history for applications
+With `shm_tf`, one listener fills a shared-memory history for applications
 on the same Linux host. The applications read that history directly. Existing
 publishers can keep publishing TF. Programs without ROS can use a native
 writer to supply the history and native C, C++, Python, or Rust readers to query it.
@@ -42,17 +42,17 @@ a configured fixed-parent edge to make new samples available sooner.
 | --- | --- |
 | Several processes on one PC need TF | [One listener and local buffers](ros/README.md) |
 | The controller or localization node should make TF available immediately | [Direct writers](direct-writers.md) and [adapted packages](../adapted/README.md) |
-| An existing topic already carries odometry, poses or transforms | [ROS message bridge](../tf2_shm_bridge/README.md) |
+| An existing topic already carries odometry, poses or transforms | [ROS message bridge](../shm_tf_bridge/README.md) |
 | Several PCs on one robot each need local lookups | [Relay selected edges over TCP](distributed.md) |
-| A node cannot open the shared memory and only needs occasional lookups | [ROS lookup provider and service clients](../tf2_shm_client/README.md) |
-| Try an existing binary without rebuilding | [Experimental preload adapters](../tf2_shm_preload/README.md) |
-| Run a graph without ROS or a custom owner process | [Standalone server](../tf2_shm_server/README.md) |
+| A node cannot open the shared memory and only needs occasional lookups | [ROS lookup provider and service clients](../shm_tf_client/README.md) |
+| Try an existing binary without rebuilding | [Experimental preload adapters](../shm_tf_preload/README.md) |
+| Run a graph without ROS or a custom owner process | [Standalone server](../shm_tf_server/README.md) |
 | A producer discovers new child names or changes parents | [Transform writers](transform-writers.md) |
 | Applications run without ROS | [Native C](native/c.md), [C++](native/cpp.md) or [Python](native/python.md) |
 
 A standard TF2 buffer can be simpler for a few clients or when you need a
 writable `tf2_ros::Buffer`. The standard TF2 action server also supports remote
-queries. See the [benchmark comparisons](../tf2_shm_benchmarks/README.md).
+queries. See the [benchmark comparisons](../shm_tf_benchmarks/README.md).
 
 ## How the pieces fit together
 
@@ -83,4 +83,4 @@ Publish dynamic samples in timestamp order for each child frame. The shared
 history drops older samples and keeps the first transform received for a given
 timestamp. [TF2 behavior](shared-memory-protocol.md#tf2-behavior)
 
-[Getting started](getting-started.md) · [Architecture](architecture.md) · [Benchmark results](../tf2_shm_benchmarks/README.md)
+[Getting started](getting-started.md) · [Architecture](architecture.md) · [Benchmark results](../shm_tf_benchmarks/README.md)

@@ -9,7 +9,7 @@ from geometry_msgs.msg import PoseWithCovarianceStamped, TransformStamped
 import rclpy
 from rclpy.executors import ExternalShutdownException
 from sensor_msgs.msg import JointState
-from tf2_shm_ros_py import BroadcastMode, TransformBroadcaster
+from shm_tf_ros_py import BroadcastMode, TransformBroadcaster
 
 
 def control(node):
@@ -54,7 +54,7 @@ if __name__ == '__main__':
     try:
         if host == 'control':
             # Wait for the listener to reserve our ring before the first direct write.
-            from tf2_shm import Buffer
+            from shm_tf import Buffer
             with Buffer(shm_namespace='rover') as buffer:
                 if not buffer.wait_for_graph_change(timeout=10):
                     raise RuntimeError('No control listener')

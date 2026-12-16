@@ -34,7 +34,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          path: src/tf2_shm
+          path: src/shm_tf
           persist-credentials: false
 
       - name: Prepare workspace
@@ -75,7 +75,7 @@ jobs:
         run: |
           source "/opt/ros/$ROS_DISTRO/setup.bash"
           source install/setup.bash
-          listener="$(ros2 pkg prefix tf2_shm_ros)/lib/tf2_shm_ros/tf2_shm_listener"
+          listener="$(ros2 pkg prefix shm_tf_ros)/lib/shm_tf_ros/shm_tf_listener"
           publisher="$(ros2 pkg prefix tf2_ros)/lib/tf2_ros/static_transform_publisher"
           "$listener" --ros-args -p common.shm_namespace:=ci_smoke -p diagnostics.enabled:=false &
           listener_pid=$!
@@ -86,12 +86,12 @@ jobs:
             wait "$listener_pid" "$publisher_pid" 2>/dev/null || true
           }
           trap cleanup EXIT
-          ros2 run tf2_shm_ros tf2_shm_echo map ci_sensor 0 "$ROS_DOMAIN_ID" ci_smoke |
+          ros2 run shm_tf_ros shm_tf_echo map ci_sensor 0 "$ROS_DOMAIN_ID" ci_smoke |
             awk 'NF == 8 && $2 == 1 && $3 == 0 && $4 == 0 { found = 1 } END { exit !found }'
-          ros2 tf2_shm --help >/dev/null
-          ros2 tf2_shm --shm-namespace ci_smoke lookup map ci_sensor --timeout 5 |
+          ros2 shm_tf --help >/dev/null
+          ros2 shm_tf --shm-namespace ci_smoke lookup map ci_sensor --timeout 5 |
             awk '$1 == "translation_xyz" && $2 == 1 && $3 == 0 && $4 == 0 { found = 1 } END { exit !found }'
-          ros2 tf2_shm --shm-namespace ci_smoke info |
+          ros2 shm_tf --shm-namespace ci_smoke info |
             awk '$1 == "static_frames" && $2 == 1 { found = 1 } END { exit !found }'
 
       - name: Smoke-test standalone and composed clock resets
@@ -99,14 +99,14 @@ jobs:
         run: |
           source "/opt/ros/$ROS_DISTRO/setup.bash"
           source install/setup.bash
-          python3 src/tf2_shm/tf2_shm_ros_py/test/ros_smoke.py
+          python3 src/shm_tf/shm_tf_ros_py/test/ros_smoke.py
 
       - name: Smoke-test the TF2 action benchmark
         working-directory: /root/ros2_ws
         run: |
           source "/opt/ros/$ROS_DISTRO/setup.bash"
           source install/setup.bash
-          if ! ros2 run tf2_shm_benchmarks run_system.py --backends action \
+          if ! ros2 run shm_tf_benchmarks run_system.py --backends action \
             --readers 1 --seconds 1 --lookup-rates 25 --output log/ci_action; then
             cat log/ci_action/action_*.stderr || true
             exit 1

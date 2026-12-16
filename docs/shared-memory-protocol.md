@@ -4,7 +4,7 @@ For a walkthrough of a lookup, see [the architecture guide](architecture.md).
 
 ## Discovery and ownership
 
-The default base is `/tf2_shm_<domain_id>_<namespace>`. A custom prefix is length-encoded in the base to keep distinct configurations distinct. The stable files are `<base>_discovery` and `<base>_lease`. Per-instance names append a 16-digit random hexadecimal ID and `_registry`, `_frame_<id>` for a dynamic ring, or `_static_<page>` for a page of static rings.
+The default base is `/shm_tf_<domain_id>_<namespace>`. A custom prefix is length-encoded in the base to keep distinct configurations distinct. The stable files are `<base>_discovery` and `<base>_lease`. Per-instance names append a 16-digit random hexadecimal ID and `_registry`, `_frame_<id>` for a dynamic ring, or `_static_<page>` for a page of static rings.
 
 The writer holds an exclusive nonblocking `flock(LOCK_EX)` on the distinct lease object. The OS releases that lock when the last owner descriptor closes. The lock is used at startup and held until teardown. Readers never open the lease. Future writes and lookups do not acquire it. On first startup the writer initializes a temporary discovery inode and atomically links it to the stable name. Subsequent writers map the existing discovery inode. They initialize a new registry before release-storing the instance token in discovery. One 64-bit atomic contains the instance ID and its online bit. The separate notification counter is advanced after publication.
 

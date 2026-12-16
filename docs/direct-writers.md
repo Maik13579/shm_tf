@@ -29,7 +29,7 @@ active direct writer.
 
 ## Native producers
 
-For the [native server](../tf2_shm_server/README.md), reserve the edge in
+For the [native server](../shm_tf_server/README.md), reserve the edge in
 the server YAML. The child is the key and its fixed parent is the value.
 
 ```yaml
@@ -53,12 +53,12 @@ updating when the direct writer goes offline.
 
 | Where the transform comes from | How to write it |
 | --- | --- |
-| Your own node already calls `sendTransform()` | Use the [C++](../tf2_shm_ros/README.md#broadcast-dynamic-transforms) or [Python](../tf2_shm_ros_py/README.md#broadcast-dynamic-transforms) broadcaster. |
-| A node publishes odometry, a pose or a transform message | Use a [bridge component](../tf2_shm_bridge/README.md#bridge-a-ros-topic) or its [C++ writer](../tf2_shm_bridge/README.md#write-from-c). |
-| Mobile base odometry | Select an [adapted ros2_control controller](../adapted/tf2_shm_controllers/README.md). |
-| A local or global EKF or UKF | Run the [adapted robot_localization filter](../adapted/tf2_shm_robot_localization/README.md). |
-| Movable joints in a URDF | Use the [adapted robot state publisher and YAML generator](../adapted/tf2_shm_robot_state_publisher/README.md). |
-| Gazebo pose arrays | Use the [Gazebo bridge](../adapted/tf2_shm_gz_bridge/README.md). |
+| Your own node already calls `sendTransform()` | Use the [C++](../shm_tf_ros/README.md#broadcast-dynamic-transforms) or [Python](../shm_tf_ros_py/README.md#broadcast-dynamic-transforms) broadcaster. |
+| A node publishes odometry, a pose or a transform message | Use a [bridge component](../shm_tf_bridge/README.md#bridge-a-ros-topic) or its [C++ writer](../shm_tf_bridge/README.md#write-from-c). |
+| Mobile base odometry | Select an [adapted ros2_control controller](../adapted/shm_tf_controllers/README.md). |
+| A local or global EKF or UKF | Run the [adapted robot_localization filter](../adapted/shm_tf_robot_localization/README.md). |
+| Movable joints in a URDF | Use the [adapted robot state publisher and YAML generator](../adapted/shm_tf_robot_state_publisher/README.md). |
+| Gazebo pose arrays | Use the [Gazebo bridge](../adapted/shm_tf_gz_bridge/README.md). |
 | A producer on another PC | Let the [relay](distributed.md) claim the imported ring. |
 
 A topic bridge still waits for the input message. Writing inside the controller
@@ -70,12 +70,12 @@ the EKF write `odom → base_link`. [Example with a controller and global EKF](e
 
 1. List your selected edges at listener startup. `buffer.direct_writers` maps
    each child frame to its parent. [Listener YAML example](ros/listener-configuration.md#write-a-fixed-edge-directly)
-2. Use the `tf2_shm` broadcaster in the producer and match the listener’s
+2. Use the `shm_tf` broadcaster in the producer and match the listener’s
    domain, shared-memory prefix, and namespace. Continue passing stamped
-   transforms to `sendTransform()`. [ROS 2 C++](../tf2_shm_ros/README.md#broadcast-dynamic-transforms) · [ROS 2 Python](../tf2_shm_ros_py/README.md#broadcast-dynamic-transforms)
+   transforms to `sendTransform()`. [ROS 2 C++](../shm_tf_ros/README.md#broadcast-dynamic-transforms) · [ROS 2 Python](../shm_tf_ros_py/README.md#broadcast-dynamic-transforms)
 
 To try this with an existing AMCL binary, use the experimental broadcaster
-shim from `tf2_shm_preload`. [AMCL example](../tf2_shm_preload/README.md#c-broadcaster-preload)
+shim from `shm_tf_preload`. [AMCL example](../shm_tf_preload/README.md#c-broadcaster-preload)
 
 The broadcaster defaults to `shm_then_tf`. It appends to shared memory first
 and publishes the original message on `/tf`, so standard TF2 consumers still

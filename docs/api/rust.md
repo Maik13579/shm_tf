@@ -1,7 +1,7 @@
 # Native Rust API
 
 [Build and run the example](../native/rust.md). Import the public types
-from `tf2_shm`. All timestamps are signed nanoseconds. Timeouts use
+from `shm_tf`. All timestamps are signed nanoseconds. Timeouts use
 `std::time::Duration` on a monotonic clock. Use `Duration::ZERO` for one
 immediate attempt. Frame names and configuration strings must be free of
 interior NUL bytes.
@@ -17,7 +17,7 @@ require exclusive access.
 ### `Namespace::new(name)`
 
 Select a shared graph. The default name is `default`, the prefix is
-`tf2_shm`, and the domain comes from `ROS_DOMAIN_ID` or zero. Set
+`shm_tf`, and the domain comes from `ROS_DOMAIN_ID` or zero. Set
 `domain_id: Some(0)` to override the environment.
 
 ### `Buffer::open(&namespace)`

@@ -1,4 +1,4 @@
-# How tf2_shm works
+# How shm_tf works
 
 On one Linux host, processes share a frame tree and a history for each child
 frame. **One graph owner** assigns frame IDs, allocates storage and decides
@@ -16,7 +16,7 @@ and namespace. All participants need access to the same `/dev/shm` mount.
 | Owner | Where to use it | Who maintains the heartbeat? |
 | --- | --- | --- |
 | [ROS 2 listener](ros/README.md) | Collect `/tf` and `/tf_static` alongside native producers. | The listener |
-| [Native server](../tf2_shm_server/README.md) | Start a graph from YAML without ROS or a custom application. | The server |
+| [Native server](../shm_tf_server/README.md) | Start a graph from YAML without ROS or a custom application. | The server |
 | [Embedded GraphWriter](api/cpp.md#graph-writer) | Manage the graph inside an application that supplies transforms. | The application calls `heartbeat()`, even when idle. |
 
 All three use the same native `GraphWriter`. They can load [fixed mounts from
@@ -88,7 +88,7 @@ transform it into `map` at the scan time, then into `base_link` at the later tim
 On first use, the buffer reads the **discovery object** to find the active
 owner instance. Its **registry** maps frame names to IDs, parents and
 history locations. The reader maps the histories it needs on demand.
-[Matching buffers in one process](../tf2_shm_core/README.md#reuse-a-path) can share
+[Matching buffers in one process](../shm_tf_core/README.md#reuse-a-path) can share
 these mappings, a local registry snapshot and cached paths.
 
 | What changed? | What a reader does on its next lookup |
@@ -136,7 +136,7 @@ requests, see [ROS callback and executor behavior](ros/README.md#local-or-remote
 ## One robot with multiple PCs
 
 If several computers need local lookups, run an owner and a
-[relay](../tf2_shm_relay/README.md) on each. Each pair of relays shares one
+[relay](../shm_tf_relay/README.md) on each. Each pair of relays shares one
 bidirectional TCP connection. The relays copy selected dynamic samples
 between independent graphs.
 
@@ -148,7 +148,7 @@ readable and can become stale. On reconnect the relay sends the latest
 sample for each export and continues with live updates. It skips the
 intervening history. [Distributed configuration](distributed.md) · [Two-PC example](examples/README.md)
 
-A node that cannot map shared memory can use the [ROS service client](../tf2_shm_client/README.md).
+A node that cannot map shared memory can use the [ROS service client](../shm_tf_client/README.md).
 A lookup provider reads the graph on its behalf. Each request incurs a
 service round trip and the client keeps no local transform history.
 

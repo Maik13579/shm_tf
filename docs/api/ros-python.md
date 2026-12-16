@@ -1,7 +1,7 @@
 # ROS 2 Python API
 
 Import `Buffer`, `TransformBroadcaster`, and `BroadcastMode` from
-`tf2_shm.ros` after installing the ROS Python package. See
+`shm_tf.ros` after installing the ROS Python package. See
 [the ROS Python example](../ros/python.md). Native buffer operations remain available
 as documented in the [native Python reference](python.md), with the TF2-style
 methods below returning ROS types. Times can be supplied as `rclpy.time.Time`;
@@ -127,7 +127,7 @@ Wake pending waits and release the frame service if a node was supplied.
 
 ## TransformBroadcaster
 
-### `TransformBroadcaster(node, qos=None, *, mode=BroadcastMode.SHM_THEN_TF, shm_namespace='default', shm_prefix='tf2_shm', domain_id=None)`
+### `TransformBroadcaster(node, qos=None, *, mode=BroadcastMode.SHM_THEN_TF, shm_namespace='default', shm_prefix='shm_tf', domain_id=None)`
 
 Construct a dynamic broadcaster. `SHM_ONLY` writes direct rings, `SHM_THEN_TF` writes then publishes, and `TF_THEN_SHM` publishes then writes. Configure [fixed direct edges](../direct-writers.md) in the listener.
 

@@ -16,11 +16,11 @@ Create a directory for the example and save this as `CMakeLists.txt`. Save
 cmake_minimum_required(VERSION 3.16)
 project(example LANGUAGES CXX)
 
-find_package(tf2_shm_core CONFIG REQUIRED)
+find_package(shm_tf_core CONFIG REQUIRED)
 add_executable(writer writer.cpp)
 add_executable(reader reader.cpp)
-target_link_libraries(writer PRIVATE tf2_shm_core::tf2_shm_core)
-target_link_libraries(reader PRIVATE tf2_shm_core::tf2_shm_core)
+target_link_libraries(writer PRIVATE shm_tf_core::shm_tf_core)
+target_link_libraries(reader PRIVATE shm_tf_core::shm_tf_core)
 ```
 
 ## Write transforms
@@ -33,20 +33,20 @@ are integer nanoseconds in this example's monotonic clock.
 #include <chrono>
 #include <thread>
 
-#include <tf2_shm_core/graph.hpp>
+#include <shm_tf_core/graph.hpp>
 
 int main()
 {
-  tf2_shm::WriterOptions options;
+  shm_tf::WriterOptions options;
   options.domain_id = 0;
   options.shm_namespace = "standalone_demo";
-  tf2_shm::GraphWriter writer(options);
+  shm_tf::GraphWriter writer(options);
 
   for (int i = 0; i < 300; ++i) {
-    tf2_shm::Pose pose;
+    shm_tf::Pose pose;
     pose.translation.x() = i * 0.01;
-    if (writer.insert("map", "sensor", tf2_shm::monotonic_now_ns(), pose).status !=
-      tf2_shm::InsertStatus::accepted)
+    if (writer.insert("map", "sensor", shm_tf::monotonic_now_ns(), pose).status !=
+      shm_tf::InsertStatus::accepted)
     {
       return 1;
     }
@@ -71,18 +71,18 @@ running. It can also wait up to one second for the writer to start.
 #include <chrono>
 #include <iostream>
 
-#include <tf2_shm_core/buffer.hpp>
+#include <shm_tf_core/buffer.hpp>
 
 int main()
 {
-  tf2_shm::BufferOptions options;
+  shm_tf::BufferOptions options;
   options.domain_id = 0;
   options.shm_namespace = "standalone_demo";
-  tf2_shm::Buffer buffer(options);
+  shm_tf::Buffer buffer(options);
 
   const auto result = buffer.lookupTransform("map", "sensor", 0, std::chrono::seconds(1));
   if (!result) {
-    std::cerr << tf2_shm::describe(result.status) << '\n';
+    std::cerr << shm_tf::describe(result.status) << '\n';
     return 1;
   }
   std::cout << result.pose.translation.transpose() << '\n';
@@ -92,7 +92,7 @@ int main()
 The reader and graph owner must share the same
 domain, namespace, and shared-memory prefix. Publishers and clients using
 explicit timestamps need to agree on their time source.
-[C++ API](../../tf2_shm_core/README.md)
+[C++ API](../../shm_tf_core/README.md)
 
 ## Build and run the example
 
@@ -100,7 +100,7 @@ From the example directory, point CMake at the native install prefix. The
 build produces separate `writer` and `reader` executables.
 
 ```bash
-cmake -S . -B build -DCMAKE_PREFIX_PATH=/path/to/tf2_shm/build/standalone/install
+cmake -S . -B build -DCMAKE_PREFIX_PATH=/path/to/shm_tf/build/standalone/install
 cmake --build build
 ```
 
@@ -116,18 +116,18 @@ heartbeat. From the producer process, open the matching edge once before
 publishing.
 
 ```cpp
-#include <tf2_shm_core/direct_ring_writer.hpp>
+#include <shm_tf_core/direct_ring_writer.hpp>
 
 int main()
 {
-  tf2_shm::NamespaceOptions space;
+  shm_tf::NamespaceOptions space;
   space.domain_id = 0;
   space.shm_namespace = "standalone_demo";
-  tf2_shm::DirectRingWriter writer(space, "map", "sensor");
-  tf2_shm::Pose pose;
+  shm_tf::DirectRingWriter writer(space, "map", "sensor");
+  shm_tf::Pose pose;
   pose.translation.x() = 1.5;
-  return writer.insert(tf2_shm::monotonic_now_ns(), pose) ==
-    tf2_shm::InsertStatus::accepted ? 0 : 1;
+  return writer.insert(shm_tf::monotonic_now_ns(), pose) ==
+    shm_tf::InsertStatus::accepted ? 0 : 1;
 }
 ```
 

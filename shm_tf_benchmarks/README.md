@@ -12,6 +12,8 @@ Proportional set size (PSS) divides the cost of shared pages among the processes
 
 The TF2 action server is a useful comparison when many clients need one history. At higher request rates, check completed requests and errors alongside latency. The [fixed-client rate sweep](docs/benchmarks.md#fixed-client-rate-sweep) shows where each option begins missing its request schedule.
 
+**Adding frames at runtime.** When adding 1,000 frames one at a time, the reader took a median of 2.38 µs to resolve each new frame. [Graph update benchmark](docs/benchmarks.md#graph-updates)
+
 ## Benchmark tools
 
 | Tool                 | What it measures                                                                                                     |
@@ -85,14 +87,21 @@ ros2 run shm_tf_benchmarks run_system.py --workload mobile \
 
 `--capacity` sets the camera ring size. Other dynamic rings are sized in proportion to their publish rates, and detections use eight slots each. Stock TF2 and its action server use the camera ring's time span as their cache duration. The runner reports completed lookups, missed slots, failed lookups, worst-client p99 latency, and total CPU and PSS. Resource totals include the four publishers and any listener or action server.
 
-In one six-second run on an Intel Core i5-12500H with ROS 2 Jazzy and Cyclone DDS, 16 clients each requested 100 lookups/s. Both local buffers completed every lookup. The action server completed 505 lookups/s, with 6,552 missed slots and 18 failed requests over the measurement window.
+On an Intel Core i5-12500H with ROS 2 Jazzy and Cyclone DDS, 16 clients each requested 100 lookups/s for six seconds. The `shm_tf` column shows medians of three runs. All 28,800 requests completed with no missed slots. Worst-client p99 is the highest p99 among the 16 clients in each run.
 
-| Metric                   |      `shm_tf` | Standard TF2 | TF2 action server |
-| ------------------------ | -------------: | -----------: | ----------------: |
-| Completed lookups/s      |      **1,600** |    **1,600** |               505 |
-| Worst-client p99 latency |          88 µs |    **60 µs** |            2.00 s |
-| Total CPU use            | **0.15 cores** |   0.56 cores |        6.41 cores |
-| Total memory (PSS)       |   **65.8 MiB** |    118.1 MiB |         169.4 MiB |
+The two TF2 columns each show one separate run with the same workload. Standard TF2 completed every lookup. The action server missed 6,552 slots and failed 18 requests.
+
+| Metric                   |       `shm_tf` | Standard TF2 | TF2 action server |
+| ------------------------ | --------------: | -----------: | ----------------: |
+| Completed lookups/s      |       **1,600** |    **1,600** |               505 |
+| Worst-client p99 latency |     **43.1 µs** |        60 µs |            2.00 s |
+| Total CPU use            | **0.115 cores** |   0.56 cores |        6.41 cores |
+| Total memory (PSS)       |    **68.4 MiB** |    118.1 MiB |         169.4 MiB |
+
+```bash
+ros2 run shm_tf_benchmarks run_system.py --workload mobile --backends shared \
+  --readers 16 --seconds 6 --publish-hz 100 --lookup-rates 100
+```
 
 ## Transform writer batches
 
@@ -119,21 +128,21 @@ columns include the time spent submitting the batch. All times are in µs.
 
 | Rate | Children | Parent | Submit p50 | Lookup p50 | Lookup p99 |
 | ---: | ---: | --- | ---: | ---: | ---: |
-| 100 Hz | 1 | Fixed | 15.7 | 117 | 308 |
-| 100 Hz | 1 | Alternating | 15.5 | 138 | 324 |
-| 100 Hz | 16 | Fixed | 18.1 | 141 | 334 |
-| 100 Hz | 16 | Alternating | 17.8 | 204 | 344 |
-| 100 Hz | 64 | Fixed | 22.9 | 230 | 473 |
-| 100 Hz | 64 | Alternating | 22.2 | 263 | 467 |
-| 1 kHz | 1 | Fixed | 5.6 | 65 | 219 |
-| 1 kHz | 1 | Alternating | 5.8 | 67 | 218 |
-| 1 kHz | 16 | Fixed | 9.3 | 77 | 226 |
-| 1 kHz | 16 | Alternating | 7.7 | 118 | 219 |
-| 1 kHz | 64 | Fixed | 17.6 | 103 | 266 |
-| 1 kHz | 64 | Alternating | 17.7 | 140 | 331 |
+| 100 Hz | 1 | Fixed | 6.2 | 117 | 258 |
+| 100 Hz | 1 | Alternating | 7.1 | 113 | 251 |
+| 100 Hz | 16 | Fixed | 7.2 | 130 | 244 |
+| 100 Hz | 16 | Alternating | 7.3 | 156 | 310 |
+| 100 Hz | 64 | Fixed | 8.7 | 200 | 361 |
+| 100 Hz | 64 | Alternating | 8.9 | 214 | 384 |
+| 1 kHz | 1 | Fixed | 8.2 | 80 | 190 |
+| 1 kHz | 1 | Alternating | 5.1 | 137 | 185 |
+| 1 kHz | 16 | Fixed | 10.5 | 92 | 200 |
+| 1 kHz | 16 | Alternating | 8.0 | 110 | 207 |
+| 1 kHz | 64 | Fixed | 15.9 | 159 | 226 |
+| 1 kHz | 64 | Alternating | 17.6 | 172 | 271 |
 
 All 59,400 measured batches completed. Across all six cases, 0 of 5,400
-batches at 100 Hz and 9 of 54,000 at 1 kHz finished after their next
+batches at 100 Hz and 3 of 54,000 at 1 kHz finished after their next
 scheduled start. A late batch still delivered its samples. These runs
 exercise [queued writers](../docs/transform-writers.md) with one producer.
 For a fixed edge where the producer needs to commit synchronously, see

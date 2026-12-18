@@ -52,6 +52,10 @@ jobs:
       - name: Install dependencies
         run: |
           apt-get update
+          # Rolling RViz can require class_loader symbols newer than the base image.
+          if [[ "$ROS_DISTRO" == rolling ]]; then
+            apt-get install -y --only-upgrade ros-rolling-class-loader
+          fi
           rosdep update
           rosdep install --from-paths /root/ros2_ws/src -riy --rosdistro "$ROS_DISTRO"
 

@@ -3,7 +3,7 @@
      SPDX-License-Identifier: Apache-2.0 -->
 <package format="3">
   <name>shm_tf_bridge</name>
-  <version>0.6.0</version>
+  <version>0.6.1</version>
   <description>Write ROS odometry, poses and transforms directly into shared TF rings.</description>
   <maintainer email="knofm@rwu.de">Maik Knof</maintainer>
   <license file="LICENSE">Apache-2.0</license>

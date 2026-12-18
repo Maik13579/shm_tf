@@ -6,7 +6,7 @@
 
 <package format="3">
   <name>shm_tf_py</name>
-  <version>0.6.0</version>
+  <version>0.6.1</version>
   <description>Native Python bindings for reading and writing shared-memory transforms.</description>
   <maintainer email="knofm@rwu.de">Maik Knof</maintainer>
   <license>Apache-2.0</license>

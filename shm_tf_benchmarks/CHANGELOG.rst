@@ -2,6 +2,11 @@
 Changelog for package shm_tf_benchmarks
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+0.6.1 (2026-12-18)
+------------------
+* Refresh the published lookup, client scaling and asynchronous wait
+  measurements.
+
 0.6.0 (2026-12-16)
 ------------------
 * Rename ``tf2_shm_benchmarks`` to ``shm_tf_benchmarks``.

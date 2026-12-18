@@ -6,7 +6,7 @@
 
 <package format="3">
   <name>shm_tf_preload</name>
-  <version>0.6.0</version>
+  <version>0.6.1</version>
   <description>Experimental Linux shims for TF2 shared-memory reads and C++ direct writes.</description>
   <maintainer email="knofm@rwu.de">Maik Knof</maintainer>
   <license>Apache-2.0</license>

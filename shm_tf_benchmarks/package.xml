@@ -6,7 +6,7 @@
 
 <package format="3">
   <name>shm_tf_benchmarks</name>
-  <version>0.6.0</version>
+  <version>0.6.1</version>
   <description>Shared memory, TF2, and TF2 action benchmarks.</description>
   <maintainer email="knofm@rwu.de">Maik Knof</maintainer>
   <license>Apache-2.0</license>

@@ -1,7 +1,7 @@
 <?xml version="1.0"?>
 <package format="3">
   <name>shm_tf_client</name>
-  <version>0.6.0</version>
+  <version>0.6.1</version>
   <description>Portable C++ and Python ROS 2 service clients for the TF lookup provider.</description>
   <maintainer email="knofm@rwu.de">Maik Knof</maintainer>
   <license>Apache-2.0</license>

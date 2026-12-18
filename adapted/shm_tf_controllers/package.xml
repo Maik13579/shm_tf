@@ -3,7 +3,7 @@
      SPDX-License-Identifier: Apache-2.0 -->
 <package format="3">
   <name>shm_tf_controllers</name>
-  <version>0.6.0</version>
+  <version>0.6.1</version>
   <description>ros2_control mobile base controllers with direct shared-memory odometry transforms.</description>
   <maintainer email="knofm@rwu.de">Maik Knof</maintainer>
   <license>Apache-2.0</license>

@@ -2,6 +2,13 @@
 Changelog for package shm_tf_ros
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+0.6.1 (2026-12-18)
+------------------
+* Keep the five-argument transformability callback available with TF2 0.47.
+  Use ``Buffer::TransformableResult`` to check the result across distributions.
+* Keep composed listeners multithreaded on ROS 2 Rolling when
+  ``component_container_mt`` is unavailable.
+
 0.6.0 (2026-12-16)
 ------------------
 * Rename ``tf2_shm_ros`` to ``shm_tf_ros``.

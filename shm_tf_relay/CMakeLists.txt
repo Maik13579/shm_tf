@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(shm_tf_relay VERSION 0.6.0 LANGUAGES CXX)
+project(shm_tf_relay VERSION 0.6.1 LANGUAGES CXX)
 
 include(GNUInstallDirs)
 find_package(shm_tf_core REQUIRED)

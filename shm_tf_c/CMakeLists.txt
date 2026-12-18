@@ -4,7 +4,7 @@
 # Build the C API with a private dependency on the native transform library.
 
 cmake_minimum_required(VERSION 3.16)
-project(shm_tf_c VERSION 0.6.0 LANGUAGES C CXX)
+project(shm_tf_c VERSION 0.6.1 LANGUAGES C CXX)
 
 option(SHM_TF_STANDALONE "Build without ament even if ROS 2 is available" OFF)
 if(NOT SHM_TF_STANDALONE)

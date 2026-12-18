@@ -2,6 +2,10 @@
 Changelog for package shm_tf_bridge
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+0.6.1 (2026-12-18)
+------------------
+* Align the package version with the ``shm_tf`` 0.6.1 release.
+
 0.6.0 (2026-12-16)
 ------------------
 * Rename ``tf2_shm_bridge`` to ``shm_tf_bridge``.

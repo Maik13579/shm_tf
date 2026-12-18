@@ -2,6 +2,11 @@
 Changelog for package shm_tf_rviz
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+0.6.1 (2026-12-18)
+------------------
+* Build the robot model display with ``urdf/model.hpp`` on ROS 2 Rolling
+  and retain support for distributions that provide only ``urdf/model.h``.
+
 0.6.0 (2026-12-16)
 ------------------
 * Rename ``tf2_shm_rviz`` to ``shm_tf_rviz``.

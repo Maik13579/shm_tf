@@ -2,6 +2,11 @@
 Changelog for the shm-tf Rust crates
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+0.6.1 (2026-12-18)
+------------------
+* Align ``shm-tf`` and its pinned ``shm-tf-sys`` dependency with the
+  ``shm_tf`` 0.6.1 release.
+
 0.6.0 (2026-12-16)
 ------------------
 * Add the ``shm-tf`` crate for reading transforms, owning the graph and

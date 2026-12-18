@@ -2,6 +2,11 @@
 Changelog for package shm_tf_ros_py
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+0.6.1 (2026-12-18)
+------------------
+* Run the composition smoke test with the multithreaded executor available
+  on ROS 2 Rolling.
+
 0.6.0 (2026-12-16)
 ------------------
 * Rename ``tf2_shm_ros_py`` to ``shm_tf_ros_py``.

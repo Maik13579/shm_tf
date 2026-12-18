@@ -4,7 +4,7 @@
      Maintainer: Maik Knof -->
 <package format="3">
   <name>shm_tf_rviz</name>
-  <version>0.6.0</version>
+  <version>0.6.1</version>
   <description>Shared-memory frame transformer and compatible TF, RobotModel, and LaserScan displays for RViz.</description>
   <maintainer email="knofm@rwu.de">Maik Knof</maintainer>
   <license>Apache-2.0</license>

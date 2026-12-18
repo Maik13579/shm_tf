@@ -2,12 +2,13 @@
 Changelog for package shm_tf_core
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-Forthcoming
------------
+0.6.1 (2026-12-18)
+------------------
 * Fix false disconnected results from ``Buffer::prepare`` when connected
   frame pairs collide or exceed the automatic path cache capacity.
 * Reduce graph refresh cost by sharing unchanged frame blocks and reusing
   cached paths when frames are appended.
+* Skip redundant identity pose multiplications during transform lookups.
 
 0.6.0 (2026-12-16)
 ------------------

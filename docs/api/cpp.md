@@ -148,7 +148,7 @@ Copy current topology, frame metadata, instance name, and revision.
 
 ### `GraphWriter::stats()`
 
-Return a snapshot of cumulative counters and memory totals. Rebuild consumers that used the earlier reference-returning ABI.
+Return a snapshot of cumulative counters and memory totals by value.
 
 ### `GraphWriter::frame_stats(id)`
 

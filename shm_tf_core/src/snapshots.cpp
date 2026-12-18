@@ -140,6 +140,9 @@ std::shared_ptr<const Snapshot> GraphCache::refresh(const std::shared_ptr<const 
   if (previous && previous->token == token && previous->revision == revision) {return previous;}
   if (discovery_header.state.load(acquire) != token) {return {};}
   if (previous && (previous->token != token || previous->revision > revision)) {return {};}
+  // A concurrent clear can replace the mapping without changing the token.
+  // Never borrow static ring views across different mappings.
+  if (std::atomic_load_explicit(&registry, acquire) != map) {return {};}
   auto fresh = std::make_shared<Snapshot>();
   fresh->registry = map;
   fresh->token = token;
@@ -156,7 +159,9 @@ std::shared_ptr<const Snapshot> GraphCache::refresh(const std::shared_ptr<const 
     return {};
   }
   if (!imported) {throw std::runtime_error("invalid frame registry descriptors");}
-  if (previous) {retain_paths(*fresh, *previous, append_only);}
+  // Adding frames cannot invalidate paths between previously published IDs.
+  fresh->paths = append_only ? previous->paths : std::make_shared<PathCache>();
+  if (previous && !append_only) {retain_paths(*fresh, *previous);}
   if (options.eager_mapping) {
     Attempt attempt{*fresh, options};
     const auto first = append_only ? static_cast<FrameId>(previous->frames.size()) : 1U;
@@ -170,6 +175,42 @@ std::shared_ptr<const Snapshot> GraphCache::refresh(const std::shared_ptr<const 
   return fresh;
 }
 
+void FrameTable::grow(std::size_t count)
+{
+  // Keep the index at most half full, with an empty slot even on an empty graph.
+  if (names_.empty() || count > names_.size() / 2) {
+    std::size_t capacity = 8;
+    while (capacity < count * 2) {capacity *= 2;}
+    names_.assign(capacity, invalid_frame);
+    for (FrameId id = 1; id < size_; ++id) {
+      names_[slot((*this)[id].info.name)] = id;
+    }
+  }
+  size_ = count + 1;  // ID zero is reserved.
+  blocks_.resize((size_ + width - 1) / width);
+}
+
+bool FrameTable::set(Frame frame)
+{
+  const auto id = frame.info.id;
+  auto & block = blocks_[id / width];
+  // The builder pins the previous snapshot, so only newly allocated or
+  // already copied blocks can have a single owner during import.
+  if (!block) {block = std::make_shared<Block>();}
+  else if (block.use_count() != 1) {block = std::make_shared<Block>(*block);}
+
+  auto & entry = (*block)[id % width];
+  if (!entry.info.id) {
+    auto & indexed = names_[slot(frame.info.name)];
+    if (indexed) {return false;}
+    indexed = id;
+  } else if (entry.info.name != frame.info.name) {
+    return false;
+  }
+  entry = std::move(frame);
+  return true;
+}
+
 bool import_frames(Snapshot & fresh, const Snapshot * previous, const std::string & base,
   std::uint32_t count, bool append_only)
 {
@@ -179,24 +220,18 @@ bool import_frames(Snapshot & fresh, const Snapshot * previous, const std::strin
   {
     return false;
   }
-  fresh.frames.reserve(count + 1U);
-  if (append_only) {fresh.frames = previous->frames;}
+  if (previous) {fresh.frames = previous->frames;}
   const auto first = append_only ? static_cast<FrameId>(fresh.frames.size()) : 1U;
-  fresh.frames.resize(count + 1U);
-  if (previous) {fresh.names = previous->names;}
-  fresh.names.reserve(count);
+  fresh.frames.grow(count);
   const auto ring_prefix = instance_base(base, fresh.token & ~online_bit);
   for (FrameId id = first; id <= count; ++id) {
-    auto & frame = fresh.frames[id];
     const auto & descriptor = registry.descriptors[id];
     const auto version = descriptor.version.load(std::memory_order_relaxed);
     const auto * old = previous && id < previous->frames.size() ? &previous->frames[id] : nullptr;
-    if (old && old->info.version == version) {
-      frame = *old;
-      continue;
-    }
+    if (old && old->info.version == version) {continue;}
     const auto size = strnlen(descriptor.name, frame_name_bytes);
     if (!version || version > fresh.revision || !size || size == frame_name_bytes) {return false;}
+    Frame frame;
     auto & info = frame.info;
     info.id = id;
     info.version = version;
@@ -229,26 +264,26 @@ bool import_frames(Snapshot & fresh, const Snapshot * previous, const std::strin
         frame.mapping = std::make_shared<detail::MappedRing>();
       }
     }
-    if (!old && !fresh.names.emplace(info.name, id).second) {return false;}
+    if (!fresh.frames.set(std::move(frame))) {return false;}
   }
   return true;
 }
 
-void retain_paths(Snapshot & fresh, const Snapshot & previous, bool append_only)
+void retain_paths(Snapshot & fresh, const Snapshot & previous)
 {
   const auto unchanged = [&](const detail::Edge & edge) {
       return fresh.frames[edge.child].info.parent == edge.parent &&
              fresh.frames[edge.child].mapping == previous.frames[edge.child].mapping;
     };
-  for (std::size_t i = 0; i < previous.paths.size(); ++i) {
-    const auto & old = previous.paths[i];
-    const auto * path = old.path.load(std::memory_order_acquire);
-    if (path && (append_only || (
-      std::all_of(path->source_edges.begin(), path->source_edges.end(), unchanged) &&
-      std::all_of(path->target_edges.begin(), path->target_edges.end(), unchanged))))
-    {
-      fresh.paths[i].owner = old.owner;
-      fresh.paths[i].path.store(path, std::memory_order_relaxed);
+  for (std::size_t i = 0; i < previous.paths->size(); ++i) {
+    const auto & bucket = (*previous.paths)[i];
+    for (auto * entry = bucket.head.load(acquire); entry; entry = entry->next) {
+      const auto & path = entry->path;
+      if (std::all_of(path->source_edges.begin(), path->source_edges.end(), unchanged) &&
+        std::all_of(path->target_edges.begin(), path->target_edges.end(), unchanged))
+      {
+        (*fresh.paths)[i].insert(path);
+      }
     }
   }
 }

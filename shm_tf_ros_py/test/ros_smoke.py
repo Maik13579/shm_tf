@@ -75,8 +75,10 @@ def exercise(node, composed):
     container_name = f'{namespace}_container'
     if composed:
         components = Path(get_package_prefix('rclcpp_components')) / 'lib' / 'rclcpp_components'
-        process = subprocess.Popen([str(components / 'component_container_mt'),
-                                    '--ros-args', '-r', f'__node:={container_name}'])
+        mt = components / 'component_container_mt'
+        container = [mt] if mt.is_file() else [
+            components / 'component_container', '--executor-type', 'multi-threaded']
+        process = subprocess.Popen([*container, '--ros-args', '-r', f'__node:={container_name}'])
     else:
         arguments = [str(base / 'shm_tf_listener'), '--ros-args', '-r', remap]
         for name, value in parameters.items():

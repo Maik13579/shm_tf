@@ -31,7 +31,7 @@ jobs:
         run: |
           # Analyze the default build, where the optional LTTng provider is disabled.
           # Cppcheck 2.13 misreads pybind11 keyword defaults written with the _a literal.
-          git ls-files -- '*.c' '*.cc' '*.cpp' '*.cxx' |
+          git ls-files -- '*.c' '*.cc' '*.cpp' '*.cxx' ':(exclude)adapted/**' |
             cppcheck --enable=warning,portability --library=googletest --library=qt --std=c++17 \
               --error-exitcode=1 --quiet \
               -I shm_tf_core/include -I shm_tf_c/include -I shm_tf_model/include -I shm_tf_ros/include \

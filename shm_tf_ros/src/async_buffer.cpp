@@ -535,11 +535,11 @@ Handle Buffer::addTransformableRequest(const TransformableCallback & callback,
       [callback, target, source, time](const Future & future) {
         const auto id = future.getHandle();
         if (!callback || id == 0 || id == std::numeric_limits<Handle>::max()) {return;}
-        auto result = tf2::TransformAvailable;
+        auto result = TransformableResult::TransformAvailable;
         try {
           future.get();
         } catch (const tf2::TransformException &) {
-          result = tf2::TransformFailure;
+          result = TransformableResult::TransformFailure;
         }
         callback(id, target, source, time, result);
       }).getHandle();

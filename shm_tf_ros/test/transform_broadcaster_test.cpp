@@ -76,9 +76,9 @@ TEST_P(BroadcasterTest, WritesConfiguredEdgesAndMirrorsTheOriginalBatch)
   options.shm_namespace = config.shm_namespace;
   options.mode = GetParam();
   TransformBroadcaster broadcaster(node, options);
-  TFMessage::SharedPtr received;
+  TFMessage::ConstSharedPtr received;
   auto subscriber = node->create_subscription<TFMessage>(topic, 20,
-      [&](TFMessage::SharedPtr message) {received = std::move(message);});
+      [&](TFMessage::ConstSharedPtr message) {received = std::move(message);});
   rclcpp::ExecutorOptions executor_options;
   executor_options.context = context;
   rclcpp::executors::SingleThreadedExecutor executor(executor_options);

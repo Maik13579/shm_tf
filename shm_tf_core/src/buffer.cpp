@@ -32,9 +32,8 @@ enum class WaitKind {lookup, graph_change, transform_change};
 FrameHandle resolve(const Snapshot * snapshot, std::string_view name)
 {
   if (!snapshot) {return {};}
-  const auto found = snapshot->names.find(std::string(name));
-  return found == snapshot->names.end() ? FrameHandle{} :
-         FrameHandle{found->second, snapshot->generation};
+  const auto id = snapshot->frames.find(name);
+  return id == invalid_frame ? FrameHandle{} : FrameHandle{id, snapshot->generation};
 }
 
 Status validate(const Snapshot & snapshot, FrameHandle handle)
@@ -172,54 +171,53 @@ struct Buffer::Impl
       const DiscoveryHeader * header = nullptr;
       std::shared_ptr<const detail::RegistryMapping> mapped;
       std::shared_ptr<const Snapshot> current;
-      try {
-        header = cache->discover();
-        if (kind == WaitKind::graph_change && !header && previously_online) {
-          return {Status::stopped};
-        }
-        if (header) {
+      const auto acquire_snapshot = [&]() {
+          const auto unavailable = kind == WaitKind::graph_change && previously_online ?
+            Status::stopped : Status::listener_unavailable;
+          header = cache->discover();
+          if (!header) {return unavailable;}
           if (watching) {watches[count++] = observe(header->notification);}
           const auto token = header->state.load(acquire);
           if (!(token & online_bit)) {
-            if (previously_online && !transform_watch) {return {Status::stopped};}
+            if (previously_online && !transform_watch) {return Status::stopped;}
             if (std::atomic_load_explicit(&cache->registry, acquire)) {cache->discard(token);}
-          } else {
-            current = std::atomic_load_explicit(&cache->graph, acquire);
-            if (current && current->token == token) {
-              mapped = current->registry;
-            } else {
-              current.reset();
-              mapped = cache->attach(token);
-            }
-            if (!mapped) {
-              result.status = Status::busy;
-            } else if (mapped->header->alive_until_ns.load(acquire) >= monotonic_now_ns()) {
-              previously_online = true;
-              if (watching) {watches[count++] = observe(mapped->header->notification);}
-              if (!current || mapped->header->revision.load(acquire) != current->revision) {
-                current = cache->refresh(mapped, *header, token);
-              }
-              if (!current) {
-                result.status = Status::busy;
-              } else {
-                const auto epoch = mapped->header->epoch.load(acquire);
-                Attempt attempt{*current, options, {}, nullptr, watching};
-                if constexpr (transform_watch) {
-                  if (blocking) {attempt.watched_rings = &transform_watches;}
-                }
-                result = operation(attempt);
-                if (shutdown.cancelled()) {return {Status::stopped};}
-                if (!coherent(*current, *header, epoch)) {
-                  result.status = Status::busy;
-                } else if (!transform_watch && attempt.missing.counter &&
-                  watching && detail::retryable(result.status))
-                {
-                  watches[count++] = attempt.missing;
-                }
-              }
-            } else if (kind == WaitKind::graph_change && previously_online) {
-              return {Status::stopped};
-            }
+            return Status::listener_unavailable;
+          }
+          current = std::atomic_load_explicit(&cache->graph, acquire);
+          if (!current || current->token != token) {
+            current.reset();
+            mapped = cache->attach(token);
+            if (!mapped) {return Status::busy;}
+          }
+          const auto & registry = *(current ? current->registry : mapped)->header;
+          if (registry.alive_until_ns.load(acquire) < monotonic_now_ns()) {return unavailable;}
+          previously_online = true;
+          if (watching) {watches[count++] = observe(registry.notification);}
+          if (current && registry.revision.load(acquire) == current->revision) {return Status::ok;}
+
+          // The snapshot pins the registry until refresh replaces it. Keep the
+          // notification alive even when refresh fails and the caller waits.
+          if (current) {mapped = current->registry;}
+          current = cache->refresh(mapped, *header, token);
+          return current ? Status::ok : Status::busy;
+        };
+      try {
+        result.status = acquire_snapshot();
+        if (result.status == Status::stopped) {return {Status::stopped};}
+        if (result.status == Status::ok) {
+          const auto epoch = current->registry->header->epoch.load(acquire);
+          Attempt attempt{*current, options, {}, nullptr, watching};
+          if constexpr (transform_watch) {
+            if (blocking) {attempt.watched_rings = &transform_watches;}
+          }
+          result = operation(attempt);
+          if (shutdown.cancelled()) {return {Status::stopped};}
+          if (!coherent(*current, *header, epoch)) {
+            result.status = Status::busy;
+          } else if (!transform_watch && attempt.missing.counter &&
+            watching && detail::retryable(result.status))
+          {
+            watches[count++] = attempt.missing;
           }
         }
       } catch (const std::runtime_error & error) {
@@ -334,15 +332,17 @@ struct Buffer::Impl
         return result;
       };
 
+    const auto via = advanced ? request.fixed.id : request.target.id;
+    const bool compose = via != request.target.id;
     Result fixed{Status::ok};
-    if (advanced && count) {
-      fixed = lookup(request.target.id, request.fixed.id, request.target_time);
+    if (compose && count) {
+      fixed = lookup(request.target.id, via, request.target_time);
       if (!fixed) {return {fixed.status};}
     }
     for (std::size_t i = 0; i < count; ++i) {
-      auto result = lookup(advanced ? request.fixed.id : request.target.id, request.source.id, times[i]);
+      auto result = lookup(via, request.source.id, times[i]);
       if (!result) {return {result.status, i};}
-      const auto pose = advanced ? fixed.pose * result.pose : result.pose;
+      const auto pose = compose ? fixed.pose * result.pose : result.pose;
       if (points) {
         Eigen::Map<Eigen::Vector3d> point(output + 3 * i);
         point = pose.apply(Eigen::Map<const Eigen::Vector3d>(points + 3 * i));
@@ -390,7 +390,7 @@ Status Buffer::prepare(FrameHandle target, FrameHandle source) const
         const auto status = validate(attempt.snapshot, handle);
         if (status != Status::ok) {return {status};}
       }
-      return {attempt.path(target.id, source.id) ? Status::ok : Status::disconnected};
+      return {attempt.path(target.id, source.id, true) ? Status::ok : Status::disconnected};
     }, {}).status;
 }
 
@@ -596,6 +596,8 @@ Result full(Attempt & attempt, const Lookup & query)
   if (!from) {return from;}
   const auto to = attempt.lookup(query.target.id, query.fixed.id, query.target_time);
   if (!to) {return to;}
+  if (query.target.id == query.fixed.id) {return {Status::ok, from.pose, to.timestamp};}
+  if (query.source.id == query.fixed.id) {return to;}
   return {Status::ok, to.pose * from.pose, to.timestamp};
 }
 }  // namespace

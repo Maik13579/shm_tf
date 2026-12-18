@@ -10,6 +10,7 @@
 #include "shm_tf_core/buffer.hpp"
 
 #include <array>
+#include <forward_list>
 #include <mutex>
 #include <unordered_set>
 
@@ -26,6 +27,33 @@ struct Frame
 {
   FrameInfo info;
   std::shared_ptr<MappedRing> mapping;
+};
+
+// Copy only the block pointers and a compact name index on refresh. Published
+// frame IDs and names never change within one registry instance.
+class FrameTable
+{
+  static constexpr std::size_t width = 32;
+  using Block = std::array<Frame, width>;
+  std::vector<std::shared_ptr<Block>> blocks_;
+  std::vector<FrameId> names_;
+  std::size_t size_{};
+
+  // Linear probing needs no tombstones because IDs are never removed.
+  std::size_t slot(std::string_view name) const
+  {
+    const auto mask = names_.size() - 1;
+    auto i = std::hash<std::string_view>{}(name) & mask;
+    while (names_[i] && (*this)[names_[i]].info.name != name) {i = (i + 1) & mask;}
+    return i;
+  }
+
+public:
+  std::size_t size() const {return size_;}
+  const Frame & operator[](std::size_t id) const {return (*blocks_[id / width])[id % width];}
+  FrameId find(std::string_view name) const {return names_[slot(name)];}
+  void grow(std::size_t count);
+  bool set(Frame frame);
 };
 
 struct Edge
@@ -48,20 +76,37 @@ struct Path
   std::vector<StaticSegment> source_static, target_static;
 };
 
-struct PathSlot
+// Readers walk immutable entries. Only cold insertions take the bucket lock.
+// List nodes stay alive until the last snapshot using this cache is released.
+struct PathBucket
 {
-  std::atomic<const Path *> path{nullptr};
+  struct Entry
+  {
+    std::shared_ptr<const Path> path;
+    const Entry * next;
+  };
+
+  static constexpr unsigned automatic_limit = 4;
+  std::atomic<const Entry *> head{nullptr};
   std::mutex mutex;
-  std::shared_ptr<const Path> owner;
+  std::forward_list<Entry> entries;
+
+  const Path * insert(std::shared_ptr<const Path> path)
+  {
+    entries.push_front({std::move(path), head.load(std::memory_order_relaxed)});
+    head.store(&entries.front(), std::memory_order_release);
+    return entries.front().path.get();
+  }
 };
+
+using PathCache = std::array<PathBucket, 32>;
 
 struct Snapshot
 {
   std::uint64_t revision{}, token{}, generation{};
   std::shared_ptr<const RegistryMapping> registry;
-  std::vector<Frame> frames;
-  std::unordered_map<std::string, FrameId> names;
-  mutable std::array<PathSlot, 128> paths;
+  FrameTable frames;
+  std::shared_ptr<PathCache> paths;
 };
 
 /// Share mapping and immutable snapshot ownership between matching readers.
@@ -89,7 +134,7 @@ std::shared_ptr<GraphCache> make_graph_cache(ClientOptions options);
 
 bool import_frames(Snapshot & fresh, const Snapshot * previous, const std::string & base,
   std::uint32_t count, bool append_only);
-void retain_paths(Snapshot & fresh, const Snapshot & previous, bool append_only);
+void retain_paths(Snapshot & fresh, const Snapshot & previous);
 
 struct Attempt
 {
@@ -105,7 +150,7 @@ struct Attempt
   void observe_ring(Notification notification);
   Status read(const RingView & ring, Timestamp stamp, bool latest, Sample & sample);
   void inspect_failure(FrameId child, Timestamp stamp, Status status) const;
-  const Path * path(FrameId target, FrameId source) const;
+  const Path * path(FrameId target, FrameId source, bool prepare = false) const;
   Result lookup(FrameId target, FrameId source, Timestamp stamp);
   Result evaluate(FrameId target, FrameId source, Timestamp stamp, bool latest);
   Status chain(FrameId target, FrameId source, Timestamp stamp, std::vector<FrameId> & output);

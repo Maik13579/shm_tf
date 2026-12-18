@@ -48,6 +48,35 @@ struct GraphWriter::Frame
   detail::DirectGate * direct{};
   std::uint64_t out_of_order{};
   std::uint32_t static_slot{}, owner{};
+
+  void create_ring(GraphWriter & writer, std::uint32_t capacity, bool is_static,
+    std::size_t previous_bytes)
+  {
+    auto & stats = writer.stats_;
+    if (is_static) {
+      const auto reserved_ring_bytes = ring ? ring_size(ring->view().header->capacity) : 0U;
+      writer.reserve_static_ring(*this);
+      if (reserved_ring_bytes) {
+        --stats.reserved_rings;
+        stats.allocated -= reserved_ring_bytes;
+        stats.reserved_bytes -= previous_bytes;
+      }
+    } else {
+      auto name = frame_object(writer.registry_->instance_name(), info.id);
+      if (ring) {
+        --stats.reserved_rings;
+      } else {
+        ring = std::make_unique<RingWriter>(name, info.id, capacity, false);
+        stats.allocated += ring_size(capacity);
+        stats.reserved_bytes += reserved_size(ring_size(capacity), writer.page_size_);
+      }
+      info.shm_name = std::move(name);
+    }
+    info.capacity = capacity;
+    info.shm_size = ring_size(capacity);
+    info.is_static = is_static;
+    info.has_buffer = true;
+  }
 };
 
 struct GraphWriter::Batch
@@ -233,9 +262,13 @@ std::vector<BatchInsertion> GraphWriter::insert_from(std::uint32_t source,
 Insertion GraphWriter::insert(const std::string & parent, const std::string & child,
   Timestamp timestamp, const Pose & pose, bool is_static, Batch * batch, std::uint32_t source)
 {
-  const auto known_child = ids_.find(child);
-  const auto owner = known_child == ids_.end() ? owner_id(options_, child) :
-    frames_[known_child->second].owner;
+  // Resolve existing IDs before inserting a name can invalidate map iterators.
+  const auto find_id = [&](const std::string & name) {
+      const auto it = ids_.find(name);
+      return it == ids_.end() ? invalid_frame : it->second;
+    };
+  auto id = find_id(child);
+  const auto owner = id == invalid_frame ? owner_id(options_, child) : frames_[id].owner;
   if (source != owner) {
     if (is_static) {
       ++stats_.received;
@@ -257,17 +290,17 @@ Insertion GraphWriter::insert(const std::string & parent, const std::string & ch
     return reject();
   }
 
-  const auto known_parent = ids_.find(parent);
-  const auto new_count = static_cast<unsigned>(known_child == ids_.end()) +
-    static_cast<unsigned>(known_parent == ids_.end());
+  auto parent_id = find_id(parent);
+  const auto new_count = static_cast<unsigned>(id == invalid_frame) +
+    static_cast<unsigned>(parent_id == invalid_frame);
   const auto previous_size = frames_.size();
   if (previous_size + new_count - 1U > options_.max_frames) {
     ++stats_.registry_full;
     return reject(InsertStatus::registry_full);
   }
-  auto * existing = known_child != ids_.end() && frames_[known_child->second].info.has_buffer ?
-    frames_[known_child->second].ring.get() : nullptr;
-  if (!existing && source && !inputs_->can_create(source)) {
+  const bool created = id == invalid_frame || !frames_[id].info.has_buffer;
+  auto * existing = created ? nullptr : frames_[id].ring.get();
+  if (created && source && !inputs_->can_create(source)) {
     ++stats_.registry_full;
     return reject(InsertStatus::registry_full);
   }
@@ -282,7 +315,7 @@ Insertion GraphWriter::insert(const std::string & parent, const std::string & ch
       timestamp < existing->latest_sample().timestamp)
     {
       ++stats_.out_of_order;
-      ++frames_[known_child->second].out_of_order;
+      ++frames_[id].out_of_order;
       return reject(InsertStatus::older, existing->latest_sample().timestamp);
     }
   }
@@ -290,7 +323,7 @@ Insertion GraphWriter::insert(const std::string & parent, const std::string & ch
   Pose normalized = pose;
   if (!normalized.normalize()) {return reject();}
   if (existing && !is_static &&
-    (known_parent == ids_.end() || known_parent->second != existing->latest_sample().parent) &&
+    (parent_id == invalid_frame || parent_id != existing->latest_sample().parent) &&
     existing->view().header->latest.load(std::memory_order_relaxed) >=
     existing->view().header->first.load(std::memory_order_relaxed) &&
     timestamp == existing->latest_sample().timestamp)
@@ -302,10 +335,10 @@ Insertion GraphWriter::insert(const std::string & parent, const std::string & ch
   if (existing && existing->sequence_ == max_sequence) {return reject(InsertStatus::exhausted);}
   std::uint32_t capacity = 0;
   std::size_t previous_bytes = 0;
-  if (!existing) {
+  if (created) {
     capacity = is_static ? 1U : detail::child_capacity(options_, child);
-    const auto * reserved = known_child == ids_.end() ? nullptr :
-      frames_[known_child->second].ring.get();
+    const auto * reserved = id == invalid_frame ? nullptr :
+      frames_[id].ring.get();
     auto new_bytes = reserved_size(ring_size(capacity), page_size_);
     if (is_static) {
       const auto slot = static_cast<std::uint32_t>(stats_.static_frames + 1U);
@@ -321,64 +354,30 @@ Insertion GraphWriter::insert(const std::string & parent, const std::string & ch
       return reject(InsertStatus::shm_budget_exceeded);
     }
   }
-  if (batch && known_child != ids_.end() && known_child->second < batch->first_new_frame &&
-    (!existing || known_parent == ids_.end() || frames_[known_child->second].info.parent != known_parent->second))
+  if (batch && id != invalid_frame && id < batch->first_new_frame &&
+    (created || frames_[id].info.parent != parent_id))
   {
     // Reserve room in the change list before any update can alter the graph.
     batch->existing.reserve(batch->max_changes);
   }
-  auto rollback = [&] {
-      while (frames_.size() > previous_size) {
-        ids_.erase(frames_.back().info.name);
-        frames_.pop_back();
-      }
-      ++stats_.rejected;
-    };
-  FrameId parent_id, id;
   try {
-    // Resolve existing IDs before inserting a name can invalidate map iterators.
-    id = known_child == ids_.end() ? invalid_frame : known_child->second;
-    parent_id = known_parent == ids_.end() ? intern(parent) : known_parent->second;
+    if (parent_id == invalid_frame) {parent_id = intern(parent);}
     if (id == invalid_frame) {id = intern(child);}
+    if (created) {frames_[id].create_ring(*this, capacity, is_static, previous_bytes);}
   } catch (...) {
-    rollback();
+    while (frames_.size() > previous_size) {
+      ids_.erase(frames_.back().info.name);
+      frames_.pop_back();
+    }
+    ++stats_.rejected;
     throw;
   }
-  auto & frame = frames_[id];
-  const bool created = !frame.info.has_buffer;
   if (created) {
-    try {
-      if (is_static) {
-        const auto reserved_ring_bytes = frame.ring ? ring_size(frame.ring->view().header->capacity) : 0U;
-        reserve_static_ring(frame);
-        if (reserved_ring_bytes) {
-          --stats_.reserved_rings;
-          stats_.allocated -= reserved_ring_bytes;
-          stats_.reserved_bytes -= previous_bytes;
-        }
-      } else {
-        auto name = frame_object(registry_->instance_name(), id);
-        if (frame.ring) {
-          --stats_.reserved_rings;
-        } else {
-          frame.ring = std::make_unique<RingWriter>(name, id, capacity, false);
-          stats_.allocated += ring_size(capacity);
-          stats_.reserved_bytes += reserved_size(ring_size(capacity), page_size_);
-        }
-        frame.info.shm_name = std::move(name);
-      }
-    } catch (...) {
-      rollback();
-      throw;
-    }
-    frame.info.capacity = capacity;
-    frame.info.shm_size = ring_size(capacity);
-    frame.info.is_static = is_static;
-    frame.info.has_buffer = true;
     if (source) {inputs_->created(source);}
     ++(is_static ? stats_.static_frames : stats_.dynamic_frames);
   }
 
+  auto & frame = frames_[id];
   const auto previous = frame.ring->latest_sample().timestamp;
   const bool changed = created || frame.info.parent != parent_id;
   if (changed) {

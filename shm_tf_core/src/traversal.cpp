@@ -18,11 +18,18 @@ struct Leg
 {
   Pose pose;
   std::optional<Timestamp> earliest_latest, greatest_latest;
+  bool empty{true};
+
+  void prepend(const Pose & parent)
+  {
+    pose = empty ? parent : parent * pose;
+    empty = false;
+  }
 };
 
 void add(Leg & leg, const Sample & sample, const RingView & ring, bool latest)
 {
-  leg.pose = sample.pose * leg.pose;
+  leg.prepend(sample.pose);
   if (latest && !ring.header->is_static) {
     if (!leg.earliest_latest || sample.timestamp < *leg.earliest_latest) {
       leg.earliest_latest = sample.timestamp;
@@ -45,6 +52,8 @@ Result combine(const Leg & target, const Leg & source, Timestamp stamp, bool lat
     needs_common = (source.greatest_latest && *source.greatest_latest != stamp) ||
       (target.greatest_latest && *target.greatest_latest != stamp);
   }
+  if (target.empty) {return {Status::ok, source.pose, stamp};}
+  if (source.empty) {return {Status::ok, target.pose.inverse(), stamp};}
   return {Status::ok, target.pose.inverse() * source.pose, stamp};
 }
 
@@ -87,7 +96,7 @@ Status follow(Attempt & attempt, const std::vector<Edge> & edges,
         valid &= edges[j].ring->committed(segment->sequences[j - i]);
       }
       if (valid) {
-        leg.pose = segment->pose * leg.pose;
+        leg.prepend(segment->pose);
         i = segment->end;
         ++segment;
         continue;
@@ -196,27 +205,27 @@ Status Attempt::read(const RingView & ring, Timestamp stamp, bool latest, Sample
   return status;
 }
 
-const Path * Attempt::path(FrameId target, FrameId source) const
+const Path * Attempt::path(FrameId target, FrameId source, bool prepare) const
 {
-  const auto base = (static_cast<std::uint64_t>(target) * 11400714819323198485ULL) ^
-    (static_cast<std::uint64_t>(source) * 7046029254386353131ULL);
-  const auto count = snapshot.paths.size();
-  for (unsigned i = 0; i < 4; ++i) {
-    auto & slot = snapshot.paths[(base + i) % count];
-    const auto * path = slot.path.load(std::memory_order_acquire);
-    if (path) {
+  // Use high product bits so both IDs contribute even for consecutive frame pairs.
+  const auto key = (static_cast<std::uint64_t>(target) << 32) | source;
+  const auto hash = (key * 11400714819323198485ULL) >> 32;
+  auto & bucket = (*snapshot.paths)[hash % snapshot.paths->size()];
+  for (;;) {
+    const auto * head = bucket.head.load(std::memory_order_acquire);
+    unsigned count = 0;
+    for (auto * entry = head; entry; entry = entry->next) {
+      const auto * path = entry->path.get();
       if (path->target == target && path->source == source) {return path;}
-      continue;
+      ++count;
     }
-    std::lock_guard lock(slot.mutex);
-    if (!slot.owner) {
-      slot.owner = build_path(*this, target, source);
-      if (!slot.owner) {return nullptr;}
-      slot.path.store(slot.owner.get(), std::memory_order_release);
-    }
-    if (slot.owner->target == target && slot.owner->source == source) {return slot.owner.get();}
+    // Only explicit preparation may exceed the automatic cache budget.
+    if (!prepare && count >= PathBucket::automatic_limit) {return nullptr;}
+    std::lock_guard lock(bucket.mutex);
+    if (head != bucket.head.load(std::memory_order_relaxed)) {continue;}
+    auto path = build_path(*this, target, source);
+    return path ? bucket.insert(std::move(path)) : nullptr;
   }
-  return nullptr;
 }
 
 Result Attempt::evaluate(FrameId target, FrameId source, Timestamp stamp, bool latest)

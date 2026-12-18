@@ -37,8 +37,11 @@
 
 #include <QFile>  // NOLINT cpplint cannot handle include order here
 
+#if __has_include("urdf/model.hpp")
+#include "urdf/model.hpp"
+#else
 #include "urdf/model.h"
-
+#endif
 
 #include "rviz_common/display_context.hpp"
 #include "rviz_common/properties/enum_property.hpp"

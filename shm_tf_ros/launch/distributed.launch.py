@@ -6,6 +6,7 @@ from pathlib import Path
 import shutil
 import subprocess
 
+from ament_index_python.packages import get_package_prefix
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, ExecuteProcess, OpaqueFunction
 from launch.conditions import IfCondition
@@ -71,9 +72,13 @@ def _start(context):
         actions.append(ExecuteProcess(cmd=command, output='screen'))
 
     if IfCondition(LaunchConfiguration('use_composition')).evaluate(context):
+        components = Path(get_package_prefix('rclcpp_components')) / 'lib' / 'rclcpp_components'
+        has_mt = (components / 'component_container_mt').is_file()
         listener = ComposableNodeContainer(
             name='shm_tf_container', namespace='', package='rclcpp_components',
-            executable='component_container_mt', output='screen',
+            executable='component_container_mt' if has_mt else 'component_container',
+            arguments=[] if has_mt else ['--executor-type', 'multi-threaded'],
+            output='screen',
             composable_node_descriptions=[
                 ComposableNode(package='shm_tf_ros', plugin='shm_tf_ros::Listener',
                                name='shm_tf_listener', parameters=[params]),

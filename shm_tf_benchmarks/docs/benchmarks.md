@@ -68,24 +68,46 @@ The table below shows CPU, tail latency, and missed slots at three rates from th
 
 With a budget of 5 ms at p99 and at least 99% of offered requests completed, the highest tested rate that qualified was 40,000 lookups/s for both local buffers and 200 lookups/s for the action server. At 40,000 offered lookups/s, shared memory used about 32% less CPU than standard TF2. At 160,000 offered lookups/s, both local buffers completed about 90,000 lookups/s, with many expired slots. Missed slots include time spent waiting for OS scheduling or for an earlier call. Every attempted lookup succeeded in this run.
 
+## Graph updates
+
+When a detector publishes a new frame, the next reader imports the graph change. The table shows how long it takes to resolve each new frame as the graph grows.
+
+| Frames added |     p50 |     p99 |
+| -----------: | ------: | ------: |
+|          100 | 2.13 µs | 3.97 µs |
+|        1,000 | 2.38 µs | 5.42 µs |
+
+The `refresh_new_frame` case starts with a root and one child. Each iteration adds one static child, then times `getFrameId()` for that child. The timer excludes insertion. Each row summarizes a growing graph. The reader still copies the frame-ID index and block references on each refresh.
+
+```bash
+taskset -c 2,4 ros2 run shm_tf_benchmarks shm_tf_contention registry 100
+taskset -c 2,4 ros2 run shm_tf_benchmarks shm_tf_contention registry 1000
+```
+
+Each value is the median of five runs on logical CPUs 2 and 4. All timed new-frame resolutions succeeded. In the 1,000-round run, the median time to attach to the initial registry was 6.91 µs and the first lookup with lazy mapping took 9.39 µs.
+
+In a separate case, a reader looked up an existing transform 10,000 times while another thread added 1,000 frames. Across five runs, median latency was 173 ns and p99 was 3.92 µs. These figures include four failed attempts out of 50,000. A diagnostic run reproduced `Status::busy` when the graph kept changing through all eight retries.
+
 ## Local history, waiting, and batches
 
-These native measurements compare the production shared-memory buffer with TF2 on the same host. The lookup microbenchmark used 2,000 queries per case and histories from 128 to 65,536 samples.
+The lookup rows show median latency across five runs of 2,000 queries per case on logical CPU 4. The `shm_tf` reader used frame handles.
 
-| One-edge lookup   | Samples retained | Shared memory with handles | Standard TF2 BufferCore |
-| ----------------- | ---------------: | -------------------------: | ----------------------: |
-| Latest            |            1,024 |                 **114 ns** |                  134 ns |
-| Recent historical |            1,024 |                 **131 ns** |                  139 ns |
-| Random historical |            1,024 |                 **225 ns** |                  834 ns |
-| Random historical |           65,536 |                 **677 ns** |                  101 µs |
+| One-edge lookup   | Samples retained |   `shm_tf` | TF2 BufferCore |
+| ----------------- | ---------------: | ---------: | -------------: |
+| Latest            |            1,024 |  **93 ns** |         117 ns |
+| Recent historical |            1,024 |     122 ns |     **112 ns** |
+| Random historical |            1,024 | **184 ns** |        1.52 µs |
+| Random historical |           65,536 | **361 ns** |        59.7 µs |
+
+The two wait rows show medians across three runs of `shm_tf_contention wait 4 20`. Waiting includes thread scheduling and wake-up time.
 
 | Workload                                                                     |                   Shared memory |                            Standard TF2 |
 | ---------------------------------------------------------------------------- | ------------------------------: | --------------------------------------: |
-| Four readers waiting for two edges, median time from insertion to completion |                     **19.7 µs** |                                 8.01 ms |
-| Expiration of a 20 ms wait, median                                           |                    **20.03 ms** |                                20.25 ms |
+| Four readers waiting for two edges, median time from insertion to completion |                     **54.3 µs** |                                 7.97 ms |
+| Expiration of a 20 ms wait, median                                           |                    **20.09 ms** |                                20.40 ms |
 | Deskew 100,000 sorted points across eight edges, median                      | **36.4 ms** in one native batch | 608 ms with individual two-time queries |
 
-The deskew rerun used rings of 1,024 samples. Both paths wrote transformed points to preallocated arrays. All points were checked against `tf2::BufferCore` after timing. In separate startup measurements, attaching to the registry took 23.2 µs at the median. The first lookup with lazy mapping took 32.2 µs.
+The deskew rerun used rings of 1,024 samples. Both paths wrote transformed points to preallocated arrays. All points were checked against `tf2::BufferCore` after timing.
 
 ## Python
 
@@ -97,31 +119,9 @@ In a separate Python deskew benchmark, 100,000 sorted points took 35.7 ms in one
 
 The runs used an Intel Core i5-12500H, Linux 6.8.0-155-generic, ROS 2 Jazzy, Cyclone DDS, GCC 13.3.0 with `-O3 -DNDEBUG`, and Python 3.12.3. The ROS scaling rerun used 64 participant indices on loopback so all 32 action and standard clients could start. Resource samples for the scaling results covered 1.5 to 3.8 seconds after starting the clients. These are short, single-host measurements.
 
-## Additional benchmark runs
+[Benchmark tools](../README.md) · [Python benchmark methodology](python-benchmarks.md)
 
-### C++ client scaling and history
-
-In a four-second test, 32 C++ client processes each requested 100 latest transforms per second. The test graph had six dynamic links publishing at 100 Hz and two static links. The configured history was about 1.27 seconds per dynamic link.
-
-| Metric               |      `shm_tf` | Standard TF2 |
-| -------------------- | -------------: | -----------: |
-| Completed lookups/s  |      **3,200** |    **3,200** |
-| Median latest lookup |     **8.6 µs** |      10.2 µs |
-| Total CPU use        | **0.13 cores** |   0.63 cores |
-| Total memory (PSS)   |     **88 MiB** |      223 MiB |
-
-Memory includes the clients, publisher, and any separate listener. It is measured as proportional set size (PSS), which divides the cost of shared pages such as libraries among the processes that use them. With one or two clients in this test, standard TF2 used less total memory.
-
-History size matters. In a separate single-link test with 65,536 samples, median random lookup took **592 ns** with a shared-memory frame handle and **74.8 µs** with `tf2::BufferCore`.
-
-### Python client scaling and lookup latency
-
-- **Latest `TransformStamped` lookup.** Median latency was **8.7 µs** with `shm_tf`, **10.2 µs** with standard TF2, and **7.32 ms** through the TF2 action server.
-- **Eight Python client processes.** Both local buffers completed 400 lookups/s. Total CPU use was **0.16 cores** with `shm_tf` and **0.86 cores** with standard TF2.
-
-[Benchmark tools](../README.md) · [Python benchmark methodology and earlier results](python-benchmarks.md)
-
-### Sharing a backend within one process
+## Sharing a backend within one process
 
 `use_shared_backend` defaults to `true`. Buffers with matching settings in the same process reuse their local frame graph, mappings, and cached paths. With 32 buffers and 500 frames, sharing reduced local cache heap from **7.35 MiB to 238 KiB**.
 

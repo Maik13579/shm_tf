@@ -389,6 +389,53 @@ TEST(Registry, ConcurrentPublicationAndFullLookup)
   EXPECT_TRUE(reader.getFrameId("new/249"));
 }
 
+TEST(Registry, SharedReadersPreparePathsDuringRefreshAndClear)
+{
+  Namespace ns;
+  ns.writer.max_frames = 512;
+  GraphWriter writer(ns.writer);
+  Buffer reader(ns.reader), other(ns.reader);
+  const std::string prefix = "camera/optical_frame_";
+  for (int i = 0; i < 160; ++i) {
+    ASSERT_EQ(writer.insert("map", prefix + std::to_string(i), 1, x(i), true).status,
+      InsertStatus::accepted);
+  }
+  const auto root = reader.getFrameId("map");
+  std::vector<FrameHandle> handles;
+  for (int i = 0; i < 160; ++i) {
+    handles.push_back(reader.getFrameId(prefix + std::to_string(i)));
+    ASSERT_TRUE(handles.back());
+  }
+
+  std::promise<void> start;
+  auto ready = start.get_future().share();
+  auto read = [&](int offset) {
+      ready.wait();
+      for (int i = 0; i < 640; ++i) {
+        const auto index = (i + offset) % handles.size();
+        const auto status = reader.prepare(root, handles[index]);
+        if (status != Status::ok && status != Status::busy) {return false;}
+        const auto result = reader.lookupTransform("map", prefix + std::to_string(index), 1);
+        if (result ? result.pose.translation.x() != index : result.status != Status::busy) {
+          return false;
+        }
+      }
+      return true;
+    };
+  auto first = std::async(std::launch::async, read, 0);
+  auto second = std::async(std::launch::async, read, 80);
+  start.set_value();
+  for (int i = 0; i < 128; ++i) {
+    if (i % 16 == 0) {other.clearCache();}
+    EXPECT_EQ(writer.insert("map", "extra_" + std::to_string(i), 1, x(i), true).status,
+      InsertStatus::accepted);
+    EXPECT_TRUE(other.getFrameId("extra_" + std::to_string(i)));
+  }
+  EXPECT_TRUE(first.get());
+  EXPECT_TRUE(second.get());
+  EXPECT_DOUBLE_EQ(reader.lookupTransform("map", "extra_127", 1).pose.translation.x(), 127);
+}
+
 TEST(Registry, FutexVectorOrDocumentedFallback)
 {
   Namespace ns;

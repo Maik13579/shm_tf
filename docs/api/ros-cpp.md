@@ -53,6 +53,10 @@ Set the ROS timer interface used to deliver deferred callbacks on the caller's e
 
 Register a TF2-style transformability callback and return its request handle. A handle of 0 denotes an already available transform. The maximum handle value denotes an immediately failed request.
 
+For a pending request, the callback receives `(handle, target, source, time, result)`.
+Use `Buffer::TransformableResult::TransformAvailable` and
+`Buffer::TransformableResult::TransformFailure` on all supported distributions.
+
 ### `Buffer::cancelTransformableRequest(handle)`
 
 Cancel a pending request by handle.
@@ -174,7 +178,7 @@ configures the stock buffer.
 the adapter does not replace buffers constructed internally by other nodes.
 Never attach a `tf2_ros::TransformListener` to it. Non-virtual calls through
 stock types, including `setTransform()`, `_getFrameStrings()`, `_getParent()`,
-`allFramesAsYAML()`, `lookupVelocity()` and `addTransformableRequest()`,
+`allFramesAsYAML()` and `lookupVelocity()`,
 operate on TF2's own local state. Shared lookups never fall back to that state.
 
 ## TransformBroadcaster

@@ -22,6 +22,10 @@ find_package(shm_tf_interfaces REQUIRED)
 add_library(shm_tf_ros SHARED src/buffer.cpp src/async_buffer.cpp src/frame_graph.cpp src/listener.cpp)
 target_sources(shm_tf_ros PRIVATE src/compatible_buffer.cpp src/transform_broadcaster.cpp)
 target_compile_features(shm_tf_ros PUBLIC cxx_std_17)
+# TF2 0.47 made BufferCore's callback protected and removed its public result enum.
+if(tf2_VERSION VERSION_GREATER_EQUAL "0.47.0")
+  target_compile_definitions(shm_tf_ros PUBLIC SHM_TF_ROS_PRIVATE_TF2_CALLBACK)
+endif()
 target_compile_options(shm_tf_ros PRIVATE -Wall -Wextra -Wpedantic)
 target_include_directories(shm_tf_ros PUBLIC
   "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>"

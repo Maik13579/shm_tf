@@ -18,11 +18,18 @@ struct Leg
 {
   Pose pose;
   std::optional<Timestamp> earliest_latest, greatest_latest;
+  bool empty{true};
+
+  void prepend(const Pose & parent)
+  {
+    pose = empty ? parent : parent * pose;
+    empty = false;
+  }
 };
 
 void add(Leg & leg, const Sample & sample, const RingView & ring, bool latest)
 {
-  leg.pose = sample.pose * leg.pose;
+  leg.prepend(sample.pose);
   if (latest && !ring.header->is_static) {
     if (!leg.earliest_latest || sample.timestamp < *leg.earliest_latest) {
       leg.earliest_latest = sample.timestamp;
@@ -45,6 +52,8 @@ Result combine(const Leg & target, const Leg & source, Timestamp stamp, bool lat
     needs_common = (source.greatest_latest && *source.greatest_latest != stamp) ||
       (target.greatest_latest && *target.greatest_latest != stamp);
   }
+  if (target.empty) {return {Status::ok, source.pose, stamp};}
+  if (source.empty) {return {Status::ok, target.pose.inverse(), stamp};}
   return {Status::ok, target.pose.inverse() * source.pose, stamp};
 }
 
@@ -87,7 +96,7 @@ Status follow(Attempt & attempt, const std::vector<Edge> & edges,
         valid &= edges[j].ring->committed(segment->sequences[j - i]);
       }
       if (valid) {
-        leg.pose = segment->pose * leg.pose;
+        leg.prepend(segment->pose);
         i = segment->end;
         ++segment;
         continue;

@@ -141,6 +141,32 @@ TEST(Buffer, WatchesPathChangesAndListenerRestart)
   }
 }
 
+TEST(Buffer, ComposesRotatedPathsInBothDirectionsAndAcrossBranches)
+{
+  Config config;
+  GraphWriter writer(config.writer);
+  Buffer buffer(config.reader);
+  const Pose mount{Eigen::Quaterniond(Eigen::AngleAxisd(0.7, Eigen::Vector3d::UnitZ())), {1, 2, 3}};
+  const Pose sensor{Eigen::Quaterniond(Eigen::AngleAxisd(-0.3, Eigen::Vector3d::UnitY())), {2, 1, 0}};
+  writer.insert("world", "base", 10, x(4));
+  writer.insert("base", "mount", 1, mount, true);
+  writer.insert("mount", "sensor", 1, sensor, true);
+  writer.insert("world", "other", 10, sensor);
+
+  const auto check = [&](const char * target, const char * source, const Pose & expected) {
+      const auto result = buffer.lookupTransform(target, source, latest_time);
+      ASSERT_TRUE(result);
+      EXPECT_EQ(result.timestamp, 10);
+      EXPECT_TRUE(result.pose.matrix().isApprox(expected.matrix(), 1e-12));
+    };
+  const auto pose = x(4) * mount * sensor;
+  check("world", "sensor", pose);
+  check("sensor", "world", pose.inverse());
+  check("other", "sensor", sensor.inverse() * pose);
+  writer.insert("base", "mount", 2, x(5), true);
+  check("world", "sensor", x(4) * x(5) * sensor);
+}
+
 TEST(Buffer, CommonTimeAndHistoricalParents)
 {
   Config config;
@@ -243,6 +269,15 @@ TEST(Buffer, FullAndSortedBatch)
     EXPECT_DOUBLE_EQ(output[i * 3], (times[i] ? times[i] : 50) - 70);
   }
   EXPECT_DOUBLE_EQ(buffer.lookupTransform(target, 0, source, 20, fixed).pose.translation.x(), -80);
+  const auto direct = buffer.lookupTransform(fixed, 35, source, 15, fixed);
+  ASSERT_TRUE(direct);
+  EXPECT_EQ(direct.timestamp, 35);
+  EXPECT_DOUBLE_EQ(direct.pose.translation.x(), 15);
+  EXPECT_DOUBLE_EQ(buffer.lookupTransform(target, 35, fixed, 15, fixed).pose.translation.x(), -70);
+  ASSERT_TRUE(buffer.batch(fixed, 35, source, fixed, times, 9, output, points));
+  for (std::size_t i = 0; i < 9; ++i) {
+    EXPECT_DOUBLE_EQ(output[i * 3], times[i] ? times[i] : 50);
+  }
 }
 
 TEST(Buffer, WaitsOnRingsAndGraphAndRejectsRetiredHandles)

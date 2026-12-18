@@ -332,15 +332,17 @@ struct Buffer::Impl
         return result;
       };
 
+    const auto via = advanced ? request.fixed.id : request.target.id;
+    const bool compose = via != request.target.id;
     Result fixed{Status::ok};
-    if (advanced && count) {
-      fixed = lookup(request.target.id, request.fixed.id, request.target_time);
+    if (compose && count) {
+      fixed = lookup(request.target.id, via, request.target_time);
       if (!fixed) {return {fixed.status};}
     }
     for (std::size_t i = 0; i < count; ++i) {
-      auto result = lookup(advanced ? request.fixed.id : request.target.id, request.source.id, times[i]);
+      auto result = lookup(via, request.source.id, times[i]);
       if (!result) {return {result.status, i};}
-      const auto pose = advanced ? fixed.pose * result.pose : result.pose;
+      const auto pose = compose ? fixed.pose * result.pose : result.pose;
       if (points) {
         Eigen::Map<Eigen::Vector3d> point(output + 3 * i);
         point = pose.apply(Eigen::Map<const Eigen::Vector3d>(points + 3 * i));
@@ -594,6 +596,8 @@ Result full(Attempt & attempt, const Lookup & query)
   if (!from) {return from;}
   const auto to = attempt.lookup(query.target.id, query.fixed.id, query.target_time);
   if (!to) {return to;}
+  if (query.target.id == query.fixed.id) {return {Status::ok, from.pose, to.timestamp};}
+  if (query.source.id == query.fixed.id) {return to;}
   return {Status::ok, to.pose * from.pose, to.timestamp};
 }
 }  // namespace

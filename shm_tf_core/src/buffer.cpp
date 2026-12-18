@@ -390,7 +390,7 @@ Status Buffer::prepare(FrameHandle target, FrameHandle source) const
         const auto status = validate(attempt.snapshot, handle);
         if (status != Status::ok) {return {status};}
       }
-      return {attempt.path(target.id, source.id) ? Status::ok : Status::disconnected};
+      return {attempt.path(target.id, source.id, true) ? Status::ok : Status::disconnected};
     }, {}).status;
 }
 

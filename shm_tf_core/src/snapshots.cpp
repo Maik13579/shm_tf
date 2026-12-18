@@ -140,6 +140,9 @@ std::shared_ptr<const Snapshot> GraphCache::refresh(const std::shared_ptr<const 
   if (previous && previous->token == token && previous->revision == revision) {return previous;}
   if (discovery_header.state.load(acquire) != token) {return {};}
   if (previous && (previous->token != token || previous->revision > revision)) {return {};}
+  // A concurrent clear can replace the mapping without changing the token.
+  // Never borrow static ring views across different mappings.
+  if (std::atomic_load_explicit(&registry, acquire) != map) {return {};}
   auto fresh = std::make_shared<Snapshot>();
   fresh->registry = map;
   fresh->token = token;
@@ -156,7 +159,9 @@ std::shared_ptr<const Snapshot> GraphCache::refresh(const std::shared_ptr<const 
     return {};
   }
   if (!imported) {throw std::runtime_error("invalid frame registry descriptors");}
-  if (previous) {retain_paths(*fresh, *previous, append_only);}
+  // Adding frames cannot invalidate paths between previously published IDs.
+  fresh->paths = append_only ? previous->paths : std::make_shared<PathCache>();
+  if (previous && !append_only) {retain_paths(*fresh, *previous);}
   if (options.eager_mapping) {
     Attempt attempt{*fresh, options};
     const auto first = append_only ? static_cast<FrameId>(previous->frames.size()) : 1U;
@@ -234,21 +239,21 @@ bool import_frames(Snapshot & fresh, const Snapshot * previous, const std::strin
   return true;
 }
 
-void retain_paths(Snapshot & fresh, const Snapshot & previous, bool append_only)
+void retain_paths(Snapshot & fresh, const Snapshot & previous)
 {
   const auto unchanged = [&](const detail::Edge & edge) {
       return fresh.frames[edge.child].info.parent == edge.parent &&
              fresh.frames[edge.child].mapping == previous.frames[edge.child].mapping;
     };
-  for (std::size_t i = 0; i < previous.paths.size(); ++i) {
-    const auto & old = previous.paths[i];
-    const auto * path = old.path.load(std::memory_order_acquire);
-    if (path && (append_only || (
-      std::all_of(path->source_edges.begin(), path->source_edges.end(), unchanged) &&
-      std::all_of(path->target_edges.begin(), path->target_edges.end(), unchanged))))
-    {
-      fresh.paths[i].owner = old.owner;
-      fresh.paths[i].path.store(path, std::memory_order_relaxed);
+  for (std::size_t i = 0; i < previous.paths->size(); ++i) {
+    const auto & bucket = (*previous.paths)[i];
+    for (auto * entry = bucket.head.load(acquire); entry; entry = entry->next) {
+      const auto & path = entry->path;
+      if (std::all_of(path->source_edges.begin(), path->source_edges.end(), unchanged) &&
+        std::all_of(path->target_edges.begin(), path->target_edges.end(), unchanged))
+      {
+        (*fresh.paths)[i].insert(path);
+      }
     }
   }
 }

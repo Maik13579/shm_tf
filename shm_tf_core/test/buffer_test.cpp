@@ -546,6 +546,44 @@ TEST(Buffer, PacksStaticRingsAndSharesReadOnlyPageMappings)
   EXPECT_DOUBLE_EQ(retained.pose.translation.x(), 12);
 }
 
+TEST(Buffer, PreparesConnectedPairsBeyondAutomaticCacheCapacity)
+{
+  Config config;
+  config.writer.max_frames = 256;
+  GraphWriter writer(config.writer);
+  Buffer reader(config.reader);
+  for (int i = 1; i <= 192; ++i) {
+    ASSERT_EQ(writer.insert("map", "sensor_" + std::to_string(i), 1, x(i), true).status,
+      InsertStatus::accepted);
+  }
+  ASSERT_EQ(writer.insert("other", "isolated", 1, x(1), true).status, InsertStatus::accepted);
+  const auto root = reader.getFrameId("map");
+  std::vector<FrameHandle> frames{root};
+  for (int i = 1; i <= 192; ++i) {
+    frames.push_back(reader.getFrameId("sensor_" + std::to_string(i)));
+  }
+  // With the old low-bit hash these pairs all probed the same four slots.
+  for (int i = 0; i < 17; ++i) {
+    ASSERT_EQ(reader.prepare(frames[i + 3], frames[i]), Status::ok) << i;
+    EXPECT_DOUBLE_EQ(reader.lookupTransform(frames[i + 3], frames[i], 1).pose.translation.x(), -3);
+  }
+  for (std::size_t i = 1; i < frames.size(); ++i) {
+    ASSERT_EQ(reader.prepare(root, frames[i]), Status::ok) << i;
+  }
+  const auto other = reader.getFrameId("other");
+  EXPECT_EQ(reader.prepare(root, other), Status::disconnected);
+  ASSERT_EQ(writer.insert("map", "extra", 1, x(1), true).status, InsertStatus::accepted);
+  for (std::size_t i = 1; i < frames.size(); ++i) {
+    const auto result = reader.lookupTransform(root, frames[i], 1);
+    ASSERT_TRUE(result);
+    EXPECT_DOUBLE_EQ(result.pose.translation.x(), i);
+  }
+  ASSERT_EQ(writer.insert("other", "sensor_192", 2, x(4), true).status, InsertStatus::accepted);
+  EXPECT_EQ(reader.prepare(root, frames.back()), Status::disconnected);
+  ASSERT_EQ(reader.prepare(other, frames.back()), Status::ok);
+  EXPECT_DOUBLE_EQ(reader.lookupTransform(other, frames.back(), 2).pose.translation.x(), 4);
+}
+
 TEST(Buffer, ImportsExistingFrameChangesSkippedAcrossSeveralRevisions)
 {
   Config config;

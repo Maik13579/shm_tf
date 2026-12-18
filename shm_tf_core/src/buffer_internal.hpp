@@ -10,6 +10,7 @@
 #include "shm_tf_core/buffer.hpp"
 
 #include <array>
+#include <forward_list>
 #include <mutex>
 #include <unordered_set>
 
@@ -48,12 +49,30 @@ struct Path
   std::vector<StaticSegment> source_static, target_static;
 };
 
-struct PathSlot
+// Readers walk immutable entries. Only cold insertions take the bucket lock.
+// List nodes stay alive until the last snapshot using this cache is released.
+struct PathBucket
 {
-  std::atomic<const Path *> path{nullptr};
+  struct Entry
+  {
+    std::shared_ptr<const Path> path;
+    const Entry * next;
+  };
+
+  static constexpr unsigned automatic_limit = 4;
+  std::atomic<const Entry *> head{nullptr};
   std::mutex mutex;
-  std::shared_ptr<const Path> owner;
+  std::forward_list<Entry> entries;
+
+  const Path * insert(std::shared_ptr<const Path> path)
+  {
+    entries.push_front({std::move(path), head.load(std::memory_order_relaxed)});
+    head.store(&entries.front(), std::memory_order_release);
+    return entries.front().path.get();
+  }
 };
+
+using PathCache = std::array<PathBucket, 32>;
 
 struct Snapshot
 {
@@ -61,7 +80,7 @@ struct Snapshot
   std::shared_ptr<const RegistryMapping> registry;
   std::vector<Frame> frames;
   std::unordered_map<std::string, FrameId> names;
-  mutable std::array<PathSlot, 128> paths;
+  std::shared_ptr<PathCache> paths;
 };
 
 /// Share mapping and immutable snapshot ownership between matching readers.
@@ -89,7 +108,7 @@ std::shared_ptr<GraphCache> make_graph_cache(ClientOptions options);
 
 bool import_frames(Snapshot & fresh, const Snapshot * previous, const std::string & base,
   std::uint32_t count, bool append_only);
-void retain_paths(Snapshot & fresh, const Snapshot & previous, bool append_only);
+void retain_paths(Snapshot & fresh, const Snapshot & previous);
 
 struct Attempt
 {
@@ -105,7 +124,7 @@ struct Attempt
   void observe_ring(Notification notification);
   Status read(const RingView & ring, Timestamp stamp, bool latest, Sample & sample);
   void inspect_failure(FrameId child, Timestamp stamp, Status status) const;
-  const Path * path(FrameId target, FrameId source) const;
+  const Path * path(FrameId target, FrameId source, bool prepare = false) const;
   Result lookup(FrameId target, FrameId source, Timestamp stamp);
   Result evaluate(FrameId target, FrameId source, Timestamp stamp, bool latest);
   Status chain(FrameId target, FrameId source, Timestamp stamp, std::vector<FrameId> & output);

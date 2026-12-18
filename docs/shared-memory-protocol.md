@@ -34,7 +34,11 @@ During a registry transaction the writer sets the revision odd, issues a release
 
 A writer batch publishes all accepted descriptor changes in one registry transaction. New rings can be filled before their descriptors are visible. Before changing the parent in an already published ring, the writer opens the transaction so readers cannot use the old graph with the new parent. Each ring still publishes and signals its own samples.
 
-Clients import descriptor changes on demand into immutable local snapshots. The registry records the most recent revision that modified an already published descriptor. After append-only revisions, readers copy the local frame data and name index, then import only the new descriptors and retain all cached paths. After a modification to an existing descriptor, readers scan descriptor versions and retain cached paths with matching parents and mappings. Active calls retain their snapshot. On restart clients attach the new registry and discard the obsolete local graph when active calls release it. Handles contain the instance ID.
+Clients import descriptor changes on demand into immutable local snapshots. A refresh copies a compact index of frame IDs and references to blocks of 32 frames. It copies a block only when adding or changing a frame in it. The name index compares names in the frame blocks and grows when more than half of its slots would be occupied.
+
+The registry records the most recent revision that modified an existing descriptor. After append-only revisions, readers import only the new descriptors and share the path cache. After an existing descriptor changes, readers scan descriptor versions and retain only paths whose parents and mappings still match. Active calls retain their snapshot. On restart clients attach the new registry and discard the obsolete local graph when active calls release it. Handles contain the instance ID.
+
+Automatic path caching holds up to four paths in each of 32 buckets. A lookup can still traverse the graph when a bucket fills. Explicit `prepare` calls can cache additional pairs, so memory use grows with the number of distinct pairs an application prepares. Prepare frequently used pairs and use ordinary lookups for one-off queries.
 
 ## Ring publication and search
 
@@ -77,8 +81,8 @@ The ROS layer implements synchronous and asynchronous TF2 buffer interfaces. A p
 
 A lifetime file lock admits one producer per named queue. Each queue is
 single-producer, single-consumer. Each 592-byte slot has a one-byte static
-flag in the former padding. The queue magic changed so older producers cannot
-publish uninitialized flags. The producer fills slots before publishing
+flag. The queue magic identifies the expected slot layout.
+The producer fills slots before publishing
 the new head with release ordering. The owner acquires that head, reads at
 most 32 samples and releases the tail before the producer can reuse them.
 The owner rotates the starting queue between scans. It observes one shared

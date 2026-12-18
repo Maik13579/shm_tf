@@ -29,6 +29,33 @@ struct Frame
   std::shared_ptr<MappedRing> mapping;
 };
 
+// Copy only the block pointers and a compact name index on refresh. Published
+// frame IDs and names never change within one registry instance.
+class FrameTable
+{
+  static constexpr std::size_t width = 32;
+  using Block = std::array<Frame, width>;
+  std::vector<std::shared_ptr<Block>> blocks_;
+  std::vector<FrameId> names_;
+  std::size_t size_{};
+
+  // Linear probing needs no tombstones because IDs are never removed.
+  std::size_t slot(std::string_view name) const
+  {
+    const auto mask = names_.size() - 1;
+    auto i = std::hash<std::string_view>{}(name) & mask;
+    while (names_[i] && (*this)[names_[i]].info.name != name) {i = (i + 1) & mask;}
+    return i;
+  }
+
+public:
+  std::size_t size() const {return size_;}
+  const Frame & operator[](std::size_t id) const {return (*blocks_[id / width])[id % width];}
+  FrameId find(std::string_view name) const {return names_[slot(name)];}
+  void grow(std::size_t count);
+  bool set(Frame frame);
+};
+
 struct Edge
 {
   FrameId child, parent;
@@ -78,8 +105,7 @@ struct Snapshot
 {
   std::uint64_t revision{}, token{}, generation{};
   std::shared_ptr<const RegistryMapping> registry;
-  std::vector<Frame> frames;
-  std::unordered_map<std::string, FrameId> names;
+  FrameTable frames;
   std::shared_ptr<PathCache> paths;
 };
 

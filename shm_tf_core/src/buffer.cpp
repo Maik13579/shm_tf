@@ -32,9 +32,8 @@ enum class WaitKind {lookup, graph_change, transform_change};
 FrameHandle resolve(const Snapshot * snapshot, std::string_view name)
 {
   if (!snapshot) {return {};}
-  const auto found = snapshot->names.find(std::string(name));
-  return found == snapshot->names.end() ? FrameHandle{} :
-         FrameHandle{found->second, snapshot->generation};
+  const auto id = snapshot->frames.find(name);
+  return id == invalid_frame ? FrameHandle{} : FrameHandle{id, snapshot->generation};
 }
 
 Status validate(const Snapshot & snapshot, FrameHandle handle)

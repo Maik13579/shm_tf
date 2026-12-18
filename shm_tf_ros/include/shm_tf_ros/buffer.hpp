@@ -7,6 +7,7 @@
 
 #pragma once
 
+#include <functional>
 #include <geometry_msgs/msg/velocity_stamped.hpp>
 #include <rclcpp/rclcpp.hpp>
 #include <tf2/buffer_core_interface.hpp>
@@ -136,7 +137,14 @@ public:
     tf2::TimePoint & time, std::string * error) const;
   tf2::Duration getCacheLength() const;
 
+#ifdef SHM_TF_ROS_PRIVATE_TF2_CALLBACK
+  enum class TransformableResult {TransformAvailable, TransformFailure};
+  using TransformableCallback = std::function<void(tf2::TransformableRequestHandle,
+    const std::string &, const std::string &, tf2::TimePoint, TransformableResult)>;
+#else
+  using TransformableResult = tf2::TransformableResult;
   using TransformableCallback = tf2::BufferCore::TransformableCallback;
+#endif
   tf2::TransformableRequestHandle addTransformableRequest(const TransformableCallback & callback,
     const std::string & target, const std::string & source, tf2::TimePoint time);
   void cancelTransformableRequest(tf2::TransformableRequestHandle handle);

@@ -98,6 +98,31 @@ struct AsyncTeardown : testing::Test
 };
 }  // namespace
 
+TEST(AsyncBuffer, TransformableRequestPreservesCallbackArguments)
+{
+  Namespace ns;
+  shm_tf::GraphWriter writer(ns.writer);
+  std::promise<tf2::TransformableRequestHandle> delivered;
+  auto received = delivered.get_future();
+  shm_tf_ros::Buffer buffer(ns.client);
+  const auto handle = buffer.addTransformableRequest(
+    [&](auto id, const auto & target, const auto & source, auto time, auto result) {
+      EXPECT_EQ(target, "map");
+      EXPECT_EQ(source, "sensor");
+      EXPECT_EQ(time, stamp(10));
+      EXPECT_EQ(result, shm_tf_ros::Buffer::TransformableResult::TransformAvailable);
+      delivered.set_value(id);
+    }, "map", "sensor", stamp(10));
+  ASSERT_NE(handle, 0U);
+  insert(writer, 10, 1);
+  ASSERT_EQ(received.wait_for(2s), std::future_status::ready);
+  EXPECT_EQ(received.get(), handle);
+
+  EXPECT_EQ(buffer.addTransformableRequest(
+    [](auto...) {ADD_FAILURE() << "Ready requests must not invoke the callback";},
+    "map", "sensor", stamp(10)), 0U);
+}
+
 TEST(AsyncBuffer, ReadyTimeoutCancellationAndClearing)
 {
   Namespace ns;

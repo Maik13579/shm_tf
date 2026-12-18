@@ -39,6 +39,8 @@ jobs:
 
       - name: Prepare workspace
         run: |
+          # Keep adapted upstream packages out of rosdep and colcon in CI only.
+          touch "$GITHUB_WORKSPACE/src/shm_tf/adapted/COLCON_IGNORE"
           mkdir -p /root/ros2_ws
           ln -s "$GITHUB_WORKSPACE/src" /root/ros2_ws/src
           if [[ "$ROS_DISTRO" == humble ]]; then

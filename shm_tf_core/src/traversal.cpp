@@ -83,6 +83,32 @@ std::vector<StaticSegment> static_segments(const std::vector<Edge> & edges)
   return segments;
 }
 
+// Only the common timestamp is needed from the first pass. The pose lookup
+// still validates history bounds and parents, including historical reparenting.
+std::optional<Timestamp> latest_common_time(const Path & path)
+{
+  auto earliest = std::numeric_limits<Timestamp>::max();
+  auto latest = std::numeric_limits<Timestamp>::min();
+  for (const auto * edges : {&path.source_edges, &path.target_edges}) {
+    for (const auto & edge : *edges) {
+      const auto & ring = *edge.ring;
+      if (ring.header->is_static) {continue;}
+      const auto sequence = ring.header->latest.load(std::memory_order_acquire);
+      Timestamp time;
+      if (sequence < ring.header->first.load(std::memory_order_acquire) ||
+        !ring.timestamp(sequence, time))
+      {
+        return {};
+      }
+      earliest = std::min(earliest, time);
+      latest = std::max(latest, time);
+    }
+  }
+  // If the timestamps agree, read the latest samples directly.
+  if (earliest == latest) {return {};}
+  return earliest;
+}
+
 Status follow(Attempt & attempt, const std::vector<Edge> & edges,
   const std::vector<StaticSegment> & segments, Timestamp stamp, bool latest, Leg & leg,
   std::size_t cursor_offset = 0)
@@ -108,7 +134,10 @@ Status follow(Attempt & attempt, const std::vector<Edge> & edges,
     auto * cursor = attempt.batch ? &attempt.batch->cursors[cursor_offset + i] : nullptr;
     const auto & edge = edges[i++];
     Sample sample;
-    const auto status = attempt.read(*edge.ring, stamp, latest, sample, cursor);
+    // A matching cached parent is already a valid frame in this snapshot.
+    const auto status = attempt.watch ?
+      attempt.read(*edge.ring, stamp, latest, sample, cursor) :
+      edge.ring->lookup(stamp, sample, attempt.options.recent_samples, cursor, nullptr, latest);
     if (status != Status::ok) {return status;}
     if (sample.parent != edge.parent) {return Status::disconnected;}
     add(leg, sample, *edge.ring, latest);
@@ -135,12 +164,15 @@ std::unique_ptr<Path> build_path(const Attempt & attempt, FrameId target, FrameI
     const auto common = source_ancestors.find(child);
     if (common != source_ancestors.end()) {
       path->source_edges.resize(common->second);
+      unsigned dynamic = 0;
       for (auto * edges : {&path->source_edges, &path->target_edges}) {
         for (auto & edge : *edges) {
           edge.ring = attempt.map(edge.child);
           if (!edge.ring) {return {};}
+          if (!edge.ring->header->is_static) {++dynamic;}
         }
       }
+      path->multiple_dynamic = dynamic > 1;
       path->source_static = static_segments(path->source_edges);
       path->target_static = static_segments(path->target_edges);
       return path;
@@ -235,6 +267,14 @@ Result Attempt::evaluate(FrameId target, FrameId source, Timestamp stamp, bool l
 {
   missing = {};
   if (const auto * cached = batch ? batch->path : path(target, source)) {
+    // Change watchers must observe each ring before its first read.
+    // Timed lookups still observe missing samples through Attempt::read.
+    if (latest && !watched_rings && cached->multiple_dynamic) {
+      if (const auto common = latest_common_time(*cached)) {
+        stamp = *common;
+        latest = false;
+      }
+    }
     Leg source_leg, target_leg;
     if (follow(*this, cached->source_edges, cached->source_static, stamp, latest, source_leg) ==
       Status::ok && follow(*this, cached->target_edges, cached->target_static,

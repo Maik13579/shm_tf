@@ -74,6 +74,7 @@ struct Path
   FrameId target, source;
   std::vector<Edge> source_edges, target_edges;
   std::vector<StaticSegment> source_static, target_static;
+  bool multiple_dynamic{};
 };
 
 // Readers walk immutable entries. Only cold insertions take the bucket lock.

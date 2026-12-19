@@ -202,6 +202,54 @@ TEST(Buffer, CommonTimeAndHistoricalParents)
   EXPECT_EQ(buffer.lookupTransform("other", "child", 7).status, Status::unknown_frame);
 }
 
+TEST(Buffer, LatestCommonTimeSpansBothLegsAndCanBeZero)
+{
+  Config config;
+  GraphWriter writer(config.writer);
+  Buffer buffer(config.reader);
+  writer.insert("world", "left", -10, x(10));
+  writer.insert("world", "left", 10, x(30));
+  writer.insert("world", "right", 0, x(4));
+  writer.insert("right", "sensor", -50, x(1), true);
+  const auto left = buffer.getFrameId("left");
+  const auto sensor = buffer.getFrameId("sensor");
+  ASSERT_EQ(buffer.prepare(left, sensor), Status::ok);
+
+  // The common time is an exact zero, so the left edge must interpolate.
+  const auto zero = buffer.lookupTransform(left, sensor, latest_time);
+  ASSERT_TRUE(zero);
+  EXPECT_EQ(zero.timestamp, 0);
+  EXPECT_DOUBLE_EQ(zero.pose.translation.x(), -15);
+
+  writer.insert("world", "right", 20, x(8));
+  const auto shifted = buffer.lookupTransform(left, sensor, latest_time, 1s);
+  ASSERT_TRUE(shifted);
+  EXPECT_EQ(shifted.timestamp, 10);
+  EXPECT_DOUBLE_EQ(shifted.pose.translation.x(), -23);
+
+  writer.reset();
+  EXPECT_EQ(buffer.lookupTransform(left, sensor, latest_time).status, Status::empty);
+}
+
+TEST(Buffer, LatestCommonTimeUsesTheParentAtThatTime)
+{
+  Config config;
+  GraphWriter writer(config.writer);
+  Buffer buffer(config.reader);
+  writer.insert("world", "old_mount", 1, x(10), true);
+  writer.insert("world", "new_mount", 15, x(100));
+  writer.insert("old_mount", "sensor", 10, x(2));
+  writer.insert("new_mount", "sensor", 20, x(3));
+  const auto world = buffer.getFrameId("world");
+  const auto sensor = buffer.getFrameId("sensor");
+  ASSERT_EQ(buffer.prepare(world, sensor), Status::ok);
+
+  const auto result = buffer.lookupTransform(world, sensor, latest_time);
+  ASSERT_TRUE(result);
+  EXPECT_EQ(result.timestamp, 15);
+  EXPECT_DOUBLE_EQ(result.pose.translation.x(), 12);
+}
+
 TEST(Buffer, LookupInspectionFollowsHistoricalParentsAndReportsLimitingRing)
 {
   Config config;

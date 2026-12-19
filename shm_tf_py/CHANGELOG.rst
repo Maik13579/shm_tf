@@ -4,6 +4,8 @@ Changelog for package shm_tf_py
 
 Forthcoming
 -----------
+* Expose translation and quaternion components as a flat tuple through
+  the native lookup result while keeping the NumPy pose API.
 * Skip pose composition for cached ``can_transform()`` and
   ``can_transform_full()`` checks.
 * Remove ``GraphWriter.heartbeat()`` and the ``liveness_lease_ms``

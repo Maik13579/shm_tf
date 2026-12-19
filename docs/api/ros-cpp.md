@@ -48,6 +48,7 @@ Cancel a pending transform wait and suppress its callback if delivery has not st
 ### `Buffer::setCreateTimerInterface(timer)`
 
 Set the ROS timer interface used to deliver deferred callbacks on the caller's executor.
+A caller-supplied timer interface receives a separate timer for each deferred callback.
 
 ### `Buffer::addTransformableRequest(callback, target, source, time)`
 
@@ -142,6 +143,9 @@ Pass a regular or lifecycle node by reference. The adapter uses the node's
 clock, context and domain, with the same namespace options as `Buffer`.
 A ready callback can run inline. Deferred callbacks run on the node's executor
 in the supplied group or the default group. Spin that group to deliver them.
+In a mutually exclusive group, up to 32 ready callbacks can share one timer.
+The first ready callback schedules the timer immediately. Reentrant groups use
+separate timers so the executor can run callbacks concurrently.
 
 ```cpp
 #include <shm_tf_ros/compatible_buffer.hpp>

@@ -1,6 +1,7 @@
 // Copyright 2026 Maik Knof
 // SPDX-License-Identifier: Apache-2.0
 
+#include <atomic>
 #include <chrono>
 #include <future>
 #include <memory>
@@ -115,6 +116,38 @@ TEST_F(CompatibleBufferTest, LaserGeometryUsesBothScanEndpoints)
   EXPECT_NEAR(*x, 11, 1e-5);
   ++x;
   EXPECT_NEAR(*x, 20, 1e-5);
+}
+
+TEST_F(CompatibleBufferTest, CustomTimerReceivesIndependentHandoffs)
+{
+  struct Timer : tf2_ros::CreateTimerInterface
+  {
+    std::atomic<unsigned> count{};
+    std::promise<void> both_scheduled;
+
+    tf2_ros::TimerHandle createTimer(
+      rclcpp::Clock::SharedPtr, const tf2::Duration &, tf2_ros::TimerCallbackType) override
+    {
+      const auto id = ++count;
+      if (id == 2) {both_scheduled.set_value();}
+      return id;
+    }
+
+    void cancel(const tf2_ros::TimerHandle &) override {}
+    void reset(const tf2_ros::TimerHandle &) override {}
+    void remove(const tf2_ros::TimerHandle &) override {}
+  };
+
+  rclcpp::Node node("compatible_custom_timer");
+  shm_tf_ros::CompatibleBuffer buffer(node, client);
+  auto timer = std::make_shared<Timer>();
+  buffer.setCreateTimerInterface(timer);
+  insert(1, 1);
+  for (int i = 0; i < 2; ++i) {
+    buffer.waitForTransform("map", "sensor", tf2::TimePoint(2s), 5s, [](const auto &) {});
+  }
+  insert(2, 2);
+  EXPECT_EQ(timer->both_scheduled.get_future().wait_for(2s), std::future_status::ready);
 }
 
 TEST_F(CompatibleBufferTest, DefersToLifecycleCallbackGroupAndCancelsThroughBase)

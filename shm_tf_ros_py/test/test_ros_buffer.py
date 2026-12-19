@@ -19,6 +19,22 @@ import pytest
 from shm_tf_ros_py import Buffer
 
 
+def test_message_preserves_translation_and_xyzw_order():
+    from shm_tf import GraphWriter, InsertStatus
+
+    namespace = f'pose_{os.getpid()}_{time.monotonic_ns()}'
+    with GraphWriter(shm_namespace=namespace, max_frames=16) as writer, \
+            Buffer(shm_namespace=namespace) as buffer:
+        translation = (1.25, -2.5, 3.75)
+        rotation = tuple(x / 30**0.5 for x in (1, -2, 3, 4))
+        result = writer.insert('map', 'sensor', 10, translation, rotation)
+        assert result.status == InsertStatus.ACCEPTED
+        message = buffer.lookup_transform('map', 'sensor', 10)
+        t, q = message.transform.translation, message.transform.rotation
+        assert (t.x, t.y, t.z) == pytest.approx(translation)
+        assert (q.x, q.y, q.z, q.w) == pytest.approx(rotation)
+
+
 def test_ros_buffer_async_and_introspection():
     from rclpy.duration import Duration
     from rclpy.time import Time

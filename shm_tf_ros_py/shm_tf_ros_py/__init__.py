@@ -52,7 +52,6 @@ def _as_message(result, target_frame, source_frame):
         raise _EXCEPTIONS.get(result.status, LookupException)(
             f'{_native.describe(result.status)} ({source_frame} -> {target_frame})'
         )
-    translation, rotation = result.pose()
     message = TransformStamped()
     message.header.stamp.sec, message.header.stamp.nanosec = divmod(
         result.timestamp, 1_000_000_000
@@ -60,8 +59,7 @@ def _as_message(result, target_frame, source_frame):
     message.header.frame_id = target_frame
     message.child_frame_id = source_frame
     t, r = message.transform.translation, message.transform.rotation
-    t.x, t.y, t.z = map(float, translation)
-    r.x, r.y, r.z, r.w = map(float, rotation)
+    t.x, t.y, t.z, r.x, r.y, r.z, r.w = result.pose_values()
     return message
 
 

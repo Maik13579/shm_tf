@@ -248,6 +248,11 @@ PYBIND11_MODULE(_native, module)
   .def_readonly("status", &Result::status)
   .def_readonly("timestamp", &Result::timestamp)
   .def("matrix", [](const Result & result) {return matrix(result.pose);})
+  .def("pose_values", [](const Result & result) {
+      const auto & t = result.pose.translation;
+      const auto & q = result.pose.rotation;
+      return py::make_tuple(t.x(), t.y(), t.z(), q.x(), q.y(), q.z(), q.w());
+    })
   .def("pose", [](const Result & result) {return pose(result.pose);});
 
   auto api = py::class_<Buffer, std::shared_ptr<Buffer>>(module, "Buffer")

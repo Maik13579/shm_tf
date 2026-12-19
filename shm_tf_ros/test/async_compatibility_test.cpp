@@ -6,6 +6,7 @@
 /// \brief Exercise native-backed TF2 futures and MessageFilter integration.
 
 #include <gtest/gtest.h>
+#include <algorithm>
 #include <future>
 #include <geometry_msgs/msg/point_stamped.hpp>
 #include <tf2/exceptions.hpp>
@@ -314,6 +315,56 @@ TEST_F(AsyncTeardown, CanDestroyBufferFromItsOwnCallback)
   scheduled.get()(DeferredTimer::id);
   EXPECT_EQ(buffer, nullptr);
   EXPECT_DOUBLE_EQ(pending.get().transform.translation.x, 2);
+}
+
+TEST(AsyncBuffer, SharesBoundedTimerBatchesOnlyInMutuallyExclusiveGroups)
+{
+  auto context = std::make_shared<rclcpp::Context>();
+  context->init(0, nullptr, rclcpp::InitOptions());
+  rclcpp::Node node("shm_tf_batch_test", rclcpp::NodeOptions().context(context));
+  rclcpp::ExecutorOptions options;
+  options.context = context;
+  using Group = rclcpp::CallbackGroupType;
+  for (const auto type : {Group::MutuallyExclusive, Group::Reentrant}) {
+    auto group = node.create_callback_group(type, false);
+    rclcpp::executors::SingleThreadedExecutor executor(options);
+    executor.add_callback_group(group, node.get_node_base_interface());
+    Namespace ns(context->get_domain_id());
+    shm_tf::GraphWriter writer(ns.writer);
+    insert(writer, 10, 1);
+    std::vector<unsigned> calls(35);
+    shm_tf_ros::CompatibleBuffer buffer(node, ns.client, group);
+    std::vector<tf2_ros::TransformStampedFuture> futures;
+    for (std::size_t i = 0; i < calls.size(); ++i) {
+      futures.push_back(buffer.waitForTransform("map", "sensor", stamp(20), 5s,
+          [&, i](const auto & future) {
+            EXPECT_DOUBLE_EQ(future.get().transform.translation.x, 2);
+            ++calls[i];
+          }));
+    }
+    // Hold the executor until the burst is ready, then cancel one queued callback.
+    insert(writer, 20, 2);
+    for (auto & future : futures) {ASSERT_EQ(future.wait_for(2s), std::future_status::ready);}
+    buffer.cancel(futures[0]);
+    const auto deadline = std::chrono::steady_clock::now() + 2s;
+    std::size_t delivered = 0, largest = 0;
+    while (delivered < calls.size() - 1 && std::chrono::steady_clock::now() < deadline) {
+      executor.spin_once(10ms);
+      const std::size_t total = std::count(calls.begin(), calls.end(), 1U);
+      largest = std::max(largest, total - delivered);
+      delivered = total;
+    }
+    if (type == Group::Reentrant) {
+      EXPECT_EQ(largest, 1U);
+    } else {
+      EXPECT_LE(largest, 32U);
+      // The shared worker schedules each handoff before resolving the next future.
+      if (shm_tf::AsyncWaiter::supported()) {EXPECT_GT(largest, 1U);}
+    }
+    EXPECT_EQ(calls[0], 0U);
+    EXPECT_EQ(delivered, calls.size() - 1);
+  }
+  context->shutdown("test completed");
 }
 
 template<class Reader, class FilterBuffer = Reader>

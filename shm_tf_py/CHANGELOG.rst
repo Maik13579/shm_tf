@@ -2,8 +2,8 @@
 Changelog for package shm_tf_py
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-Forthcoming
------------
+0.7.0 (2026-12-19)
+------------------
 * Expose translation and quaternion components as a flat tuple through
   the native lookup result while keeping the NumPy pose API.
 * Skip pose composition for cached ``can_transform()`` and

@@ -2,12 +2,15 @@
 Changelog for package shm_tf_c
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-Forthcoming
------------
+0.7.0 (2026-12-19)
+------------------
 * Use the core availability check for ``shm_tf_can_transform()``.
 * Remove ``shm_tf_writer_heartbeat()`` and replace
   ``shm_tf_writer_options.liveness_lease_ms`` with ``reserved``.
   Leave this field at zero and keep the writer open while serving the graph.
+
+* Rebuild C clients against ``libshm_tf_c.so.0.7`` after removing calls
+  to the graph writer heartbeat.
 
 0.6.1 (2026-12-18)
 ------------------

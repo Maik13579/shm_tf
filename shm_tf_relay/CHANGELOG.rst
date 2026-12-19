@@ -2,8 +2,8 @@
 Changelog for package shm_tf_relay
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-Forthcoming
------------
+0.7.0 (2026-12-19)
+------------------
 * Remove graph owner lease settings from relay tests and benchmarks.
   Idle TCP peers still exchange heartbeats.
 

@@ -1,7 +1,7 @@
 <?xml version="1.0"?>
 <package format="3">
   <name>shm_tf_model</name>
-  <version>0.6.1</version>
+  <version>0.7.0</version>
   <description>Native static transform models with optional URDF, YAML and JSON loaders.</description>
   <maintainer email="knofm@rwu.de">Maik Knof</maintainer>
   <license>Apache-2.0</license>

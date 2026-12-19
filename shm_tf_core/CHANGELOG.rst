@@ -2,8 +2,18 @@
 Changelog for package shm_tf_core
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-Forthcoming
------------
+0.7.0 (2026-12-19)
+------------------
+* Remove periodic graph owner renewal and expiry checks from readers
+  and producers. After a crash, committed history can remain readable
+  until the owner restarts. Check timestamps when freshness matters.
+* Upgrade owners, readers and producers together for registry ABI 3.
+  Remove calls to ``GraphWriter::heartbeat()`` and references to
+  ``WriterOptions::liveness_lease``.
+  Use ``WriterOptions::direct_drain_timeout`` to bound direct writes
+  during a clock reset.
+* Reuse frame ID hints for repeated named lookups and determine the
+  latest common time before composing transforms on cached paths.
 * Release completed async requests before the worker sleeps so the last
   completion can release its waiter.
 * Reduce contention between lookup threads sharing a graph snapshot by
@@ -16,14 +26,6 @@ Forthcoming
   during a graph reset.
 * Release the producer's registry mapping after validation, reuse queue
   drain results and normalize queued poses once at the owner.
-* Remove periodic graph owner renewal and expiry checks from readers
-  and producers. After a crash, committed history can remain readable
-  until the owner restarts. Check timestamps when freshness matters.
-* Upgrade owners, readers and producers together for registry ABI 3.
-  Remove calls to ``GraphWriter::heartbeat()`` and references to
-  ``WriterOptions::liveness_lease``.
-  Use ``WriterOptions::direct_drain_timeout`` to bound direct writes
-  during a clock reset.
 
 0.6.1 (2026-12-18)
 ------------------

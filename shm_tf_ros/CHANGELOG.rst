@@ -2,8 +2,8 @@
 Changelog for package shm_tf_ros
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-Forthcoming
------------
+0.7.0 (2026-12-19)
+------------------
 * Share one executor timer across up to 32 ready transform callbacks in
   mutually exclusive groups. Reentrant groups and custom timers retain
   independent callback delivery.

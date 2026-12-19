@@ -2,8 +2,8 @@
 Changelog for package shm_tf_ros_py
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-Forthcoming
------------
+0.7.0 (2026-12-19)
+------------------
 * Populate ROS transform messages directly from pose values without
   allocating temporary NumPy arrays.
 * Cancel pending ROS waits directly without scheduling an extra executor

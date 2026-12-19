@@ -3,7 +3,7 @@ members = ["shm-tf-sys"]
 resolver = "2"
 
 [workspace.package]
-version = "0.6.1"
+version = "0.7.0"
 license = "Apache-2.0"
 edition = "2021"
 repository = "https://github.com/Maik13579/shm_tf"
@@ -20,4 +20,4 @@ repository.workspace = true
 model = ["shm-tf-sys/model"]
 
 [dependencies]
-shm-tf-sys = { path = "shm-tf-sys", version = "=0.6.1" }
+shm-tf-sys = { path = "shm-tf-sys", version = "=0.7.0" }

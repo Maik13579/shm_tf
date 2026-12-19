@@ -2,6 +2,10 @@
 Changelog for package shm_tf_rviz
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+0.7.0 (2026-12-19)
+------------------
+* Align the package version with the ``shm_tf`` 0.7.0 release.
+
 0.6.1 (2026-12-18)
 ------------------
 * Build the robot model display with ``urdf/model.hpp`` on ROS 2 Rolling

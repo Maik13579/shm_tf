@@ -3,7 +3,7 @@
      SPDX-License-Identifier: Apache-2.0 -->
 <package format="3">
   <name>shm_tf_robot_localization</name>
-  <version>0.6.1</version>
+  <version>0.7.0</version>
   <description>EKF and UKF nodes with shared-memory TF lookups and direct transform writes.</description>
   <maintainer email="knofm@rwu.de">Maik Knof</maintainer>
   <license>Apache-2.0</license>

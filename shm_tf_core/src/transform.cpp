@@ -66,7 +66,7 @@ const char * describe(Status status) noexcept
     case Status::empty: return "transform history is empty";
     case Status::busy: return "transform snapshot changed during lookup";
     case Status::cycle: return "cycle or maximum traversal depth exceeded";
-    case Status::listener_unavailable: return "listener unavailable or lease expired";
+    case Status::listener_unavailable: return "listener unavailable";
     case Status::mapping_error: return "shared memory unavailable or incompatible";
     case Status::stale_handle: return "frame handle belongs to a different graph snapshot";
     case Status::stopped: return "transform listener or client stopped";

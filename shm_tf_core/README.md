@@ -57,8 +57,8 @@ advance it. One successful wait can cover several registry updates.
 A zero timeout checks immediately. A wait returns `Status::timeout` if no
 change is observed by the deadline, or `Status::stopped` if the observed
 listener goes offline or the buffer closes. Pass a `Cancellation` pointer to
-cancel one wait from another thread. A crashed listener or a restart on the
-single-futex fallback can be detected when the wait reaches its deadline.
+cancel one wait from another thread. A crash leaves the discovery flag unchanged. With the
+single-futex fallback a waiting reader may detect a restart only at its deadline.
 
 ## Reuse a path
 
@@ -117,4 +117,4 @@ const auto middle = reader.lookupTransform("map", "lidar", 150);
 // On success, middle.pose.translation.x() is 1.0.
 ```
 
-A long-running native writer must call `heartbeat()` before its lease expires, including when input is idle. Call `reset()` for a confirmed backward jump in the timestamp source. Dynamic histories clear and static transforms stay available. [Registry, rings, and waits](../docs/architecture.md)
+Keep the writer open for the lifetime of the graph. Call `reset()` for a confirmed backward jump in the timestamp source. Dynamic histories clear and static transforms stay available. [Registry, rings, and waits](../docs/architecture.md)

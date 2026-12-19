@@ -65,7 +65,6 @@ public:
     return use([](GraphWriter & writer) {return writer.queue_stats();});
   }
 
-  void heartbeat() {use([](GraphWriter & writer) {writer.heartbeat();});}
   void reset() {use([](GraphWriter & writer) {writer.reset();});}
 
   void close()
@@ -239,7 +238,7 @@ void bind_writer(py::module_ & module)
   .def(py::init([](std::optional<std::uint64_t> domain, std::string name, std::string prefix,
     std::uint32_t max_frames, std::uint32_t default_capacity,
     std::unordered_map<std::string, std::uint32_t> capacities, bool preallocate_configured,
-    std::uint64_t max_shm_bytes, std::uint32_t liveness_lease_ms,
+    std::uint64_t max_shm_bytes,
     std::unordered_map<std::string, std::string> direct_writers,
     std::map<std::string, TransformWriterOptions> transform_writers) {
       WriterOptions options;
@@ -251,7 +250,6 @@ void bind_writer(py::module_ & module)
       options.capacities = std::move(capacities);
       options.preallocate_configured = preallocate_configured;
       options.max_shm_bytes = max_shm_bytes;
-      options.liveness_lease = std::chrono::milliseconds(liveness_lease_ms);
       options.direct_writers = std::move(direct_writers);
       options.transform_writers = std::move(transform_writers);
       py::gil_scoped_release release;
@@ -259,7 +257,7 @@ void bind_writer(py::module_ & module)
     }), py::kw_only(), "domain_id"_a = py::none(), "shm_namespace"_a = "default",
     "shm_prefix"_a = "shm_tf", "max_frames"_a = 4096, "default_capacity"_a = 1024,
     "capacities"_a = std::unordered_map<std::string, std::uint32_t>{},
-    "preallocate_configured"_a = false, "max_shm_bytes"_a = 0, "liveness_lease_ms"_a = 3000,
+    "preallocate_configured"_a = false, "max_shm_bytes"_a = 0,
     "direct_writers"_a = std::unordered_map<std::string, std::string>{},
     "transform_writers"_a = std::map<std::string, TransformWriterOptions>{})
   .def("queue_stats", &Writer::queue_stats, "Snapshot all input queues in name order.")
@@ -268,7 +266,6 @@ void bind_writer(py::module_ & module)
     "Publish a pose mapping points from child to parent.")
   .def("insert_batch", &Writer::insert_batch, "updates"_a,
     "Insert updates in order and publish all topology changes in one revision.")
-  .def("heartbeat", &Writer::heartbeat, "Refresh the listener lease.")
   .def("reset", &Writer::reset, "Clear dynamic history and advance the clock epoch.")
   .def("close", &Writer::close, "Stop the writer, wake readers, and release the namespace.")
   .def("__enter__", [](Writer & self) -> Writer & {return self;}, py::return_value_policy::reference)

@@ -45,7 +45,6 @@ void run(int hz, int batches, int size, bool reparent)
       sample.parent = reparent && (i % 2) ? "rear" : "front";
       sample.timestamp = i;
     }
-    owner.heartbeat();
     tick += period;
     std::this_thread::sleep_until(tick);
     const auto start = monotonic_now_ns();

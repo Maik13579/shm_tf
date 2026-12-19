@@ -224,10 +224,8 @@ RegistryOwner::RegistryOwner(const WriterOptions & options)
   discovery_header_(static_cast<DiscoveryHeader *>(discovery_.writable())),
   header_(new (registry_.writable()) RegistryHeader),
   descriptors_(reinterpret_cast<FrameDescriptor *>(
-    static_cast<std::byte *>(registry_.writable()) + sizeof(RegistryHeader))),
-  lease_ns_(std::chrono::duration_cast<std::chrono::nanoseconds>(options.liveness_lease).count())
+    static_cast<std::byte *>(registry_.writable()) + sizeof(RegistryHeader)))
 {
-  if (lease_ns_ <= 0) {throw std::invalid_argument("liveness lease must be positive");}
   header_->instance = instance_;
   header_->max_frames = options.max_frames;
   for (std::size_t i = 0; i <= options.max_frames; ++i) {new (descriptors_ + i) FrameDescriptor;}
@@ -237,7 +235,6 @@ RegistryOwner::~RegistryOwner() {stop();}
 
 void RegistryOwner::start() noexcept
 {
-  heartbeat();
   header_->magic.store(registry_magic, release);
   discovery_header_->state.store(instance_ | online_bit, release);
   notify(discovery_header_->notification);
@@ -277,14 +274,6 @@ void RegistryOwner::commit(std::uint32_t count) noexcept
   header_->revision.store(revision_, release);
   notify(header_->notification);
   SHM_TF_TRACE(graph_committed, instance_name_.c_str(), revision_, count);
-}
-
-void RegistryOwner::heartbeat() noexcept
-{
-  const auto now = monotonic_now_ns();
-  const auto previous = header_->alive_until_ns.load(relaxed);
-  header_->alive_until_ns.store(now + lease_ns_, release);
-  if (previous && previous < now) {notify(discovery_header_->notification);}
 }
 
 void RegistryOwner::advance_epoch() noexcept

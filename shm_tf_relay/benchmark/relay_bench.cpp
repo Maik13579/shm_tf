@@ -90,7 +90,6 @@ struct Host
   void create(const std::string & name, bool dynamic, bool source)
   {
     options.shm_namespace = name;
-    options.liveness_lease = 180s;
     options.max_frames = 8;
     options.default_capacity = 4096;
     if (dynamic) {options.transform_writers[source ? "camera" : "relay"] = {{"tag_"}};}

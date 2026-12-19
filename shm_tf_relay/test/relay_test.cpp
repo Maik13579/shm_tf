@@ -96,7 +96,6 @@ WriterOptions options(const std::string & name)
 {
   WriterOptions opts;
   opts.shm_namespace = name;
-  opts.liveness_lease = 60s;
   opts.max_frames = 16;
   opts.default_capacity = 512;
   opts.direct_writers = {{"odom", "map"}, {"base", "odom"}, {"tool", "base"}};

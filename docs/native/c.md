@@ -31,9 +31,8 @@ int main(void)
     shm_tf_status status = shm_tf_writer_open(&options, &writer);
     if (status == SHM_TF_OK) {
         status = shm_tf_writer_insert(writer, "map", "sensor", &mount, 1);
-        for (int i = 0; i < 30 && status == SHM_TF_OK; ++i) {
-            status = shm_tf_writer_heartbeat(writer);
-            sleep(1);
+        if (status == SHM_TF_OK) {
+            sleep(30);
         }
         shm_tf_writer_destroy(writer);
     }
@@ -71,16 +70,15 @@ In the second, run `./build/standalone/c-example/read_pose`. It prints
 namespace. You can also use the supplied [Python writer](../../shm_tf_c/examples/write_pose.py)
 with this reader.
 
-Call `shm_tf_writer_heartbeat()` before the writer’s lease expires, including
-when input is idle. Call `shm_tf_writer_reset()` after a backward clock jump.
+Call `shm_tf_writer_reset()` after a backward clock jump.
 [C API](../../shm_tf_c/README.md)
 
 ## Write one configured edge
 
 In the owner process, open the namespace with
 `shm_tf_writer_open_with_direct_edges()`, passing an array of edges such as
-`{{.parent = "map", .child = "sensor", .capacity = 64}}`. Keep renewing the
-owner's heartbeat. In the producer process, claim the edge before appending.
+`{{.parent = "map", .child = "sensor", .capacity = 64}}`. Keep the writer open.
+In the producer process, claim the edge before appending.
 
 ```c
 shm_tf_namespace_options space = {

@@ -104,7 +104,7 @@ Stop this buffer and wake its waiting operations. Other handles remain usable.
 
 ### `GraphWriter(options = {})`
 
-Acquire exclusive namespace ownership. `WriterOptions` sets frame and memory limits, ring sizes, the lease interval, and fixed edges. Serialize calls on each graph writer.
+Acquire exclusive namespace ownership. `WriterOptions` sets frame and memory limits, ring sizes and fixed edges. `direct_drain_timeout` bounds the time a reset waits for in-flight direct writes (default 3 seconds). Serialize calls on each graph writer.
 
 ### `GraphWriter::insert(parent, child, timestamp, pose, is_static = false)`
 
@@ -129,10 +129,6 @@ and notifies independently. An empty batch leaves the graph as it was.
 ### `GraphWriter::is_delegated(child)`
 
 Return whether this child is reserved for a direct writer or matches a reserved child prefix.
-
-### `GraphWriter::heartbeat()`
-
-Renew the lease before it expires, including when input is idle.
 
 ### `GraphWriter::reset()`
 

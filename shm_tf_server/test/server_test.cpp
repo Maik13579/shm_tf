@@ -159,10 +159,9 @@ void check_server(const char * binary)
   Process server(binary, f.config);
   server.ready();
   Process(binary, f.config).expect_exit(1);  // Cannot take over an active owner.
-  std::this_thread::sleep_for(WriterOptions{}.liveness_lease + 200ms);
   DirectRingWriter direct(space, "odom", "base");
   TransformWriter camera(space, "cam");
-  check(direct.insert(100, {}) == InsertStatus::accepted, "direct write after idle lease");
+  check(direct.insert(100, {}) == InsertStatus::accepted, "direct write to reserved edge");
   check(camera.try_enqueue_static(models ? "mount" : "base", "camera/front", {}) ==
     EnqueueStatus::queued, "static submission");
   check(camera.try_enqueue("camera/front", "tag_42", 100, {}) == EnqueueStatus::queued,

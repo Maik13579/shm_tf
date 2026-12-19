@@ -190,7 +190,6 @@ struct Buffer::Impl
             if (!mapped) {return Status::busy;}
           }
           const auto & registry = *(current ? current->registry : mapped)->header;
-          if (registry.alive_until_ns.load(acquire) < monotonic_now_ns()) {return unavailable;}
           previously_online = true;
           if (watching) {watches[count++] = observe(registry.notification);}
           if (current && registry.revision.load(acquire) == current->revision) {return Status::ok;}
@@ -303,9 +302,6 @@ struct Buffer::Impl
       if (!(token & online_bit)) {return {Status::listener_unavailable};}
       const auto mapped = cache->attach(token);
       if (!mapped) {return {Status::busy};}
-      if (mapped->header->alive_until_ns.load(acquire) < monotonic_now_ns()) {
-        return {Status::listener_unavailable};
-      }
       current = cache->refresh(mapped, *discovery_header, token);
       if (!current) {return {Status::busy};}
     } catch (const std::runtime_error &) {

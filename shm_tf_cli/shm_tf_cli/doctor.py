@@ -43,10 +43,10 @@ def _check_listener(buffer):
             if error.status == Status.MAPPING_ERROR:
                 print('      Check shared-memory permissions and the listener registry.')
             elif error.status == Status.LISTENER_UNAVAILABLE:
-                print('      The listener may be starting, stopped, or its lease may have expired.')
+                print('      The listener may be starting or stopped.')
         return False
 
-    print(f'OK    Listener active, registry readable (instance {summary.instance_id:016x})')
+    print(f'OK    Registry readable (instance {summary.instance_id:016x})')
     if summary.known_frames == 0:
         print('WARN  No frames registered yet')
     elif summary.known_frames == summary.max_frames:

@@ -2,6 +2,12 @@
 Changelog for package shm_tf_benchmarks
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+Forthcoming
+-----------
+* Remove graph owner heartbeat calls from the system and queued writer
+  benchmarks. The microbenchmarks and contention tests no longer need
+  extended owner leases.
+
 0.6.1 (2026-12-18)
 ------------------
 * Refresh the published lookup, client scaling and asynchronous wait

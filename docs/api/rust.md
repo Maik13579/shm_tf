@@ -197,7 +197,7 @@ Own one graph. Only one owner can hold a namespace at a time.
 
 ### `GraphWriter::with_options(&options)`
 
-Set `WriterOptions` limits, lease, memory budget, child capacities and
+Set `WriterOptions` limits, memory budget, child capacities and
 preallocation. Use `DirectEdge` for fixed reservations and `TransformQueue`
 for named queues with child prefixes, capacity and optional child limits.
 
@@ -241,10 +241,6 @@ Read counters for a single queue.
 ### `owner.queues()`
 
 Read all queue names and counters in name order.
-
-### `owner.heartbeat()`
-
-Renew the lease regularly, including while idle. The default lease is three seconds.
 
 ### `owner.reset()`
 

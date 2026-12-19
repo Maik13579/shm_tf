@@ -49,6 +49,9 @@ std::uint32_t child_capacity(const WriterOptions & options, const std::string & 
 
 WriterOptions checked(WriterOptions options, std::size_t page_size)
 {
+  if (options.direct_drain_timeout.count() <= 0) {
+    throw std::invalid_argument("direct writer drain timeout must be positive");
+  }
   if (!valid_capacity(options.default_capacity)) {
     throw std::invalid_argument("buffer.default_capacity must be a nonzero power of two");
   }

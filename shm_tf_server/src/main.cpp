@@ -6,7 +6,6 @@
 #include <pthread.h>
 #include <signal.h>
 
-#include <cerrno>
 #include <iostream>
 #include <system_error>
 
@@ -26,21 +25,14 @@ void serve(const server::Config & config)
 
   shm_tf::GraphWriter owner(config.options);
   config.model.apply(owner);
-  owner.heartbeat();
   std::cout << "Ready " << shm_tf::namespace_base(config.options)
             << " static=" << owner.stats().static_frames
             << " direct=" << config.options.direct_writers.size()
             << " queues=" << config.options.transform_writers.size() << std::endl;
 
-  // One wake per third of the lease, even when no producer is running.
-  const auto interval = std::chrono::duration_cast<std::chrono::nanoseconds>(
-    config.options.liveness_lease).count() / 3;
-  const timespec timeout{interval / 1000000000, interval % 1000000000};
-  while (sigtimedwait(&signals, nullptr, &timeout) < 0) {
-    if (errno != EAGAIN && errno != EINTR) {
-      throw std::system_error(errno, std::generic_category(), "sigtimedwait");
-    }
-    owner.heartbeat();
+  int signal;
+  if (const int error = sigwait(&signals, &signal)) {
+    throw std::system_error(error, std::generic_category(), "sigwait");
   }
 }
 }  // namespace

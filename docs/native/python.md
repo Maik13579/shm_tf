@@ -24,13 +24,11 @@ with GraphWriter(domain_id=0, shm_namespace="standalone_demo") as writer:
         )
         if result.status != InsertStatus.ACCEPTED:
             raise RuntimeError(result.status)
-        writer.heartbeat()
         sleep(0.1)
 ```
 
 A writer owns one namespace at a time. Exiting the context releases it and
-wakes waiting readers. Call `heartbeat()` before the lease expires, including
-when input is idle. Set `is_static=True` when publishing a fixed transform.
+wakes waiting readers. Set `is_static=True` when publishing a fixed transform.
 Call `reset()` after a backward clock jump to clear dynamic history and
 preserve static transforms.
 
@@ -60,7 +58,7 @@ reader. [Native Python API](../../shm_tf_py/README.md)
 ## Write one configured edge
 
 Start the namespace owner with `GraphWriter(..., direct_writers={"sensor": "map"})`
-and keep its heartbeat running. In another process, attach a writer to that
+and keep it open. In another process, attach a writer to that
 edge and append poses with the same timestamp source as the rest of the graph.
 
 ```python

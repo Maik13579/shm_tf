@@ -198,7 +198,7 @@ all parsers even when CMake disables one.
 ## C++
 
 Link `shm_tf_model::shm_tf_model` after `find_package(shm_tf_model CONFIG REQUIRED)`.
-Use your existing graph writer. Keep it alive and refresh its heartbeat as in
+Use your existing graph writer. Keep it open as in
 the [native writer example](native/cpp.md).
 
 ```cpp

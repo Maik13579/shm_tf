@@ -212,7 +212,7 @@ struct Listener::State
   std::uint64_t future_rejected{0};
   rclcpp::Publisher<Diagnostics>::SharedPtr diagnostic_publisher;
   rclcpp::Subscription<TfMessage>::SharedPtr dynamic_sub, static_sub;
-  rclcpp::TimerBase::SharedPtr timer, heartbeat;
+  rclcpp::TimerBase::SharedPtr timer;
   std::int64_t throttle_ms;
   std::unordered_map<std::string, std::chrono::steady_clock::time_point> old_warnings;
   rclcpp::Clock warning_clock{RCL_STEADY_TIME};
@@ -431,12 +431,6 @@ Listener::Listener(const rclcpp::NodeOptions & options) : Node("shm_tf_listener"
   state_->static_sub = create_subscription<TfMessage>(static_topic, tf2_ros::StaticListenerQoS(),
     [weak_state](TfMessage::ConstSharedPtr message) {
       if (auto state = weak_state.lock()) {state->receive(*message, true);}
-    });
-  state_->heartbeat = create_wall_timer(std::chrono::milliseconds(500), [weak_state] {
-      if (auto state = weak_state.lock()) {
-        std::lock_guard lock(state->mutex);
-        state->writer.heartbeat();
-      }
     });
   if (diagnostics_enabled) {
     state_->diagnostic_publisher = create_publisher<Diagnostics>("/diagnostics", rclcpp::QoS(10));

@@ -197,7 +197,7 @@ TEST(DirectRingWriter, RecoversAProcessThatDiesDuringAppend)
 TEST(DirectRingWriter, ResetTakesAnUndrainableInstanceOffline)
 {
   Config config;
-  config.owner.liveness_lease = 50ms;
+  config.owner.direct_drain_timeout = 50ms;
   GraphWriter owner(config.owner);
   DirectRingWriter writer(config.owner, "map", "odom");
   const auto graph = owner.graph();
@@ -211,8 +211,6 @@ TEST(DirectRingWriter, ResetTakesAnUndrainableInstanceOffline)
     }
   }
   EXPECT_THROW(owner.reset(), std::system_error);
-  // Renewing the heartbeat does not bring an explicitly stopped instance back online.
-  owner.heartbeat();
   EXPECT_EQ(writer.insert(1, x(1)), InsertStatus::listener_unavailable);
   Buffer buffer(config.reader);
   EXPECT_EQ(buffer.lookupTransform("map", "odom", 0).status, Status::listener_unavailable);
@@ -221,7 +219,6 @@ TEST(DirectRingWriter, ResetTakesAnUndrainableInstanceOffline)
 TEST(DirectRingWriter, ReattachesAfterOwnerCrashWithAnOldClaimStillOpen)
 {
   Config config;
-  config.owner.liveness_lease = 200ms;
   int ready[2];
   ASSERT_EQ(pipe(ready), 0);
   const auto process = fork();
@@ -230,10 +227,7 @@ TEST(DirectRingWriter, ReattachesAfterOwnerCrashWithAnOldClaimStillOpen)
     close(ready[0]);
     GraphWriter owner(config.owner);
     if (write(ready[1], "x", 1) != 1) {_exit(2);}
-    for (int i = 0; i < 100; ++i) {
-      owner.heartbeat();
-      std::this_thread::sleep_for(10ms);
-    }
+    std::this_thread::sleep_for(5s);
     _exit(3);
   }
   close(ready[1]);
@@ -249,13 +243,13 @@ TEST(DirectRingWriter, ReattachesAfterOwnerCrashWithAnOldClaimStillOpen)
   ASSERT_EQ(waitpid(process, &status, 0), process);
   ASSERT_TRUE(WIFSIGNALED(status));
   ASSERT_TRUE(old);
-  std::this_thread::sleep_for(config.owner.liveness_lease + 5ms);
-  EXPECT_EQ(old->insert(1, x(1)), InsertStatus::listener_unavailable);
+  EXPECT_EQ(old->insert(1, x(1)), InsertStatus::accepted);
+  Buffer reader(config.reader);
+  ASSERT_EQ(reader.lookupTransform("map", "odom", 1).status, Status::ok);
 
   GraphWriter replacement(config.owner);
   EXPECT_EQ(old->insert(1, x(1)), InsertStatus::stale_handle);
   DirectRingWriter next(config.owner, "map", "odom");
   EXPECT_EQ(next.insert(1, x(2)), InsertStatus::accepted);
-  Buffer buffer(config.reader);
-  EXPECT_DOUBLE_EQ(buffer.lookupTransform("map", "odom", 1).pose.translation.x(), 2);
+  EXPECT_DOUBLE_EQ(reader.lookupTransform("map", "odom", 1).pose.translation.x(), 2);
 }

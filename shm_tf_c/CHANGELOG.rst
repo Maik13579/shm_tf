@@ -2,6 +2,12 @@
 Changelog for package shm_tf_c
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+Forthcoming
+-----------
+* Remove ``shm_tf_writer_heartbeat()`` and replace
+  ``shm_tf_writer_options.liveness_lease_ms`` with ``reserved``.
+  Leave this field at zero and keep the writer open while serving the graph.
+
 0.6.1 (2026-12-18)
 ------------------
 * Align the package version with the ``shm_tf`` 0.6.1 release.

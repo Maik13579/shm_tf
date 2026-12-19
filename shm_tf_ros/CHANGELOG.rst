@@ -2,6 +2,12 @@
 Changelog for package shm_tf_ros
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+Forthcoming
+-----------
+* Remove the listener's periodic graph heartbeat timer. After a listener
+  crash, readers can still access committed transforms. Check timestamps
+  when freshness matters.
+
 0.6.1 (2026-12-18)
 ------------------
 * Keep the five-argument transformability callback available with TF2 0.47.

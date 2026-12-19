@@ -18,7 +18,7 @@ namespace shm_tf
 {
 inline constexpr std::uint64_t discovery_magic = 0x54463253484d4431ULL;
 inline constexpr std::uint64_t registry_magic = 0x54463253484d4731ULL;
-inline constexpr std::uint32_t registry_abi_version = 2;
+inline constexpr std::uint32_t registry_abi_version = 3;
 inline constexpr std::uint64_t online_bit = UINT64_C(1) << 63;
 inline constexpr std::size_t frame_name_bytes = 256;
 inline constexpr std::uint32_t max_registry_frames = 1048576;
@@ -49,7 +49,6 @@ struct alignas(64) RegistryHeader
   std::uint32_t max_frames{};
   std::uint64_t instance{};
   std::atomic<std::uint64_t> revision{0};  // even when stable, odd during a transaction
-  std::atomic<std::int64_t> alive_until_ns{0};
   std::atomic<std::uint32_t> frame_count{0};
   std::atomic<std::uint32_t> notification{0};
   std::atomic<std::uint64_t> epoch{0};

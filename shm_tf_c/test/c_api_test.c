@@ -70,7 +70,7 @@ int main(void)
   writer_options.default_capacity = 8;
   CHECK(shm_tf_writer_open(&writer_options, &writer) == SHM_TF_OK);
   CHECK(shm_tf_writer_open(&writer_options, &other_writer) == SHM_TF_NAMESPACE_IN_USE);
-  CHECK(!other_writer && shm_tf_writer_heartbeat(writer) == SHM_TF_OK);
+  CHECK(!other_writer);
   const shm_tf_transform_update updates[] = {
     {"map", "base", mount, 1}, {NULL, "invalid", sample, 0}, {"base", "sensor", sample, 0}
   };

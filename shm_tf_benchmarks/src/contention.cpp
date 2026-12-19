@@ -34,7 +34,6 @@ struct Config
       std::to_string(shm_tf::monotonic_now_ns());
     writer.max_frames = 256;
     writer.default_capacity = 128;
-    writer.liveness_lease = 10s;
     client.shm_namespace = writer.shm_namespace;
   }
 };

@@ -2,6 +2,12 @@
 Changelog for package shm_tf_py
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+Forthcoming
+-----------
+* Remove ``GraphWriter.heartbeat()`` and the ``liveness_lease_ms``
+  constructor argument. Keep the writer open with a ``with`` block
+  for the lifetime of the graph.
+
 0.6.1 (2026-12-18)
 ------------------
 * Align the package version with the ``shm_tf`` 0.6.1 release.

@@ -2,6 +2,11 @@
 Changelog for the shm-tf Rust crates
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+Forthcoming
+-----------
+* Remove ``GraphWriter::heartbeat()`` and the ``liveness_lease_ms`` field
+  from ``WriterOptions``. Keep the writer alive for the lifetime of the graph.
+
 0.6.1 (2026-12-18)
 ------------------
 * Align ``shm-tf`` and its pinned ``shm-tf-sys`` dependency with the

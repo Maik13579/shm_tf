@@ -94,6 +94,15 @@ struct RingView
   /// sequence, if supplied, receives the sequence of the selected lower or exact sample.
   Status lookup(Timestamp stamp, Sample & result, unsigned recent = 4,
     SearchCursor * cursor = nullptr, std::uint64_t * sequence = nullptr, bool use_latest = true) const noexcept;
+
+private:
+  friend struct detail::Attempt;
+  template<bool with_pose>
+  bool read_sample(std::uint64_t sequence, Sample & result) const noexcept;
+  template<bool with_pose>
+  Status select(Timestamp stamp, Sample & result, unsigned recent, SearchCursor * cursor,
+    std::uint64_t * sequence, bool use_latest) const noexcept;
+  Status lookup_parent(Timestamp stamp, Sample & result, unsigned recent, bool latest) const noexcept;
 };
 
 /// Validates the read-only backing of one ring.
@@ -134,6 +143,7 @@ public:
 
 private:
   friend class GraphWriter;
+  void clear_history() noexcept;
   RingWriter(void * storage, FrameId frame);
   RingWriter(SharedMemory mapping, void * storage, FrameId frame,
     std::uint32_t capacity, bool is_static);

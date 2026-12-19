@@ -85,10 +85,10 @@ bool valid_name(const std::string & name)
   return !name.empty() && name.front() != '/';
 }
 
-Result check(Result result, std::string * error)
+bool check(Status status, std::string * error)
 {
-  if (error) {*error = result ? "" : shm_tf::describe(result.status);}
-  return result;
+  if (error) {*error = status == Status::ok ? "" : shm_tf::describe(status);}
+  return status == Status::ok;
 }
 }  // namespace detail
 
@@ -134,9 +134,9 @@ bool Buffer::canTransform(const std::string & target, const std::string & source
   const tf2::TimePoint & time, tf2::Duration timeout, std::string * error) const
 {
   const auto result = valid_name(target) && valid_name(source) ?
-    native_->lookupTransform(target, source, time.time_since_epoch().count(), timeout) :
-    Result{Status::invalid_argument};
-  return static_cast<bool>(detail::check(result, error));
+    native_->transformStatus(target, source, time.time_since_epoch().count(), timeout) :
+    Status::invalid_argument;
+  return detail::check(result, error);
 }
 
 bool Buffer::canTransform(const std::string & target, const tf2::TimePoint & target_time,
@@ -144,10 +144,10 @@ bool Buffer::canTransform(const std::string & target, const tf2::TimePoint & tar
   const std::string & fixed, tf2::Duration timeout, std::string * error) const
 {
   const auto result = valid_name(target) && valid_name(source) && valid_name(fixed) ?
-    native_->lookupTransform(target, target_time.time_since_epoch().count(), source,
+    native_->transformStatus(target, target_time.time_since_epoch().count(), source,
       source_time.time_since_epoch().count(), fixed, timeout) :
-    Result{Status::invalid_argument};
-  return static_cast<bool>(detail::check(result, error));
+    Status::invalid_argument;
+  return detail::check(result, error);
 }
 geometry_msgs::msg::TransformStamped Buffer::lookupTransform(const std::string & target,
   const std::string & source, const rclcpp::Time & time, const rclcpp::Duration & timeout) const

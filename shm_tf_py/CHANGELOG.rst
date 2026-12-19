@@ -4,6 +4,8 @@ Changelog for package shm_tf_py
 
 Forthcoming
 -----------
+* Skip pose composition for cached ``can_transform()`` and
+  ``can_transform_full()`` checks.
 * Remove ``GraphWriter.heartbeat()`` and the ``liveness_lease_ms``
   constructor argument. Keep the writer open with a ``with`` block
   for the lifetime of the graph.

@@ -263,6 +263,7 @@ struct Buffer::Impl
     }
   }
 
+  template<bool check_only = false>
   Result lookup_names(std::string_view target, std::string_view source, Timestamp stamp,
     Timeout timeout, const Cancellation * cancellation, CheckInterrupt check,
     LookupObservation * observation = nullptr, LookupInspection * inspection = nullptr) const
@@ -273,6 +274,7 @@ struct Buffer::Impl
         if (target == source && detail::valid_frame_name(target)) {
           // A message expressed in the fixed frame needs no TF edge. This lets
           // RViz display a map while localization is still waiting for a pose.
+          if constexpr (check_only) {return {Status::ok};}
           return to ? attempt.lookup(to.id, to.id, stamp) : Result{Status::ok, {}, stamp};
         }
         const auto from = resolve(&attempt.snapshot, source);
@@ -283,6 +285,7 @@ struct Buffer::Impl
           }
           return {Status::unknown_frame};
         }
+        if constexpr (check_only) {return {attempt.available(to.id, from.id, stamp)};}
         attempt.inspection = inspection;
         return attempt.lookup(to.id, from.id, stamp);
       }, timeout, cancellation, check, observation);
@@ -308,13 +311,16 @@ struct Buffer::Impl
       return {Status::mapping_error};
     }
     const auto & header = *current->registry->header;
-    for (const auto handle : {request.target, request.source, advanced ? request.fixed : request.source}) {
+    for (const auto handle : {request.target, request.source}) {
       const auto status = validate(*current, handle);
       if (status != Status::ok) {return {status};}
     }
+    if (advanced) {
+      const auto status = validate(*current, request.fixed);
+      if (status != Status::ok) {return {status};}
+    }
     const auto epoch = header.epoch.load(acquire);
-    std::vector<SearchCursor> cursors(current->frames.size());
-    Attempt attempt{*current, options, {}, &cursors};
+    Attempt attempt{*current, options};
     auto lookup = [&](FrameId target, FrameId source, Timestamp stamp) {
         Result result;
         for (unsigned retry = 0; retry <= options.max_retries; ++retry) {
@@ -334,6 +340,14 @@ struct Buffer::Impl
     if (compose && count) {
       fixed = lookup(request.target.id, via, request.target_time);
       if (!fixed) {return {fixed.status};}
+    }
+    detail::BatchSearch search;
+    if (count > 1 && via != request.source.id) {
+      search.path = attempt.path(via, request.source.id);
+      if (search.path) {
+        search.cursors.resize(search.path->source_edges.size() + search.path->target_edges.size());
+      }
+      attempt.batch = &search;
     }
     for (std::size_t i = 0; i < count; ++i) {
       auto result = lookup(via, request.source.id, times[i]);
@@ -582,11 +596,17 @@ Result Buffer::lookupTransform(FrameHandle target, FrameHandle source, Timestamp
 
 namespace
 {
+template<bool check_only = false>
 Result full(Attempt & attempt, const Lookup & query)
 {
   for (const auto handle : {query.target, query.source, query.fixed}) {
     const auto status = validate(attempt.snapshot, handle);
     if (status != Status::ok) {return {status};}
+  }
+  if constexpr (check_only) {
+    const auto from = attempt.available(query.fixed.id, query.source.id, query.source_time);
+    return {from == Status::ok ?
+      attempt.available(query.target.id, query.fixed.id, query.target_time) : from};
   }
   const auto from = attempt.lookup(query.fixed.id, query.source.id, query.source_time);
   if (!from) {return from;}
@@ -632,6 +652,43 @@ Result Buffer::lookupTransform(FrameHandle target, Timestamp target_time,
   return impl_->run([&](Attempt & attempt) {
       return full(attempt, {target, source, target_time, source_time, fixed});
     }, timeout, nullptr, check);
+}
+
+Status Buffer::transformStatus(std::string_view target, std::string_view source, Timestamp stamp,
+  Timeout timeout, const Cancellation * cancellation, CheckInterrupt check) const
+{
+  return impl_->lookup_names<true>(target, source, stamp, timeout, cancellation, check).status;
+}
+
+Status Buffer::transformStatus(FrameHandle target, FrameHandle source, Timestamp stamp,
+  Timeout timeout, CheckInterrupt check) const
+{
+  return impl_->run([&](Attempt & attempt) -> Result {
+      for (const auto handle : {target, source}) {
+        const auto status = validate(attempt.snapshot, handle);
+        if (status != Status::ok) {return {status};}
+      }
+      return {attempt.available(target.id, source.id, stamp)};
+    }, timeout, nullptr, check).status;
+}
+
+Status Buffer::transformStatus(std::string_view target, Timestamp target_time,
+  std::string_view source, Timestamp source_time, std::string_view fixed, Timeout timeout,
+  const Cancellation * cancellation, CheckInterrupt check) const
+{
+  return impl_->run([&](Attempt & attempt) {
+      return full<true>(attempt, {resolve(&attempt.snapshot, target), resolve(&attempt.snapshot, source),
+          target_time, source_time, resolve(&attempt.snapshot, fixed)});
+    }, timeout, cancellation, check).status;
+}
+
+Status Buffer::transformStatus(FrameHandle target, Timestamp target_time,
+  FrameHandle source, Timestamp source_time, FrameHandle fixed, Timeout timeout,
+  CheckInterrupt check) const
+{
+  return impl_->run([&](Attempt & attempt) {
+      return full<true>(attempt, {target, source, target_time, source_time, fixed});
+    }, timeout, nullptr, check).status;
 }
 
 Status Buffer::frameChain(std::string_view target, Timestamp target_time, std::string_view source,

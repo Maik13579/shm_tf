@@ -94,6 +94,10 @@ def test_native_clients_read_independent_listener(monkeypatch):
                 with Buffer(domain_id=domain_id, shm_namespace=namespace) as explicit:
                     assert explicit.can_transform('fixed', 'robot/source', 20)
             assert buffer.can_transform_full('target', 25, 'robot/source', 15, 'fixed')
+            source = buffer.get_frame_id('robot/source')
+            assert buffer.can_transform_full('target', 25, source, 15, 'fixed')
+            ok, reason = buffer.can_transform('fixed', source, 5, return_debug_tuple=True)
+            assert not ok and reason == 'timestamp predates retained history'
             np.testing.assert_allclose(
                 buffer.lookup_pose_full('target', 25, 'robot/source', 15, 'fixed')[0],
                 [-31, 0, 0],

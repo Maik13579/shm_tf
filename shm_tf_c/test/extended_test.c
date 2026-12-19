@@ -60,6 +60,11 @@ static int exercise(int fallback)
   CHECK(!shm_tf_wait_for_transform_change(buffer, "map", "odom", NULL, 0, NULL, &pose));
   CHECK(pose.timestamp_ns == 30);
   CHECK(!shm_tf_can_transform(buffer, &q, 0));
+  CHECK(shm_tf_can_transform(buffer, &q, -1) == SHM_TF_INVALID_ARGUMENT);
+  shm_tf_query full_query = {"odom", "odom", 30, "map", 10};
+  CHECK(!shm_tf_can_transform(buffer, &full_query, 0));
+  full_query.target_time_ns = 5;
+  CHECK(shm_tf_can_transform(buffer, &full_query, 0) == SHM_TF_PAST);
   shm_tf_matrix matrix;
   CHECK(!shm_tf_lookup_matrix(buffer, &q, 0, &matrix) && matrix.values[3] == 2);
   CHECK(!shm_tf_lookup_full(buffer, "odom", 10, "odom", 30, "map", 0, &pose));

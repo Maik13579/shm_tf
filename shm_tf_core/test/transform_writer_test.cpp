@@ -6,6 +6,7 @@
 #include <unistd.h>
 
 #include <future>
+#include <limits>
 #include <thread>
 
 #include "shm_tf_core/buffer.hpp"
@@ -60,6 +61,24 @@ TEST(TransformWriter, ValidatesAllReservationsBeforeStarting)
   c.owner.transform_writers.clear();
   GraphWriter plain(c.owner);
   EXPECT_TRUE(plain.queue_stats().empty());
+}
+
+TEST(TransformWriter, RejectsInvalidInputAndPublishesUnitQuaternions)
+{
+  Config c;
+  GraphWriter graph(c.owner);
+  TransformWriter writer(c.owner, "camera");
+  Buffer reader(c.reader);
+  Pose pose;
+  pose.rotation.w() = std::numeric_limits<double>::quiet_NaN();
+  EXPECT_EQ(writer.try_enqueue("cam", "tag_1", 1, pose), EnqueueStatus::invalid);
+  pose.rotation.w() = 1.1;
+  EXPECT_EQ(writer.try_enqueue("cam", "tag_1", 2, pose), EnqueueStatus::invalid);
+  pose.rotation.w() = 1.002;
+  ASSERT_EQ(writer.try_enqueue("cam", "tag_1", 3, pose), EnqueueStatus::queued);
+  const auto result = reader.lookupTransform("cam", "tag_1", 3, 2s);
+  ASSERT_TRUE(result);
+  EXPECT_DOUBLE_EQ(result.pose.rotation.norm(), 1.0);
 }
 
 TEST(TransformWriter, RoutesByChildAndRetainsHistoricalParents)

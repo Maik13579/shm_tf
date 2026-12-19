@@ -32,6 +32,15 @@ std::uint64_t live_token(const DiscoveryHeader & header)
   return token;
 }
 
+std::string checked_instance(const NamespaceOptions & space, std::uint64_t token)
+{
+  const auto id = token & ~online_bit;
+  auto instance = instance_base(namespace_base(space), id);
+  // Validate the graph ABI once. Enqueue only needs discovery and the queue.
+  detail::RegistryMapping{instance, id, false};
+  return instance;
+}
+
 SharedMemory map_queue(int fd, const std::string & name)
 {
   struct stat info {};
@@ -50,10 +59,10 @@ SharedMemory map_queue(int fd, const std::string & name)
 }
 
 bool encode(detail::QueueSlot & slot, std::uint64_t generation, std::string_view parent,
-  std::string_view child, Timestamp stamp, Pose pose, bool is_static)
+  std::string_view child, Timestamp stamp, const Pose & pose, bool is_static)
 {
   if (!detail::valid_frame_name(parent) || !detail::valid_frame_name(child) ||
-    parent == child || !pose.normalize())
+    parent == child || !pose.valid())
   {
     return false;
   }
@@ -75,8 +84,7 @@ struct TransformWriter::Impl
   Impl(const NamespaceOptions & space, const std::string & name)
   : discovery(SharedMemory::open(namespace_base(space) + "_discovery", sizeof(DiscoveryHeader))),
     header(*static_cast<const DiscoveryHeader *>(discovery.data())),
-    token(live_token(header)), instance(instance_base(namespace_base(space), token & ~online_bit)),
-    registry(instance, token & ~online_bit, false),
+    token(live_token(header)), instance(checked_instance(space, token)),
     shared(SharedMemory::open_writer(instance + "_queues", sizeof(detail::QueueControl))),
     control(*static_cast<detail::QueueControl *>(shared.writable())),
     claim(queue_name(instance, name)), mapping(map_queue(claim.fd(), queue_name(instance, name))),
@@ -142,7 +150,6 @@ struct TransformWriter::Impl
   const DiscoveryHeader & header;
   const std::uint64_t token;
   const std::string instance;
-  detail::RegistryMapping registry;
   SharedMemory shared;
   detail::QueueControl & control;
   detail::WriterClaim claim;

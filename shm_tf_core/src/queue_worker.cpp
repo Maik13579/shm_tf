@@ -103,6 +103,7 @@ QueueWorker::QueueWorker(GraphWriter & graph, const std::string & instance,
   control_(*new (mapping_.writable()) QueueControl)
 {
   updates_.reserve(drain_limit);
+  results_.reserve(drain_limit);
   inputs_.reserve(options.transform_writers.size());
   control_.reserved_bytes = rounded(sizeof(QueueControl), page);
   stats.allocated += sizeof(QueueControl);
@@ -208,9 +209,9 @@ bool QueueWorker::drain(Input & input)
       sequences[kept++] = first + i;
     }
     updates_.resize(kept);
-    const auto results = graph_.insert_from(h.id, updates_);
+    graph_.insert_from(h.id, updates_, results_);
     for (std::size_t i = 0; i < kept; ++i) {
-      const auto & outcome = results[i];
+      const auto & outcome = results_[i];
       if (!outcome.error && outcome.result.status == InsertStatus::accepted) {
         ++input.stats.accepted;
       } else {

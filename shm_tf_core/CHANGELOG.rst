@@ -8,7 +8,8 @@ Forthcoming
   and producers. After a crash, committed history can remain readable
   until the owner restarts. Check timestamps when freshness matters.
 * Upgrade owners, readers and producers together for registry ABI 3.
-  Remove periodic renewal calls and lease options from applications.
+  Remove calls to ``GraphWriter::heartbeat()`` and references to
+  ``WriterOptions::liveness_lease``.
   Use ``WriterOptions::direct_drain_timeout`` to bound direct writes
   during a clock reset.
 

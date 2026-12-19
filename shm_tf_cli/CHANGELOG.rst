@@ -2,6 +2,11 @@
 Changelog for package shm_tf_cli
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+Forthcoming
+-----------
+* Report registry readability in ``ros2 shm_tf doctor``. A readable
+  registry can outlive a crashed listener.
+
 0.6.1 (2026-12-18)
 ------------------
 * Align the package version with the ``shm_tf`` 0.6.1 release.

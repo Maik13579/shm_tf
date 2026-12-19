@@ -2,6 +2,10 @@
 Changelog for package shm_tf_preload
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+Forthcoming
+-----------
+* Run the broadcaster preload test without a custom graph owner lease.
+
 0.6.1 (2026-12-18)
 ------------------
 * Align the package version with the ``shm_tf`` 0.6.1 release.

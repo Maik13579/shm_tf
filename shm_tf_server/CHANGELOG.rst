@@ -2,6 +2,11 @@
 Changelog for package shm_tf_server
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+Forthcoming
+-----------
+* Wait for ``SIGINT`` or ``SIGTERM`` without waking periodically to renew
+  the graph owner's lease. Clean shutdown still wakes waiting readers.
+
 0.6.1 (2026-12-18)
 ------------------
 * Align the package version with the ``shm_tf`` 0.6.1 release.

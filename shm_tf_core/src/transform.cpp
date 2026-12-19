@@ -41,16 +41,25 @@ Eigen::Matrix4d Pose::matrix() const
   return result;
 }
 
+namespace
+{
+// Match TF2's near-unit input tolerance. Only the graph owner normalizes queued poses.
+bool valid_pose(const Pose & pose, double squared_norm)
+{
+  return pose.translation.allFinite() && std::isfinite(squared_norm) &&
+         std::abs(squared_norm - 1.0) < 0.01;
+}
+}  // namespace
+
+bool Pose::valid() const
+{
+  return valid_pose(*this, rotation.squaredNorm());
+}
+
 bool Pose::normalize()
 {
-  if (!translation.allFinite() || !rotation.coeffs().allFinite()) {
-    return false;
-  }
   const double squared_norm = rotation.squaredNorm();
-  // Match TF2's near-unit input tolerance and normalize exactly once.
-  if (!std::isfinite(squared_norm) || std::abs(squared_norm - 1.0) >= 0.01) {
-    return false;
-  }
+  if (!valid_pose(*this, squared_norm)) {return false;}
   rotation.coeffs() /= std::sqrt(squared_norm);
   return true;
 }

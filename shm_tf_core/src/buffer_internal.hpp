@@ -74,6 +74,7 @@ struct Path
   FrameId target, source;
   std::vector<Edge> source_edges, target_edges;
   std::vector<StaticSegment> source_static, target_static;
+  bool multiple_dynamic{};
 };
 
 // Readers walk immutable entries. Only cold insertions take the bucket lock.
@@ -136,23 +137,33 @@ bool import_frames(Snapshot & fresh, const Snapshot * previous, const std::strin
   std::uint32_t count, bool append_only);
 void retain_paths(Snapshot & fresh, const Snapshot & previous);
 
+// One batch repeats a single frame pair against a pinned snapshot.
+struct BatchSearch
+{
+  const Path * path{};
+  std::vector<SearchCursor> cursors;
+};
+
 struct Attempt
 {
   const Snapshot & snapshot;
   const ClientOptions & options;
   Notification missing{};
-  std::vector<SearchCursor> * cursors{};
+  BatchSearch * batch{};
   bool watch{}, needs_common{};
   Buffer::LookupInspection * inspection{};
   std::vector<Notification> * watched_rings{};
 
   const RingView * map(FrameId id) const;
   void observe_ring(Notification notification);
-  Status read(const RingView & ring, Timestamp stamp, bool latest, Sample & sample);
+  Status read(const RingView & ring, Timestamp stamp, bool latest, Sample & sample,
+    SearchCursor * cursor = nullptr);
   void inspect_failure(FrameId child, Timestamp stamp, Status status) const;
   const Path * path(FrameId target, FrameId source, bool prepare = false) const;
+  Status available(FrameId target, FrameId source, Timestamp stamp);
   Result lookup(FrameId target, FrameId source, Timestamp stamp);
   Result evaluate(FrameId target, FrameId source, Timestamp stamp, bool latest);
+  Result walk(FrameId target, FrameId source, Timestamp stamp, bool latest);
   Status chain(FrameId target, FrameId source, Timestamp stamp, std::vector<FrameId> & output);
   Status buffer_info(const std::string & base, Buffer::BufferInfo & output) const;
   Status history(FrameId id, Buffer::FrameHistory & entry) const;

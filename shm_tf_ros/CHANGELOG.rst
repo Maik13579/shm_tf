@@ -4,6 +4,8 @@ Changelog for package shm_tf_ros
 
 Forthcoming
 -----------
+* Use the core availability check for ``canTransform()`` and collect
+  listener diagnostics in one pass over frame statistics.
 * Remove the listener's periodic graph heartbeat timer. After a listener
   crash, readers can still access committed transforms. Check timestamps
   when freshness matters.

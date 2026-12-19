@@ -28,6 +28,16 @@ std::size_t slot(std::uint64_t sequence, const RingHeader & header)
   return sequence & (header.capacity - 1U);
 }
 
+// Keep each binary search probe local to this translation unit.
+bool read_timestamp(const RingView & ring, std::uint64_t sequence, Timestamp & result) noexcept
+{
+  const auto & entry = ring.metadata[slot(sequence, *ring.header)];
+  if (sequence == 0 || entry.version.load(acquire) != (sequence << 1)) {return false;}
+  result = entry.timestamp.load(relaxed);
+  std::atomic_thread_fence(acquire);
+  return entry.version.load(relaxed) == (sequence << 1);
+}
+
 std::size_t checked_size(std::uint32_t capacity, bool is_static)
 {
   if (!valid_capacity(capacity) || (is_static && capacity != 1)) {
@@ -161,15 +171,15 @@ InsertStatus RingWriter::insert(Sample sample, bool * overwritten)
   if (sample.parent == invalid_frame || sample.parent == header_->frame || !sample.pose.normalize()) {
     return InsertStatus::invalid;
   }
-  return insert_normalized(sample, overwritten);
+  const auto status = insert_normalized(sample, overwritten);
+  if (status == InsertStatus::accepted) {signal();}
+  return status;
 }
 
 InsertStatus RingWriter::insert_normalized(const Sample & sample, bool * overwritten)
 {
-  const auto status = detail::append_sample(
+  return detail::append_sample(
     {header_, metadata_, payload_}, sequence_, latest_sample_, sample, overwritten);
-  if (status == InsertStatus::accepted) {signal();}
-  return status;
 }
 
 InsertStatus detail::append_sample(WritableRing ring, std::uint64_t & sequence, Sample & previous,
@@ -210,9 +220,14 @@ InsertStatus detail::append_sample(WritableRing ring, std::uint64_t & sequence, 
 void RingWriter::reset()
 {
   if (header_->is_static) {return;}
+  clear_history();
+  signal();
+}
+
+void RingWriter::clear_history() noexcept
+{
   const auto latest = delegated_ ? header_->latest.load(acquire) : sequence_;
   header_->first.store(latest + 1, release);
-  signal();
 }
 
 bool RingView::committed(std::uint64_t sequence) const noexcept
@@ -222,22 +237,26 @@ bool RingView::committed(std::uint64_t sequence) const noexcept
 
 bool RingView::timestamp(std::uint64_t sequence, Timestamp & result) const noexcept
 {
-  const auto & entry = metadata[slot(sequence, *header)];
-  if (sequence == 0 || entry.version.load(acquire) != (sequence << 1)) {return false;}
-  result = entry.timestamp.load(relaxed);
-  std::atomic_thread_fence(acquire);
-  return entry.version.load(relaxed) == (sequence << 1);
+  return read_timestamp(*this, sequence, result);
 }
 
 bool RingView::read(std::uint64_t sequence, Sample & result) const noexcept
+{
+  return read_sample<true>(sequence, result);
+}
+
+template<bool with_pose>
+inline bool RingView::read_sample(std::uint64_t sequence, Sample & result) const noexcept
 {
   const auto index = slot(sequence, *header);
   const auto & entry = metadata[index];
   if (sequence == 0 || entry.version.load(acquire) != (sequence << 1)) {return false;}
   result.timestamp = entry.timestamp.load(relaxed);
   const auto & data = payload[index];
-  for (int i = 0; i < 3; ++i) {result.pose.translation[i] = data.translation[i].load(relaxed);}
-  for (int i = 0; i < 4; ++i) {result.pose.rotation.coeffs()[i] = data.rotation[i].load(relaxed);}
+  if constexpr (with_pose) {
+    for (int i = 0; i < 3; ++i) {result.pose.translation[i] = data.translation[i].load(relaxed);}
+    for (int i = 0; i < 4; ++i) {result.pose.rotation.coeffs()[i] = data.rotation[i].load(relaxed);}
+  }
   result.parent = data.parent.load(relaxed);
   std::atomic_thread_fence(acquire);
   return entry.version.load(relaxed) == (sequence << 1);
@@ -252,13 +271,26 @@ std::uint64_t RingView::oldest(std::uint64_t latest) const noexcept
 Status RingView::lookup(Timestamp stamp, Sample & result, unsigned recent,
   SearchCursor * cursor, std::uint64_t * sequence, bool use_latest) const noexcept
 {
+  return select<true>(stamp, result, recent, cursor, sequence, use_latest);
+}
+
+Status RingView::lookup_parent(Timestamp stamp, Sample & result, unsigned recent,
+  bool latest) const noexcept
+{
+  return select<false>(stamp, result, recent, nullptr, nullptr, latest);
+}
+
+template<bool with_pose>
+inline Status RingView::select(Timestamp stamp, Sample & result, unsigned recent,
+  SearchCursor * cursor, std::uint64_t * sequence, bool use_latest) const noexcept
+{
   if (!header->active.load(acquire)) {return Status::stopped;}
   const auto last = header->latest.load(acquire);
   const auto first = oldest(last);
   if (last < first) {return Status::empty;}
 
   auto fetch = [&](std::uint64_t selected) {
-      if (!read(selected, result) || selected < header->first.load(acquire)) {
+      if (!read_sample<with_pose>(selected, result) || selected < header->first.load(acquire)) {
         return Status::busy;
       }
       if (sequence) {*sequence = selected;}
@@ -267,7 +299,7 @@ Status RingView::lookup(Timestamp stamp, Sample & result, unsigned recent,
   if ((use_latest && stamp == latest_time) || header->is_static) {return fetch(last);}
 
   Timestamp newest;
-  if (!timestamp(last, newest)) {return Status::busy;}
+  if (!read_timestamp(*this, last, newest)) {return Status::busy;}
   if (stamp >= newest) {return stamp == newest ? fetch(last) : Status::future;}
 
   std::uint64_t lo = first, hi = last;
@@ -285,7 +317,7 @@ Status RingView::lookup(Timestamp stamp, Sample & result, unsigned recent,
       // Sorted batches normally advance across at most one interval.
       if (lo < hi) {
         Timestamp next_time;
-        if (!timestamp(lo + 1, next_time)) {return Status::busy;}
+        if (!read_timestamp(*this, lo + 1, next_time)) {return Status::busy;}
         if (stamp <= next_time) {
           hi = lo + 1;
           hi_time = next_time;
@@ -295,7 +327,7 @@ Status RingView::lookup(Timestamp stamp, Sample & result, unsigned recent,
   } else {
     for (unsigned i = 0; i < recent && hi - lo > 1; ++i) {
       Timestamp candidate;
-      if (!timestamp(hi - 1, candidate)) {return Status::busy;}
+      if (!read_timestamp(*this, hi - 1, candidate)) {return Status::busy;}
       if (stamp >= candidate) {
         lo = hi - 1;
         break;
@@ -304,13 +336,17 @@ Status RingView::lookup(Timestamp stamp, Sample & result, unsigned recent,
       hi_time = candidate;
     }
   }
-  if (!timestamp(lo, lo_time)) {return Status::busy;}
+  if (!read_timestamp(*this, lo, lo_time)) {return Status::busy;}
   if (stamp < lo_time) {return Status::past;}
   while (hi - lo > 1) {
     const auto middle = lo + (hi - lo) / 2;
     Timestamp middle_time;
-    if (!timestamp(middle, middle_time)) {return Status::busy;}
+    if (!read_timestamp(*this, middle, middle_time)) {return Status::busy;}
     if (middle_time <= stamp) {
+      if (middle_time == stamp) {
+        if (cursor) {*cursor = {header, middle, middle, middle_time, middle_time};}
+        return fetch(middle);
+      }
       lo = middle;
       lo_time = middle_time;
     } else {
@@ -322,9 +358,10 @@ Status RingView::lookup(Timestamp stamp, Sample & result, unsigned recent,
   if (cursor) {*cursor = {header, lo, hi, lo_time, hi_time};}
   if (stamp == hi_time) {return fetch(hi);}
   const auto status = fetch(lo);
-  if (status != Status::ok || stamp == lo_time) {return status;}
+  // Interpolation keeps the lower parent even across a parent change.
+  if (!with_pose || status != Status::ok || stamp == lo_time) {return status;}
   Sample upper;
-  if (!read(hi, upper) || lo < header->first.load(acquire)) {return Status::busy;}
+  if (!read_sample<true>(hi, upper) || lo < header->first.load(acquire)) {return Status::busy;}
   // TF2 selects the older sample when the bracket straddles a parent change.
   if (upper.parent == result.parent) {
     // Unsigned subtraction represents the full distance across signed timestamps.

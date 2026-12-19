@@ -243,24 +243,27 @@ class Buffer:
         """Map and cache the current path between two frames."""
         _check(self._native.prepare(self._handle(target_frame), self._handle(source_frame)))
 
-    def _lookup(self, target, source, time, timeout):
+    def _lookup(self, target, source, time, timeout, check_only=False):
         _validate_names(target, source)
         if not (isinstance(target, str) and isinstance(source, str)):
             target, source = self._handle(target), self._handle(source)
-        return self._native.lookup(target, source, _ns(time), _timeout_ns(timeout))
+        lookup = self._native.transform_status if check_only else self._native.lookup
+        return lookup(target, source, _ns(time), _timeout_ns(timeout))
 
-    def _lookup_full(self, target, target_time, source, source_time, fixed, timeout):
+    def _lookup_full(self, target, target_time, source, source_time, fixed, timeout,
+                     check_only=False):
         _validate_names(target, source, fixed)
         if not all(isinstance(frame, str) for frame in (target, source, fixed)):
             target, source, fixed = map(self._handle, (target, source, fixed))
-        return self._native.lookup_full(
+        lookup = self._native.transform_status_full if check_only else self._native.lookup_full
+        return lookup(
             target, _ns(target_time), source, _ns(source_time), fixed, _timeout_ns(timeout)
         )
 
     @staticmethod
     def _can_lookup(operation, debug):
         try:
-            status = operation().status
+            status = operation()
         except TransformError as error:
             return (False, str(error)) if debug else False
         return (status == Status.OK, _native.describe(status)) if debug else status == Status.OK
@@ -269,7 +272,7 @@ class Buffer:
         self, target_frame, source_frame, timestamp_ns, timeout=0.0, return_debug_tuple=False
     ):
         return self._can_lookup(
-            lambda: self._lookup(target_frame, source_frame, timestamp_ns, timeout),
+            lambda: self._lookup(target_frame, source_frame, timestamp_ns, timeout, check_only=True),
             return_debug_tuple,
         )
 
@@ -278,7 +281,7 @@ class Buffer:
         timeout=0.0, return_debug_tuple=False,
     ):
         return self._can_lookup(lambda: self._lookup_full(
-            target_frame, target_time, source_frame, source_time, fixed_frame, timeout
+            target_frame, target_time, source_frame, source_time, fixed_frame, timeout, check_only=True
         ), return_debug_tuple)
 
     def lookup_matrix(self, target_frame, source_frame, timestamp_ns, timeout=0.0):

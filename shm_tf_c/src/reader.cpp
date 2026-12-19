@@ -57,8 +57,14 @@ shm_tf_status shm_tf_lookup_full(const shm_tf_buffer * buffer, const char * targ
 shm_tf_status shm_tf_can_transform(const shm_tf_buffer * buffer,
   const shm_tf_query * query, int64_t timeout)
 {
-  shm_tf_pose result;
-  return shm_tf_lookup_query(buffer, query, timeout, nullptr, &result);
+  if (!buffer || !valid(query) || timeout < 0) {return SHM_TF_INVALID_ARGUMENT;}
+  return call_native([&] {
+    auto & b = *buffer->impl;
+    return status_code(query->fixed ?
+      b.transformStatus(query->target, query->target_time_ns, query->source,
+        query->source_time_ns, query->fixed, Timeout(timeout)) :
+      b.transformStatus(query->target, query->source, query->source_time_ns, Timeout(timeout)));
+  });
 }
 
 shm_tf_status shm_tf_lookup_matrix(const shm_tf_buffer * buffer,

@@ -337,7 +337,10 @@ struct Listener::State
     Diagnostics report;
     const auto graph_snapshot = writer.graph();
     const auto & stats = writer.stats();
+    const auto queues = writer.queue_stats();
+    report.status.reserve(1 + queues.size() + graph_snapshot.frames.size());
     auto & summary = report.status.emplace_back();
+    summary.values.reserve(19);
     summary.name = "shm_tf listener";
     summary.hardware_id = graph_snapshot.instance_id;
     summary.level = (stats.registry_full || stats.shm_budget_rejected) ? Diagnostic::ERROR :
@@ -360,16 +363,9 @@ struct Listener::State
     metric(summary, "shm_budget_rejected", stats.shm_budget_rejected);
     metric(summary, "overwrites", stats.overwrites);
     metric(summary, "clock_resets", stats.resets);
-    std::uint64_t woken = 0, calls = 0;
-    for (const auto & frame : graph_snapshot.frames) {
-      const auto view = writer.frame_stats(frame.id);
-      woken += view.woken;
-      calls += view.wake_calls;
-    }
-    metric(summary, "ring_futex_wake_calls", calls);
-    metric(summary, "ring_futex_waiters_woken", woken);
-    for (const auto & queue : writer.queue_stats()) {
+    for (const auto & queue : queues) {
       auto & item = report.status.emplace_back();
+      item.values.reserve(9);
       item.name = "shm_tf input " + queue.name;
       item.hardware_id = graph_snapshot.instance_id;
       item.level = queue.refused || queue.rejected || queue.discarded ? Diagnostic::WARN : Diagnostic::OK;
@@ -384,9 +380,13 @@ struct Listener::State
       metric(item, "discarded", queue.discarded);
       metric(item, "children", queue.children);
     }
+    std::uint64_t woken = 0, calls = 0;
     for (const auto & frame : graph_snapshot.frames) {
       const auto view = writer.frame_stats(frame.id);
+      woken += view.woken;
+      calls += view.wake_calls;
       auto & item = report.status.emplace_back();
+      item.values.reserve(8);
       item.name = "shm_tf frame " + frame.name;
       item.hardware_id = graph_snapshot.instance_id;
       item.level = view.out_of_order ? Diagnostic::WARN : Diagnostic::OK;
@@ -402,6 +402,8 @@ struct Listener::State
       metric(item, "estimated_hz", duration > 0 ? (view.retained - 1) / duration : 0.0L);
       metric(item, "out_of_order", view.out_of_order);
     }
+    metric(report.status.front(), "ring_futex_wake_calls", calls);
+    metric(report.status.front(), "ring_futex_waiters_woken", woken);
     return report;
   }
 };

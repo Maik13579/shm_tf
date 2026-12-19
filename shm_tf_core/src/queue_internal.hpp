@@ -78,6 +78,7 @@ private:
   QueueControl & control_;
   std::vector<Input> inputs_;
   std::vector<TransformUpdate> updates_;
+  std::vector<BatchInsertion> results_;
   std::atomic<bool> stopping_{false};
   std::mutex join_mutex_;
   std::thread thread_;

@@ -4,6 +4,14 @@ Changelog for package shm_tf_core
 
 Forthcoming
 -----------
+* Avoid duplicate ring wakeups when a graph commit publishes a new
+  or reparented transform.
+* Check cached transform availability without composing poses. Use
+  ``Buffer::transformStatus()`` to get the lookup status directly.
+* Size batch search state by path length and wake each dynamic ring once
+  during a graph reset.
+* Release the producer's registry mapping after validation, reuse queue
+  drain results and normalize queued poses once at the owner.
 * Remove periodic graph owner renewal and expiry checks from readers
   and producers. After a crash, committed history can remain readable
   until the owner restarts. Check timestamps when freshness matters.

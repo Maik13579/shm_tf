@@ -294,10 +294,47 @@ TEST(Registry, EnforcesSharedMemoryBudgetAcrossStartupAndNewRings)
   EXPECT_EQ(info.reserved_shm_bytes, ns.writer.max_shm_bytes);
 }
 
+TEST(Registry, CommittedHistorySurvivesOwnerExitUntilReplacement)
+{
+  Namespace ns;
+  const auto child = fork();
+  ASSERT_GE(child, 0);
+  if (child == 0) {
+    GraphWriter writer(ns.writer);
+    writer.insert("map", "base", 10, x(7));
+    writer.insert("base", "laser", 10, x(2), true);
+    _exit(0);  // Leave the committed registry online without running destructors.
+  }
+  int status{};
+  ASSERT_EQ(waitpid(child, &status, 0), child);
+  ASSERT_TRUE(WIFEXITED(status));
+  ASSERT_EQ(WEXITSTATUS(status), 0);
+
+  Buffer reader(ns.reader);
+  const auto map = reader.getFrameId("map");
+  const auto laser = reader.getFrameId("laser");
+  ASSERT_EQ(reader.prepare(map, laser), Status::ok);
+  // Cross the former three-second expiry with no owner process.
+  std::this_thread::sleep_for(3100ms);
+  const auto latest = reader.lookupTransform(map, laser, 0);
+  ASSERT_EQ(latest.status, Status::ok);
+  EXPECT_EQ(latest.timestamp, 10);
+  EXPECT_DOUBLE_EQ(latest.pose.translation.x(), 9);
+  const Timestamp stamp = 10;
+  double matrix[16];
+  ASSERT_TRUE(reader.batch(map, laser, &stamp, 1, matrix));
+  EXPECT_DOUBLE_EQ(matrix[3], 9);
+  EXPECT_EQ(reader.lookupTransform("map", "laser", 11, 10ms).status, Status::timeout);
+
+  GraphWriter replacement(ns.writer);
+  replacement.insert("map", "laser", 20, x(3));
+  EXPECT_EQ(reader.lookupTransform(map, laser, 0).status, Status::stale_handle);
+  EXPECT_DOUBLE_EQ(reader.lookupTransform("map", "laser", 0).pose.translation.x(), 3);
+}
+
 TEST(Registry, StartupCrashAndRecoveryInIndependentProcess)
 {
   Namespace ns;
-  ns.writer.liveness_lease = 200ms;
   int commands[2], ready[2];
   ASSERT_EQ(pipe(commands), 0);
   ASSERT_EQ(pipe(ready), 0);
@@ -347,8 +384,7 @@ TEST(Registry, StartupCrashAndRecoveryInIndependentProcess)
   ASSERT_TRUE(WIFEXITED(child_status));
   ASSERT_EQ(WEXITSTATUS(child_status), 0);
   EXPECT_EQ(reader.lookupTransform("root", "sensor", 1).status, Status::busy);
-  std::this_thread::sleep_for(205ms);
-  EXPECT_EQ(reader.lookupTransform("root", "sensor", 1).status, Status::listener_unavailable);
+  EXPECT_EQ(reader.lookupTransform("root", "sensor", 1, 10ms).status, Status::timeout);
   GraphWriter replacement(ns.writer);
   replacement.insert("root", "sensor", 1, x(22), true);
   EXPECT_EQ(stat(old_page.c_str(), &after), -1);

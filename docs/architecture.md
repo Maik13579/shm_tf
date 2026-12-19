@@ -13,11 +13,11 @@ over ROS, through a queue or directly from a controller.
 Choose one owner for each combination of shared-memory prefix, domain ID
 and namespace. All participants need access to the same `/dev/shm` mount.
 
-| Owner | Where to use it | Who maintains the heartbeat? |
-| --- | --- | --- |
-| [ROS 2 listener](ros/README.md) | Collect `/tf` and `/tf_static` alongside native producers. | The listener |
-| [Native server](../shm_tf_server/README.md) | Start a graph from YAML without ROS or a custom application. | The server |
-| [Embedded GraphWriter](api/cpp.md#graph-writer) | Manage the graph inside an application that supplies transforms. | The application calls `heartbeat()`, even when idle. |
+| Owner | Where to use it |
+| --- | --- |
+| [ROS 2 listener](ros/README.md) | Collect `/tf` and `/tf_static` alongside native producers. |
+| [Native server](../shm_tf_server/README.md) | Start a graph from YAML without ROS or a custom application. |
+| [Embedded GraphWriter](api/cpp.md#graph-writer) | Manage the graph inside an application that supplies transforms. |
 
 All three use the same native `GraphWriter`. They can load [fixed mounts from
 models](model-loaders.md), reserve rings for direct writers and accept
@@ -158,7 +158,7 @@ service round trip and the client keeps no local transform history.
 | --- | --- |
 | A producer exits | Its claim becomes available when the last descriptor closes. The graph keeps committed history. |
 | The graph owner stops | Readers can attach to the replacement instance. Resolve frame handles again, reopen writer handles and resubmit producer-supplied static mounts. |
-| The owner crashes | Committed samples may remain readable until the heartbeat lease expires, up to three seconds for the ROS listener. |
+| The owner crashes | Committed history can remain readable indefinitely. Check sample timestamps for freshness and use a supervisor to restart the owner. |
 | The owner resets its clock epoch | Dynamic histories clear. Committed static transforms survive. Pending queue entries from the old epoch can be discarded. |
 
 A lookup uses one graph instance and clock epoch. Different rings can

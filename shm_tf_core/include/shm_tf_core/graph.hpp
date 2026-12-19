@@ -9,6 +9,7 @@
 
 #include "shm_tf_core/registry.hpp"
 
+#include <chrono>
 #include <exception>
 #include <map>
 #include <memory>
@@ -55,11 +56,11 @@ struct QueueStats
   std::uint32_t children{};
 };
 
-/// Fixed sizes and lease duration selected when a listener starts.
+/// Graph limits and writer configuration selected at startup.
 struct WriterOptions : NamespaceOptions
 {
   std::uint32_t max_frames{4096};
-  std::chrono::milliseconds liveness_lease{3000};
+  std::chrono::milliseconds direct_drain_timeout{3000};  ///< Bound in-flight writes during reset.
   std::uint32_t default_capacity{1024};
   std::unordered_map<std::string, std::uint32_t> capacities;
   /// Reserve dynamic rings for explicitly configured names before going online.
@@ -132,8 +133,6 @@ public:
   /// Clear dynamic histories and advance the clock epoch. Static poses stay available.
   /// If a direct append cannot drain, stop the instance and throw a timeout.
   void reset();
-  /// Refresh the listener lease periodically, including when TF input is idle.
-  void heartbeat() noexcept;
   /// Mark the listener offline and wake clients that are waiting for data.
   void stop() noexcept;
 

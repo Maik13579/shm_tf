@@ -81,7 +81,7 @@ options.direct_writers = {{"odom", "map"}, {"base_link", "odom"}};
 shm_tf::GraphWriter graph(options);
 ```
 
-Keep calling `graph.heartbeat()` as usual. With the server or ROS listener, put
+With the server or ROS listener, put
 the same mapping under `buffer.direct_writers`. The owner also needs reservations
 for any local [direct writers](../docs/direct-writers.md). Ordinary local
 graph inserts need no reservation. The relay can export either kind.

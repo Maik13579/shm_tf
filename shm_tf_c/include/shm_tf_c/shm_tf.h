@@ -73,7 +73,7 @@ typedef struct shm_tf_writer_options
   shm_tf_namespace_options namespace_options;
   uint32_t max_frames;        /**< Zero uses the native default. */
   uint32_t default_capacity;  /**< Zero uses the native default. */
-  uint32_t liveness_lease_ms; /**< Zero uses the native default. */
+  uint32_t reserved;         /**< Keep zero for ABI compatibility. */
   uint64_t max_shm_bytes;     /**< Zero means unlimited. */
 } shm_tf_writer_options;
 
@@ -205,9 +205,6 @@ SHM_TF_C_API shm_tf_status shm_tf_writer_insert(
 SHM_TF_C_API shm_tf_status shm_tf_writer_insert_batch(
   shm_tf_writer *writer, const shm_tf_transform_update *updates,
   size_t count, shm_tf_status *results);
-
-/** Renew the writer's lease, including while input is idle. */
-SHM_TF_C_API shm_tf_status shm_tf_writer_heartbeat(shm_tf_writer *writer);
 
 /** Advance the clock epoch and discard dynamic history. Static transforms are retained. */
 SHM_TF_C_API shm_tf_status shm_tf_writer_reset(shm_tf_writer *writer);

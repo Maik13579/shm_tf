@@ -24,7 +24,7 @@ Choose one owner for the namespace.
 ### Native server
 
 Save `camera.yaml` and start the [server](../shm_tf_server/README.md)
-with `shm_tf_server --config camera.yaml`. The server handles the heartbeat.
+with `shm_tf_server --config camera.yaml`.
 
 ```yaml
 buffer:
@@ -86,8 +86,7 @@ with TransformWriter("camera") as camera, Buffer() as reader:
 
 The C++ example mixes a static mount and a dynamic detection in one batch.
 The last field of each update is `is_static`. Stop the example server or
-listener first because this program creates its own graph owner. A
-long-running owner must call `heartbeat()` periodically, even while idle.
+listener first because this program creates its own graph owner.
 
 ```cpp
 #include <shm_tf_core/buffer.hpp>
@@ -130,7 +129,7 @@ covers that burst. Set `ring_capacity` separately for the history per child.
 | `full` | Pending samples are intact. Drop this observation or retry the batch later. |
 | `invalid` | Check frame names, pose and batch size. A batch larger than the queue can never fit. |
 | `busy` | A reset interrupted submission. Check the clock before retrying. |
-| `listener_unavailable` | Check the owner process and its heartbeat. |
+| `listener_unavailable` | Check whether the owner has stopped. |
 | `stale_handle` | Open a fresh handle against the replacement owner. |
 
 Serialize calls on a producer handle. A second producer cannot claim the

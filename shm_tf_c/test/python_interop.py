@@ -9,7 +9,7 @@ from pathlib import Path
 import signal
 import subprocess
 import sys
-from time import monotonic_ns, sleep
+from time import monotonic_ns
 
 from shm_tf import DirectRingWriter, GraphWriter, InsertStatus
 
@@ -17,14 +17,12 @@ from shm_tf import DirectRingWriter, GraphWriter, InsertStatus
 def publish_direct(namespace):
     options = dict(domain_id=0, shm_namespace=namespace)
     try:
-        with GraphWriter(**options, direct_writers={"sensor": "map"}) as owner:
+        with GraphWriter(**options, direct_writers={"sensor": "map"}):
             with DirectRingWriter("map", "sensor", **options) as writer:
                 status = writer.insert(1, (1.5, 0, 0), (0, 0, 0, 1))
                 if status != InsertStatus.ACCEPTED:
                     raise RuntimeError(status)
-                while True:
-                    owner.heartbeat()
-                    sleep(0.1)
+                signal.pause()
     except KeyboardInterrupt:
         pass
 

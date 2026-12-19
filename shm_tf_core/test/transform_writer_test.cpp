@@ -346,7 +346,6 @@ TEST(TransformWriter, ConcurrentQueuesAndRegularWritesDuringResetAndStop)
   for (int i = 1; i <= 1000; ++i) {
     EXPECT_EQ(graph.insert("map", "odom", i, {}).status, InsertStatus::accepted);
     if (!(i % 100)) {graph.reset();}
-    graph.heartbeat();
     EXPECT_FALSE(graph.graph().frames.empty());
     EXPECT_GT(graph.stats().accepted, 0U);
   }

@@ -42,7 +42,6 @@ fn lookup_history_and_time_travel() -> Result<()> {
     assert_eq!(results[0].status, Ok(()));
     assert_eq!(results[1].previous_ns, SEC);
     assert_eq!(results[2].status, Err(Error::OLDER));
-    owner.heartbeat()?;
     assert_ne!(
         reader.wait_for_graph_change(version, NOW, None)?.revision,
         version.revision

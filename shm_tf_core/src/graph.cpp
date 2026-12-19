@@ -449,7 +449,7 @@ void GraphWriter::reset()
   auto lock = lock_inputs();
   if (!registry_->active()) {return;}
   if (direct_) {
-    const auto deadline = std::chrono::steady_clock::now() + options_.liveness_lease;
+    const auto deadline = std::chrono::steady_clock::now() + options_.direct_drain_timeout;
     for (auto & frame : frames_) {
       if (frame.direct) {frame.direct->pause();}
     }
@@ -475,12 +475,6 @@ void GraphWriter::reset()
       if (frame.direct) {frame.direct->resume();}
     }
   }
-}
-
-void GraphWriter::heartbeat() noexcept
-{
-  auto lock = lock_inputs();
-  registry_->heartbeat();
 }
 
 void GraphWriter::stop() noexcept

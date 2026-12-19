@@ -76,7 +76,6 @@ TEST_F(PreloadedBroadcaster, UsesStockPublisherAndSelectsExactEdges)
   shm_tf::WriterOptions options;
   options.shm_namespace = name;
   options.direct_writers = {{"odom", "map"}, {"base_footprint", "odom"}};
-  options.liveness_lease = 10s;
   auto owner = std::make_unique<shm_tf::GraphWriter>(options);
   shm_tf::BufferOptions reader_options;
   reader_options.shm_namespace = name;

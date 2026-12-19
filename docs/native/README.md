@@ -17,16 +17,14 @@ Save this as `owner.py` and run `python3 owner.py`. It keeps one fixed
 mount available until you press Ctrl+C.
 
 ```python
-from time import sleep
+import signal
 from shm_tf import GraphWriter, InsertStatus
 
 with GraphWriter(domain_id=0, shm_namespace="mount_demo") as owner:
     result = owner.insert("base", "lidar", 0, (1, 0, 0), (0, 0, 0, 1), is_static=True)
     if result.status != InsertStatus.ACCEPTED:
         raise RuntimeError(result.status)
-    while True:
-        owner.heartbeat()
-        sleep(0.5)
+    signal.pause()  # Keep the owner open until Ctrl+C.
 ```
 
 In the second terminal, ask for the position of the lidar in the base
@@ -50,8 +48,8 @@ with Buffer(domain_id=0, shm_namespace="mount_demo") as reader:
 | Odometry from a separate process with a fixed parent and child | Claim a [direct ring](../direct-writers.md#native-producers). |
 | Runtime mounts, new detections or changing parents from another process | Submit to a [transform writer queue](../transform-writers.md). |
 
-The server renews its own heartbeat. An embedded owner must call
-`heartbeat()` periodically, even while the sensors are idle. Use the same
+Keep the graph owner running while producers and readers use it.
+Use the same
 time source for dynamic observations and timestamped lookups.
 
 [Native API reference](../api/README.md#native) · [Relay between PCs](../../shm_tf_relay/README.md)

@@ -62,7 +62,6 @@ void history(unsigned capacity, unsigned depth, unsigned count)
 {
   shm_tf::WriterOptions options;
   options.default_capacity = capacity;
-  options.liveness_lease = std::chrono::minutes(5);
   options.shm_namespace = "micro_" + std::to_string(getpid());
   shm_tf::GraphWriter writer(options);
   tf2::BufferCore original(tf2::Duration(capacity * 1000));

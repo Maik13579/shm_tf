@@ -46,7 +46,6 @@ public:
   void begin() noexcept;
   void publish(const FrameInfo & frame, std::uint32_t static_slot = 0) noexcept;
   void commit(std::uint32_t count) noexcept;
-  void heartbeat() noexcept;
   void stop() noexcept;
 
   const std::string & instance_name() const noexcept {return instance_name_;}
@@ -70,7 +69,6 @@ private:
   DiscoveryHeader * discovery_header_;
   RegistryHeader * header_;
   FrameDescriptor * descriptors_;
-  std::int64_t lease_ns_;
   std::uint64_t revision_{0};
 };
 }  // namespace shm_tf::detail

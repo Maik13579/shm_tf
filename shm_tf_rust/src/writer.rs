@@ -39,7 +39,6 @@ pub struct WriterOptions<'a> {
     pub namespace: Namespace,
     pub max_frames: u32,
     pub default_capacity: u32,
-    pub liveness_lease_ms: u32,
     pub max_shm_bytes: u64,
     pub direct_writers: Vec<DirectEdge<'a>>,
     pub transform_writers: Vec<TransformQueue<'a>>,
@@ -147,7 +146,7 @@ impl GraphWriter {
                 namespace_options: s.namespace(&opts.namespace)?,
                 max_frames: opts.max_frames,
                 default_capacity: opts.default_capacity,
-                liveness_lease_ms: opts.liveness_lease_ms,
+                reserved: 0,
                 max_shm_bytes: opts.max_shm_bytes,
             },
             edges: edges.as_ptr(),
@@ -230,9 +229,6 @@ impl GraphWriter {
             abi: graph.abi,
             frames: frames.into_iter().map(Into::into).collect(),
         })
-    }
-    pub fn heartbeat(&mut self) -> Result<()> {
-        check(unsafe { ffi::shm_tf_writer_heartbeat(self.0) })
     }
     pub fn reset(&mut self) -> Result<()> {
         check(unsafe { ffi::shm_tf_writer_reset(self.0) })

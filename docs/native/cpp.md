@@ -50,15 +50,12 @@ int main()
     {
       return 1;
     }
-    writer.heartbeat();
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
   }
 }
 ```
 
-A long-running writer must call `heartbeat()` before its lease expires,
-including during gaps in input. The default lease is 3 seconds. Call
-`reset()` if your timestamp source jumps backward to clear dynamic history
+Call `reset()` if your timestamp source jumps backward to clear dynamic history
 and preserve static transforms.
 
 ## Read from another process
@@ -111,8 +108,8 @@ axis followed by two zeroes.
 ## Write one configured edge
 
 In the owner process, set `options.direct_writers = {{"sensor", "map"}};`
-before constructing the `GraphWriter`. Keep the owner running and renew its
-heartbeat. From the producer process, open the matching edge once before
+before constructing the `GraphWriter`. Keep the owner running.
+From the producer process, open the matching edge once before
 publishing.
 
 ```cpp

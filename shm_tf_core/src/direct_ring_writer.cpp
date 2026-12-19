@@ -69,9 +69,6 @@ detail::WritableRing writable_ring(SharedMemory & mapping, FrameId child, std::u
 detail::DirectControls open_controls(const std::string & instance,
   const RegistryHeader & registry, const DiscoveryHeader & discovery, std::uint64_t token)
 {
-  if (registry.alive_until_ns.load(acquire) < monotonic_now_ns()) {
-    fail(ENOENT, "listener lease expired");
-  }
   try {
     return detail::DirectControls::open(instance, registry.max_frames);
   } catch (const std::system_error & error) {
@@ -243,9 +240,7 @@ struct DirectRingWriter::Impl
   {
     const auto state = header.state.load(acquire);
     if ((state & ~online_bit) != (token & ~online_bit)) {return InsertStatus::stale_handle;}
-    if (state != token || !ring.header->active.load(acquire) ||
-      registry.header->alive_until_ns.load(acquire) < monotonic_now_ns())
-    {
+    if (state != token || !ring.header->active.load(acquire)) {
       return InsertStatus::listener_unavailable;
     }
     return InsertStatus::accepted;

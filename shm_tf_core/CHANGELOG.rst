@@ -2,6 +2,16 @@
 Changelog for package shm_tf_core
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+Forthcoming
+-----------
+* Remove periodic graph owner renewal and expiry checks from readers
+  and producers. After a crash, committed history can remain readable
+  until the owner restarts. Check timestamps when freshness matters.
+* Upgrade owners, readers and producers together for registry ABI 3.
+  Remove periodic renewal calls and lease options from applications.
+  Use ``WriterOptions::direct_drain_timeout`` to bound direct writes
+  during a clock reset.
+
 0.6.1 (2026-12-18)
 ------------------
 * Fix false disconnected results from ``Buffer::prepare`` when connected

@@ -107,9 +107,6 @@ shm_tf_status shm_tf_writer_open_configured(
     configure_namespace(native, &options->namespace_options);
     if (options->max_frames) {native.max_frames = options->max_frames;}
     if (options->default_capacity) {native.default_capacity = options->default_capacity;}
-    if (options->liveness_lease_ms) {
-      native.liveness_lease = std::chrono::milliseconds(options->liveness_lease_ms);
-    }
     native.max_shm_bytes = options->max_shm_bytes;
     for (size_t i = 0; i < edge_count; ++i) {
       const auto & edge = edges[i];
@@ -275,13 +272,6 @@ shm_tf_status shm_tf_writer_insert_batch(shm_tf_writer * writer,
   const shm_tf_transform_update * updates, size_t count, shm_tf_status * results)
 {
   return insert_batch(writer, updates, count, results, nullptr);
-}
-
-shm_tf_status shm_tf_writer_heartbeat(shm_tf_writer * writer)
-{
-  if (!writer) {return SHM_TF_INVALID_ARGUMENT;}
-  writer->impl.heartbeat();
-  return SHM_TF_OK;
 }
 
 shm_tf_status shm_tf_writer_reset(shm_tf_writer * writer)

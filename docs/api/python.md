@@ -115,7 +115,7 @@ Yield `(timestamp_ns, translation, quaternion_xyzw)` for the latest pose and aga
 
 ### `GraphWriter(**options)`
 
-Acquire namespace ownership, optionally with `with`. Set `max_frames`, `default_capacity`, `capacities`, `preallocate_configured`, `max_shm_bytes`, `liveness_lease_ms`, and `direct_writers` as needed. `direct_writers` maps a reserved child to its fixed parent.
+Acquire namespace ownership, optionally with `with`. Set `max_frames`, `default_capacity`, `capacities`, `preallocate_configured`, `max_shm_bytes`, and `direct_writers` as needed. `direct_writers` maps a reserved child to its fixed parent.
 
 ### `GraphWriter.insert(parent, child, timestamp_ns, translation, quaternion_xyzw, *, is_static=False)`
 
@@ -142,10 +142,6 @@ outcomes = writer.insert_batch([
 ### `TransformUpdate(parent, child, timestamp_ns, translation, quaternion_xyzw, *, is_static=False)`
 
 Create a single batch input. Supply three translation elements and four quaternion elements. The input values are available as read-only attributes.
-
-### `GraphWriter.heartbeat()`
-
-Renew the writer lease while producing samples or waiting for new input.
 
 ### `GraphWriter.reset()`
 

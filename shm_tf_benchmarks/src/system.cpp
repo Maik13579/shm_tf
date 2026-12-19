@@ -315,7 +315,6 @@ int main(int argc, char ** argv)
             {Eigen::Quaterniond::Identity(), Eigen::Vector3d(static_cast<double>(child), 0, 0)},
             fixed);
         }
-        writer.heartbeat();
         std::this_thread::sleep_until(next + interval);
       }
     } else if (mode == "publisher") {

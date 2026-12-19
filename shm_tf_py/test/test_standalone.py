@@ -80,7 +80,6 @@ class StandaloneTest(unittest.TestCase):
                          preallocate_configured=True) as writer:
             with self.assertRaises(RuntimeError):
                 GraphWriter(domain_id=0, shm_namespace=namespace)
-            writer.heartbeat()
             first = writer.insert('map', 'lidar', 10, (1, 0, 0), IDENTITY)
             self.assertEqual(first.status, InsertStatus.ACCEPTED)
             self.assertTrue(first.topology_changed)
@@ -96,7 +95,7 @@ class StandaloneTest(unittest.TestCase):
                 self.assertTrue(reader.can_transform('map', 'mount', 10))
         writer.close()
         with self.assertRaisesRegex(RuntimeError, 'closed'):
-            writer.heartbeat()
+            writer.reset()
         with GraphWriter(domain_id=0, shm_namespace=namespace):
             pass
 

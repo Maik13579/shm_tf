@@ -35,7 +35,7 @@ validation logic for [all input paths](architecture.md#how-transforms-reach-the-
 
 Readers start with a prefix, domain ID and namespace. The stable discovery name leads them to the current registry, and the instance ID lets them recognize an obsolete mapping or frame handle after a restart. The registry changes when frames or topology change. Readers refresh their local cache on demand.
 
-An OS-managed lock admits one owner per namespace. The owner also refreshes a liveness deadline so readers can detect a crash. Until that deadline expires, a reader may still use committed samples from the old instance.
+An OS-managed lock admits one owner per namespace. Readers check the published instance and online flag. A clean stop or a replacement marks the instance offline. Applications that need fresh data must check timestamps and supervise the owner separately.
 
 ## A fixed ring per child frame
 
@@ -62,4 +62,4 @@ A child’s current parent is useful for fast path selection. Each sample stores
 
 Linux futexes let a waiting reader sleep until data changes. The writer sends a wake after publishing a sample, and each reader manages its own wait. The reader captures the notification counter before checking for data so an update that races with the wait is visible.
 
-Each accepted sample pays for a wake syscall. Where the kernel or container supports waiting on a single counter only, a lookup may notice a crash or restart at its deadline. Local cancellation still wakes the caller immediately. [Futex protocol and fallback](shared-memory-protocol.md#lookup-and-waiting)
+Each accepted sample pays for a wake syscall. Where the kernel or container supports waiting on a single counter only, a lookup may notice a restart at its deadline. Local cancellation still wakes the caller immediately. [Futex protocol and fallback](shared-memory-protocol.md#lookup-and-waiting)

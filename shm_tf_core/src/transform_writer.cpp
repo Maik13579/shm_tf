@@ -98,12 +98,7 @@ struct TransformWriter::Impl
   {
     const auto state = header.state.load(std::memory_order_acquire);
     if ((state & ~online_bit) != (token & ~online_bit)) {return EnqueueStatus::stale_handle;}
-    if (state != token || registry.header->alive_until_ns.load(std::memory_order_acquire) <
-      monotonic_now_ns())
-    {
-      return EnqueueStatus::listener_unavailable;
-    }
-    return EnqueueStatus::queued;
+    return state == token ? EnqueueStatus::queued : EnqueueStatus::listener_unavailable;
   }
 
   template<typename Copy>

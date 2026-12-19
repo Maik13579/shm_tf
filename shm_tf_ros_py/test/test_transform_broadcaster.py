@@ -47,7 +47,7 @@ def space(node):
 ])
 def test_mixed_batch_preserves_ros_message_and_requested_order(node, mode, visible_at_publish):
     options = space(node)
-    with GraphWriter(**options, direct_writers={'odom': 'map'}) as owner, Buffer(**options) as buffer:
+    with GraphWriter(**options, direct_writers={'odom': 'map'}), Buffer(**options) as buffer:
         args = {} if mode is None else {'mode': mode}
         broadcaster = TransformBroadcaster(node, 20, shm_namespace=options['shm_namespace'], **args)
         assert broadcaster.pub_tf.topic_name == '/tf'
@@ -68,7 +68,6 @@ def test_mixed_batch_preserves_ros_message_and_requested_order(node, mode, visib
         assert seen[0].transforms == [delegated, ordinary]
         assert buffer.can_transform('map', 'odom', 10)
         assert not buffer.can_transform('odom', 'base', 10)
-        owner.heartbeat()
 
 
 def test_shm_only_creates_no_ros_publisher_and_reopens_a_changed_edge(node):

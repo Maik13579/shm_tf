@@ -6,7 +6,7 @@ Include [`shm_tf_c/shm_tf.h`](../../shm_tf_c/include/shm_tf_c/shm_tf.h) and link
 Zero-initialize option structs for defaults. `shm_tf_namespace_options`
 selects the namespace, prefix, and domain. Set `use_domain_id` for an explicit
 domain, including 0. `shm_tf_writer_options` adds frame limits, default ring
-capacity, lease in milliseconds, and a shared-memory budget in bytes. Serialize
+capacity and a shared-memory budget in bytes. Serialize
 calls on each writer handle. Readers support concurrent lookups.
 
 `shm_tf_pose` holds a signed nanosecond timestamp, translation in metres,
@@ -59,10 +59,6 @@ const shm_tf_transform_update updates[] = {
 shm_tf_status results[2];
 shm_tf_status batch_status = shm_tf_writer_insert_batch(writer, updates, 2, results);
 ```
-
-### `shm_tf_writer_heartbeat(writer)`
-
-Renew the writer lease. Call it periodically even when there are no samples.
 
 ### `shm_tf_writer_reset(writer)`
 

@@ -2,7 +2,7 @@
 
 Run one shared transform graph on a Linux host without ROS or a custom
 `GraphWriter` application. The server loads static mounts, reserves direct
-rings, drains writer queues and keeps the graph heartbeat alive. C, C++, Python
+rings and drains writer queues. C, C++, Python
 and Rust clients read the same local shared memory. Lookups make no request
 to the server.
 

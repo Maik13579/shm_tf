@@ -4,8 +4,8 @@
 
 """Publish a fixed transform for the C reader example."""
 
+import signal
 import sys
-from time import sleep
 
 from shm_tf import GraphWriter, InsertStatus
 
@@ -18,9 +18,7 @@ def main(namespace):
             )
             if result.status != InsertStatus.ACCEPTED:
                 raise RuntimeError(result.status)
-            while True:
-                writer.heartbeat()
-                sleep(0.1)
+            signal.pause()
     except KeyboardInterrupt:
         pass
 

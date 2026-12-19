@@ -196,7 +196,7 @@ struct Buffer::Impl
             if (std::atomic_load_explicit(&cache->registry, acquire)) {cache->discard(token);}
             return Status::listener_unavailable;
           }
-          current = std::atomic_load_explicit(&cache->graph, acquire);
+          current = cache->pin();
           if (!current || current->token != token) {
             current.reset();
             mapped = cache->attach(token);

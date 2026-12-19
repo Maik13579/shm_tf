@@ -114,6 +114,7 @@ struct Snapshot
 struct GraphCache
 {
   GraphCache(ClientOptions config, std::string name);
+  std::shared_ptr<const Snapshot> pin() const;
   const DiscoveryHeader * discover() const;
   void discard(std::uint64_t token) const;
   std::shared_ptr<const RegistryMapping> attach(std::uint64_t token) const;
@@ -127,8 +128,18 @@ struct GraphCache
   mutable std::unique_ptr<SharedMemory> discovery_mapping;
   mutable std::atomic<const DiscoveryHeader *> discovery{nullptr};
   mutable std::shared_ptr<const RegistryMapping> registry;
-  mutable std::shared_ptr<const Snapshot> graph;
   mutable std::weak_ptr<AsyncWaiter> async_waiter;
+
+private:
+  void publish(std::shared_ptr<const Snapshot> next) const;
+
+  struct alignas(64) ReaderSlot
+  {
+    std::mutex mutex;
+    std::shared_ptr<const Snapshot> snapshot;
+  };
+  mutable std::shared_ptr<const Snapshot> graph;
+  mutable std::array<ReaderSlot, 16> readers;
 };
 
 std::shared_ptr<GraphCache> make_graph_cache(ClientOptions options);

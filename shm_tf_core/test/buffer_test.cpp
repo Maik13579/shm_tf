@@ -820,6 +820,29 @@ TEST(Buffer, MatchingHandlesShareRingMappingsAndCloseIndependently)
   EXPECT_EQ(reader_ring_mappings(writer), 2U);
 }
 
+TEST(Buffer, ClearingSharedCacheReleasesAllReaderSlotsButKeepsLiveObservations)
+{
+  Config config;
+  GraphWriter writer(config.writer);
+  ASSERT_EQ(writer.insert("map", "sensor", 10, x(1)).status, InsertStatus::accepted);
+  Buffer first(config.reader), second(config.reader);
+  ASSERT_TRUE(first.lookupTransform("map", "sensor", 10));
+  auto pending = std::async(std::launch::async, [&] {
+      return second.observeLookup("map", "sensor", 20);
+    }).get();
+  ASSERT_TRUE(pending.retryable);
+  ASSERT_TRUE(pending.snapshot);
+  ASSERT_TRUE(first.lookupTransform("map", "sensor", 10));
+  EXPECT_EQ(reader_ring_mappings(writer), 1U);
+
+  first.clearCache();
+  EXPECT_EQ(reader_ring_mappings(writer), 1U);
+  pending.snapshot.reset();
+  EXPECT_EQ(reader_ring_mappings(writer), 0U);
+  EXPECT_EQ(reader_ring_mappings(writer, "_registry"), 0U);
+  EXPECT_TRUE(second.lookupTransform("map", "sensor", 10));
+}
+
 TEST(Buffer, PrivateBackendKeepsItsOwnRingMappingAndCacheInvalidation)
 {
   Config config;

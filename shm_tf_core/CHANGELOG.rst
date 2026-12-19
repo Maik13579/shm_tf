@@ -4,6 +4,8 @@ Changelog for package shm_tf_core
 
 Forthcoming
 -----------
+* Reduce contention between lookup threads sharing a graph snapshot by
+  distributing reference counts across 16 process-local reader slots.
 * Avoid duplicate ring wakeups when a graph commit publishes a new
   or reparented transform.
 * Check cached transform availability without composing poses. Use

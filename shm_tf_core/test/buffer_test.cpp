@@ -87,6 +87,38 @@ TEST(Buffer, IdentityBeforeFrameRegistration)
   EXPECT_TRUE(registered.pose.matrix().isIdentity());
 }
 
+TEST(Buffer, RechecksFrameNamesAcrossCollisionsNamespacesAndRestarts)
+{
+  Config first, second;
+  auto writer = std::make_unique<GraphWriter>(first.writer);
+  GraphWriter other(second.writer);
+  Buffer a(first.reader), b(second.reader);
+  writer->insert("map", "left", 1, x(1));
+  writer->insert("map", "rear", 1, x(2));
+  other.insert("map", "rear", 1, x(3));
+  other.insert("map", "left", 1, x(4));
+
+  // Same-length names share a hint slot. The two graphs assign opposite IDs.
+  for (int i = 0; i < 2; ++i) {
+    EXPECT_DOUBLE_EQ(a.lookupTransform("map", "left", 1).pose.translation.x(), 1);
+    EXPECT_DOUBLE_EQ(a.lookupTransform("map", "rear", 1).pose.translation.x(), 2);
+    EXPECT_DOUBLE_EQ(b.lookupTransform("map", "rear", 1).pose.translation.x(), 3);
+    EXPECT_DOUBLE_EQ(b.lookupTransform("map", "left", 1).pose.translation.x(), 4);
+  }
+
+  writer.reset();
+  GraphWriter replacement(first.writer);
+  replacement.insert("new", "base", 1, x(5));
+  const auto missing = a.inspectLookup("map", "left", 1);
+  EXPECT_EQ(missing.result.status, Status::unknown_frame);
+  EXPECT_TRUE(missing.unknown_target);
+  EXPECT_TRUE(missing.unknown_source);
+  EXPECT_FALSE(a.canTransform("map", "left", 1));
+  replacement.insert("map", "left", 1, x(6));
+  ASSERT_TRUE(a.canTransform("map", "left", 1));
+  EXPECT_DOUBLE_EQ(a.lookupTransform("map", "left", 1).pose.translation.x(), 6);
+}
+
 TEST(Buffer, WatchesPathChangesAndListenerRestart)
 {
   for (const bool use_waitv : {false, true}) {

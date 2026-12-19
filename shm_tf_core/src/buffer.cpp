@@ -29,6 +29,19 @@ constexpr std::chrono::milliseconds interrupt_check_interval{200};
 
 enum class WaitKind {lookup, graph_change, transform_change};
 
+// Only cache IDs. Check the name in the current snapshot before reuse, even
+// when two namespaces or listener generations assign the same ID.
+using FrameHints = std::array<FrameId, 8>;
+thread_local FrameHints target_hints{}, source_hints{};
+
+FrameId find_frame(const detail::FrameTable & frames, std::string_view name, FrameHints & hints)
+{
+  auto & id = hints[name.size() % hints.size()];
+  if (id && id < frames.size() && frames[id].info.name == name) {return id;}
+  id = frames.find(name);
+  return id;
+}
+
 FrameHandle resolve(const Snapshot * snapshot, std::string_view name)
 {
   if (!snapshot) {return {};}
@@ -270,14 +283,15 @@ struct Buffer::Impl
   {
     return run([&](Attempt & attempt) -> Result {
         if (inspection) {*inspection = {};}
-        const auto to = resolve(&attempt.snapshot, target);
+        const auto & frames = attempt.snapshot.frames;
+        const auto to = find_frame(frames, target, target_hints);
         if (target == source && detail::valid_frame_name(target)) {
           // A message expressed in the fixed frame needs no TF edge. This lets
           // RViz display a map while localization is still waiting for a pose.
           if constexpr (check_only) {return {Status::ok};}
-          return to ? attempt.lookup(to.id, to.id, stamp) : Result{Status::ok, {}, stamp};
+          return to ? attempt.lookup(to, to, stamp) : Result{Status::ok, {}, stamp};
         }
-        const auto from = resolve(&attempt.snapshot, source);
+        const auto from = find_frame(frames, source, source_hints);
         if (!to || !from) {
           if (inspection) {
             inspection->unknown_target = !to;
@@ -285,9 +299,9 @@ struct Buffer::Impl
           }
           return {Status::unknown_frame};
         }
-        if constexpr (check_only) {return {attempt.available(to.id, from.id, stamp)};}
+        if constexpr (check_only) {return {attempt.available(to, from, stamp)};}
         attempt.inspection = inspection;
-        return attempt.lookup(to.id, from.id, stamp);
+        return attempt.lookup(to, from, stamp);
       }, timeout, cancellation, check, observation);
   }
 

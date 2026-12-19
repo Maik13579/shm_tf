@@ -82,12 +82,19 @@ def _header_time_ns(stamp):
 class _RosFuture(Future):
     """Serialize external cancellation and native completion."""
 
-    def __init__(self, executor):
+    def __init__(self, executor, reader):
         super().__init__(executor=executor)
+        self._reader = reader
         self._completion_lock = threading.RLock()
 
     def cancel(self):
         with self._completion_lock:
+            # Without an executor, cancel() invokes application callbacks inline.
+            # A callback may immediately reuse this request's slot.
+            if not self.done() and not self.cancelled():
+                reader = self._reader()
+                if reader is not None:
+                    reader._cancel_wait(self)
             return super().cancel()
 
     def complete(self, result, error):
@@ -386,7 +393,8 @@ class Buffer(NativeBuffer, BufferInterface):
             loop = None
         node = self._node
         executor = node.executor if node is not None else None
-        future = loop.create_future() if loop is not None else _RosFuture(executor)
+        reader = weakref.ref(self)
+        future = loop.create_future() if loop is not None else _RosFuture(executor, reader)
 
         try:
             result = initial()
@@ -397,14 +405,15 @@ class Buffer(NativeBuffer, BufferInterface):
             if timeout_ns <= 0:
                 raise TimeoutException('transform lookup timed out')
             request = _Wait(future, loop, executor, target, source, started + timeout_ns, wait)
-            reader = weakref.ref(self)
+            # ROS futures handle cancellation directly, avoiding an extra executor
+            # task for every successful lookup. asyncio owns its future type.
+            if loop is not None:
+                def cancel_if_needed(finished):
+                    owner = reader()
+                    if owner is not None and finished.cancelled():
+                        owner._cancel_wait(finished)
 
-            def cancel_if_needed(finished):
-                owner = reader()
-                if owner is not None and finished.cancelled():
-                    owner._cancel_wait(finished)
-
-            future.add_done_callback(cancel_if_needed)
+                future.add_done_callback(cancel_if_needed)
             with self._pending_lock:
                 if self._closed or len(self._pending) >= _MAX_PENDING:
                     raise LookupException('shm_tf cannot accept another pending transform request')

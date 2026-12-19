@@ -29,6 +29,8 @@ without ROS.
 
 [Direct writers](docs/direct-writers.md) · [Transform writers](docs/transform-writers.md) · [One robot, multiple PCs](docs/distributed.md) · [Two-PC example](docs/examples/README.md)
 
+With 32 C++ clients on one ROS 2 Jazzy host, `shm_tf` and standard TF2 each served 3,200 latest lookups/s. Total memory was **89.4 MiB PSS** for `shm_tf` and **224.7 MiB PSS** for standard TF2. CPU use was **0.174** and **0.773 cores**, respectively. [Benchmark setup and results](shm_tf_benchmarks/README.md)
+
 ## Packages
 
 ### Native packages

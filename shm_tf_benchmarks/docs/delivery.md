@@ -64,27 +64,25 @@ transport, once in each order. The table averages each run's reported
 percentiles across remote readers and both runs. CPU savings use the two
 mean total CPU values.
 
-| Hosts | Hz | Send p50 (µs) | Remote p50 (µs) | Remote p99 (µs) | Total CPU (% of one core) | CPU saved |
-| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 2 | 50 | 109.7 / 18.6 | 421 / 343 | 703 / 604 | 2.82 / 1.57 | 44% |
-| 2 | 100 | 115.2 / 15.3 | 363 / 356 | 686 / 627 | 5.31 / 2.79 | 48% |
-| 2 | 500 | 63.3 / 8.3 | 267 / 253 | 561 / 497 | 17.54 / 8.78 | 50% |
-| 2 | 1000 | 31.0 / 6.4 | 138 / 141 | 365 / 453 | 19.32 / 12.16 | 37% |
-| 4 | 50 | 140.2 / 17.0 | 420 / 385 | 724 / 633 | 4.89 / 2.37 | 52% |
-| 4 | 100 | 121.8 / 19.1 | 389 / 406 | 689 / 692 | 9.14 / 4.89 | 47% |
-| 4 | 500 | 61.9 / 9.4 | 256 / 282 | 522 / 568 | 28.65 / 15.26 | 47% |
-| 4 | 1000 | 41.3 / 8.8 | 144 / 182 | 382 / 406 | 36.41 / 21.95 | 40% |
+| Hosts |   Hz | Send p50 (µs) | Remote p50 (µs) | Remote p99 (µs) | Total CPU (% of one core) | CPU saved |
+| ----: | ---: | ------------: | --------------: | --------------: | ------------------------: | --------: |
+|     2 |   50 |  158.7 / 22.0 |       464 / 428 |       729 / 714 |               3.29 / 1.74 |       47% |
+|     2 |  100 |  135.0 / 20.7 |       445 / 353 |       702 / 626 |               5.89 / 3.00 |       49% |
+|     2 |  500 |   53.7 / 10.6 |       267 / 246 |       540 / 580 |              15.71 / 9.45 |       40% |
+|     2 | 1000 |    39.6 / 5.8 |       198 / 168 |       427 / 487 |             22.79 / 11.47 |       50% |
+|     4 |   50 |  172.9 / 22.7 |       480 / 454 |       729 / 726 |               5.43 / 2.79 |       48% |
+|     4 |  100 |  157.0 / 19.9 |       457 / 396 |       714 / 646 |              10.14 / 4.80 |       53% |
+|     4 |  500 |    54.5 / 8.5 |       262 / 296 |       525 / 568 |             25.73 / 14.77 |       43% |
+|     4 | 1000 |    48.0 / 8.5 |       167 / 159 |       382 / 416 |             37.76 / 21.02 |       44% |
 
 Each transport delivered all 66,000 expected remote samples. Over 33,000
-scheduled sends per transport, seven DDS sends and one relay send started
-at least one period late. The largest observed remote delays were 3.88 ms
-with DDS and 1.60 ms with the relay.
+scheduled sends per transport, five DDS sends and one relay send started
+at least one period late. The largest observed remote delays were 3.01 ms
+with DDS and 2.65 ms with the relay.
 
-The relay consistently reduced CPU use and time in the broadcaster. Remote
-delivery depended on the workload. At four hosts and 100 Hz, the relay cut
-the median call from 122 µs to 19 µs while remote p99 stayed near 690 µs
-for both paths. At four hosts and 1,000 Hz, DDS reached readers 38 µs sooner
-at the median. Measure on the target robot before choosing based on latency.
+At four hosts and 100 Hz, the relay cut the median broadcaster call from
+157 µs to 20 µs. Remote p99 was 714 µs with DDS and 646 µs with the relay.
+Measure on the target robot before choosing based on latency.
 
 ## Reproduce the comparison
 

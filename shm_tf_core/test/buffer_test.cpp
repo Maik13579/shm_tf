@@ -14,6 +14,7 @@
 #include <thread>
 #include <unistd.h>
 
+#include "shm_tf_core/async_waiter.hpp"
 #include "shm_tf_core/buffer.hpp"
 #include "shm_tf_core/transform_writer.hpp"
 
@@ -57,6 +58,29 @@ std::size_t reader_ring_mappings(const GraphWriter & writer, const char * kind =
   return count;
 }
 }  // namespace
+
+TEST(Buffer, CompletedRequestReleasesItsWaiterWithoutAnotherWake)
+{
+  if (!AsyncWaiter::supported()) {GTEST_SKIP() << "Requires futex_waitv";}
+  Config config;
+  Buffer buffer(config.reader);
+  auto waiter = buffer.asyncWaiter();
+  ASSERT_TRUE(waiter);
+  std::weak_ptr<AsyncWaiter> lifetime = waiter;
+  // Like the ROS adapter, the completion keeps the waiter alive until delivery.
+  auto completed = std::make_shared<std::promise<void>>();
+  auto ready = completed->get_future();
+  ASSERT_TRUE(waiter->add(AsyncWaiter::nextId(), Deadline::max(),
+      [] {return Buffer::LookupObservation{};},
+      [waiter, completed](auto) {completed->set_value();}));
+  waiter.reset();
+  ASSERT_EQ(ready.wait_for(2s), std::future_status::ready);
+  const auto deadline = std::chrono::steady_clock::now() + 2s;
+  while (!lifetime.expired() && std::chrono::steady_clock::now() < deadline) {
+    std::this_thread::sleep_for(1ms);
+  }
+  EXPECT_TRUE(lifetime.expired());
+}
 
 TEST(Buffer, IdentityBeforeFrameRegistration)
 {

@@ -76,8 +76,11 @@ struct Queue
   std::unordered_map<AsyncWaiter::Id, std::shared_ptr<Request>> requests;
   bool stopping{}, fallback{}, refresh{};
 
-  void finish(const std::shared_ptr<Request> & request, std::optional<Result> result)
+  void finish(std::shared_ptr<Request> & entry, std::optional<Result> result)
   {
+    // A completion can own this waiter. Release it outside the lock before the
+    // worker sleeps again, even if this was the last request in the queue.
+    auto request = std::move(entry);
     {
       std::lock_guard lock(mutex);
       if (requests.erase(request->id) == 0) {return;}
@@ -109,7 +112,7 @@ struct Queue
 
       auto deadline = Deadline::max();
       bool needs_discovery = false;
-      for (const auto & request : pending) {
+      for (auto & request : pending) {
         auto & current = request->observed;
         const bool expired = request->deadline <= std::chrono::steady_clock::now();
         if (expired || recheck || !current || current->needs_discovery ||
@@ -160,7 +163,7 @@ struct Queue
             pending.push_back(request);
           }
         }
-        for (const auto & request : pending) {finish(request, std::nullopt);}
+        for (auto & request : pending) {finish(request, std::nullopt);}
         return;
       }
     }

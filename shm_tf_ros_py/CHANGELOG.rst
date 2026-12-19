@@ -4,6 +4,8 @@ Changelog for package shm_tf_ros_py
 
 Forthcoming
 -----------
+* Cancel pending ROS waits directly without scheduling an extra executor
+  task on successful completion.
 * Exercise mixed transform batches in the broadcaster test without
   renewing the graph owner's lease.
 

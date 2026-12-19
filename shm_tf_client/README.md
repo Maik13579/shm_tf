@@ -159,18 +159,18 @@ woke at the same rate. All 500 queries per lookup mode completed without errors
 or missed slots. The measurements below are from one run on an Intel Core
 i5-12500H with ROS 2 Jazzy and Cyclone DDS.
 
-| Client | Median | p99 | Client CPU | Client PSS | Total PSS |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| C++ empty | — | — | 0.18% | 5.9 MiB | 23.4 MiB |
-| C++ direct | 25 µs | 56 µs | 0.31% | 7.5 MiB | 24.1 MiB |
-| C++ service | 626 µs | 1,082 µs | 1.73% | 6.3 MiB | 29.6 MiB |
-| Python empty | — | — | 0.34% | 39.8 MiB | 58.3 MiB |
-| Python direct | 223 µs | 501 µs | 1.41% | 46.4 MiB | 64.5 MiB |
-| Python service | 1,287 µs | 2,052 µs | 5.70% | 44.4 MiB | 68.5 MiB |
+| Client         |   Median |      p99 | Client CPU | Client PSS | Total PSS |
+| -------------- | -------: | -------: | ---------: | ---------: | --------: |
+| C++ empty      |        — |        — |      0.19% |    6.4 MiB |  25.3 MiB |
+| C++ direct     |    26 µs |    46 µs |      0.31% |    8.4 MiB |  26.2 MiB |
+| C++ service    |   813 µs | 1,292 µs |      2.12% |    6.6 MiB |  31.3 MiB |
+| Python empty   |        — |        — |      0.36% |   41.4 MiB |  61.1 MiB |
+| Python direct  |   239 µs |   459 µs |      1.53% |   48.8 MiB |  68.3 MiB |
+| Python service | 1,593 µs | 2,223 µs |      6.58% |   45.9 MiB |  71.4 MiB |
 
 CPU is a percentage of one core. PSS apportions shared pages across processes.
 Total PSS includes the publisher, listener, client and any provider. The provider
-used about 8 MiB PSS. Each service client used slightly less memory in this run,
+used 8.3–8.5 MiB PSS. Each service client used slightly less memory in this run,
 but total memory increased for a single client. Remote lookups also incur
 network latency.
 

@@ -4,6 +4,8 @@ Changelog for package shm_tf_core
 
 Forthcoming
 -----------
+* Release completed async requests before the worker sleeps so the last
+  completion can release its waiter.
 * Reduce contention between lookup threads sharing a graph snapshot by
   distributing reference counts across 16 process-local reader slots.
 * Avoid duplicate ring wakeups when a graph commit publishes a new

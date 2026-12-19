@@ -208,20 +208,20 @@ Received KiB/s includes the two explicit names in this mode.
 
 One five-second Release run per configuration on an Intel Core i5-12500H.
 Ranges show the lowest and highest per-receiver results. All 33,000 expected
-remote deliveries arrived. The largest individual delay was 3.23 ms.
+remote deliveries arrived. The largest individual delay was 1.25 ms.
 Loopback measures local processing and scheduling. A physical network adds
 its own latency and jitter.
 
-| Hosts | Hz | Local p50 (µs) | Remote p50 (µs) | Remote p99 (µs) | Sender CPU | CPU per receiver |
-| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 2 | 50 | 65 | 383 | 663 | 0.73% | 0.28% |
-| 2 | 100 | 78 | 351 | 658 | 1.26% | 0.46% |
-| 2 | 500 | 46 | 302 | 603 | 4.24% | 1.68% |
-| 2 | 1000 | 48 | 145 | 445 | 5.51% | 1.90% |
-| 4 | 50 | 139 | 407–432 | 660–726 | 0.83% | 0.26–0.28% |
-| 4 | 100 | 74 | 391–444 | 660–691 | 1.47% | 0.46–0.52% |
-| 4 | 500 | 16 | 233–268 | 505–564 | 4.07% | 1.56–1.74% |
-| 4 | 1000 | 28 | 158–167 | 389–401 | 6.78% | 2.03–2.24% |
+| Hosts |   Hz | Local p50 (µs) | Remote p50 (µs) | Remote p99 (µs) | Sender CPU | CPU per receiver |
+| ----: | ---: | -------------: | --------------: | --------------: | ---------: | ---------------: |
+|     2 |   50 |             64 |             365 |             658 |      0.77% |            0.29% |
+|     2 |  100 |            132 |             405 |             657 |      1.56% |            0.56% |
+|     2 |  500 |            113 |             315 |             595 |      4.81% |            1.80% |
+|     2 | 1000 |             45 |             187 |             506 |      6.17% |            2.53% |
+|     4 |   50 |             79 |         357–398 |         630–656 |      0.86% |       0.29–0.30% |
+|     4 |  100 |             63 |         364–412 |         647–678 |      1.59% |       0.51–0.54% |
+|     4 |  500 |             49 |         233–283 |         531–554 |      4.46% |       1.52–1.93% |
+|     4 | 1000 |             32 |         153–185 |         383–404 |      7.28% |       2.24–2.70% |
 
 ## Delivery and failure behaviour
 

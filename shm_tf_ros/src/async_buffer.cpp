@@ -8,6 +8,7 @@
 #include "buffer_internal.hpp"
 
 #include <algorithm>
+#include <array>
 #include <condition_variable>
 #include <limits>
 #include <mutex>
@@ -65,19 +66,28 @@ private:
 
 thread_local const AsyncScope * AsyncScope::current_ = nullptr;
 
+struct CallbackExecutor
+{
+  Timer::SharedPtr timer;
+  bool batch = false;
+};
+
 // Rolling bundles the same two node interfaces into a single constructor argument.
 template<typename TimerType = tf2_ros::CreateTimerROS>
-Timer::SharedPtr make_ros_timer(rclcpp::node_interfaces::NodeBaseInterface::SharedPtr base,
+CallbackExecutor make_ros_timer(rclcpp::node_interfaces::NodeBaseInterface::SharedPtr base,
   rclcpp::node_interfaces::NodeTimersInterface::SharedPtr timers,
   rclcpp::CallbackGroup::SharedPtr group = {})
 {
+  if (!group) {group = base->get_default_callback_group();}
+  const bool batch = group && group->type() == rclcpp::CallbackGroupType::MutuallyExclusive;
   if constexpr (std::is_constructible_v<TimerType, decltype(base), decltype(timers),
     decltype(group)>)
   {
-    return std::make_shared<TimerType>(std::move(base), std::move(timers), std::move(group));
+    return {std::make_shared<TimerType>(std::move(base), std::move(timers), std::move(group)), batch};
   } else {
-    return std::make_shared<TimerType>(
-      typename TimerType::RequiredInterfaces{std::move(base), std::move(timers)}, std::move(group));
+    return {std::make_shared<TimerType>(
+      typename TimerType::RequiredInterfaces{std::move(base), std::move(timers)},
+      std::move(group)), batch};
   }
 }
 
@@ -107,6 +117,24 @@ void remove_timer(const Timer::SharedPtr & timer, tf2_ros::TimerHandle handle) n
   }
 }
 
+// Pending requests own the one-shot timer. Cancelling the last one removes
+// it even if cancellation raced with createTimer() publishing its handle.
+struct TimerBatch
+{
+  explicit TimerBatch(Timer::SharedPtr owner) : timer(std::move(owner)) {}
+
+  ~TimerBatch()
+  {
+    if (id && !closed) {remove_timer(timer, *id);}
+  }
+
+  Timer::SharedPtr timer;
+  std::optional<tf2_ros::TimerHandle> id;
+  std::array<Handle, 32> handles;
+  std::size_t count{};
+  bool closed{};
+};
+
 struct Request
 {
   std::promise<Message> promise;
@@ -118,9 +146,8 @@ struct Request
   shm_tf::Timestamp stamp{};
   shm_tf::Deadline deadline;
   std::atomic<bool> resolved{false};
-  Timer::SharedPtr executor;
-  Timer::SharedPtr timer;
-  std::optional<tf2_ros::TimerHandle> timer_handle;
+  CallbackExecutor executor;
+  std::shared_ptr<TimerBatch> batch;
 
   void resolve(const Result & result)
   {
@@ -150,7 +177,8 @@ struct Buffer::AsyncState : std::enable_shared_from_this<AsyncState>
   std::mutex mutex;
   std::condition_variable done;
   std::unordered_map<Handle, std::shared_ptr<Request>> pending;
-  Timer::SharedPtr executor_timer;
+  CallbackExecutor executor;
+  std::weak_ptr<TimerBatch> collecting;
   std::shared_ptr<shm_tf::AsyncWaiter> waiter;
   std::size_t workers{};
   std::size_t dispatches{};
@@ -197,49 +225,66 @@ struct Buffer::AsyncState : std::enable_shared_from_this<AsyncState>
     SHM_TF_TRACE(async_callback_end, handle);
   }
 
+  void dispatch(const std::shared_ptr<TimerBatch> & batch, std::optional<tf2_ros::TimerHandle> id)
+  {
+    {
+      // Freeze the list before calling user code. Each delivery still checks
+      // pending so a callback can cancel a sibling or destroy the buffer.
+      std::lock_guard lock(mutex);
+      if (batch->closed) {return;}
+      batch->closed = true;
+    }
+    if (id) {remove_timer(batch->timer, *id);}
+    for (std::size_t i = 0; i < batch->count; ++i) {
+      if (id) {deliver(batch->handles[i]);} else {cancel(batch->handles[i]);}
+    }
+  }
+
   void schedule(Handle handle)
   {
-    Timer::SharedPtr timer;
+    std::shared_ptr<TimerBatch> batch;
     {
       std::lock_guard lock(mutex);
       auto found = pending.find(handle);
       if (found == pending.end()) {return;}
-      // Futures without a callback need no executor dispatch.
-      timer = found->second->callback ? found->second->executor : nullptr;
-      if (timer) {++dispatches;}
+      auto & request = *found->second;
       SHM_TF_TRACE(async_ready, handle);
+      // Futures without a callback need no executor dispatch.
+      if (request.callback && request.executor.timer) {
+        if (request.executor.batch) {batch = collecting.lock();}
+        if (!batch || batch->closed) {
+          batch = std::make_shared<TimerBatch>(request.executor.timer);
+          if (request.executor.batch) {collecting = batch;}
+        }
+        request.batch = batch;
+        batch->handles[batch->count++] = handle;
+        if (batch->count == batch->handles.size()) {collecting.reset();}
+        if (batch->count > 1) {return;}
+        ++dispatches;
+      }
     }
-    if (!timer) {
+    if (!batch) {
       deliver(handle);
       return;
     }
-    const ActiveDispatch dispatch{*this};
+    const ActiveDispatch dispatching{*this};
     const auto weak_state = weak_from_this();
-    const std::weak_ptr<Timer> weak_timer = timer;
-    tf2_ros::TimerHandle timer_handle;
+    const std::weak_ptr<TimerBatch> weak_batch = batch;
     try {
       // The timer is a one-shot executor handoff. Transform availability is
       // detected in the native futex wait, before creating this timer.
-      timer_handle = timer->createTimer(std::make_shared<rclcpp::Clock>(RCL_STEADY_TIME), 1ns,
-          [weak_state, weak_timer, handle](tf2_ros::TimerHandle id) {
-            if (const auto owner = weak_timer.lock()) {remove_timer(owner, id);}
-            if (const auto state = weak_state.lock()) {state->deliver(handle);}
+      batch->id = batch->timer->createTimer(std::make_shared<rclcpp::Clock>(RCL_STEADY_TIME), 1ns,
+          [weak_state, weak_batch](tf2_ros::TimerHandle id) {
+            const auto state = weak_state.lock();
+            const auto ready = weak_batch.lock();
+            if (state && ready) {state->dispatch(ready, id);}
           });
     } catch (const std::exception & error) {
       RCLCPP_DEBUG(rclcpp::get_logger("shm_tf_ros"), "TF callback executor stopped: %s", error.what());
-      cancel(handle);
-      return;
+      dispatch(batch, std::nullopt);
     }
-    {
-      std::lock_guard lock(mutex);
-      const auto found = pending.find(handle);
-      if (found != pending.end()) {
-        found->second->timer = timer;
-        found->second->timer_handle = timer_handle;
-        return;
-      }
-    }
-    remove_timer(timer, timer_handle);
+    // Finish any cancellation cleanup before stop() sees this dispatch exit.
+    batch.reset();
   }
 
   void cancel(Handle handle)
@@ -255,7 +300,7 @@ struct Buffer::AsyncState : std::enable_shared_from_this<AsyncState>
     }
     SHM_TF_TRACE(async_cancelled, handle);
     request->cancel();
-    if (request->timer_handle) {remove_timer(request->timer, *request->timer_handle);}
+    request->batch.reset();
   }
 
   void start_dedicated(const std::shared_ptr<Request> & request,
@@ -332,7 +377,7 @@ struct Buffer::AsyncState : std::enable_shared_from_this<AsyncState>
     native.close();
     for (const auto & [handle, request] : cancelled) {
       (void)handle;
-      if (request->timer_handle) {remove_timer(request->timer, *request->timer_handle);}
+      request->batch.reset();
     }
     if (!AsyncScope::contains(this)) {
       std::unique_lock lock(mutex);
@@ -376,7 +421,7 @@ Buffer::Buffer(rclcpp::node_interfaces::NodeBaseInterface::SharedPtr base,
   rclcpp::CallbackGroup::SharedPtr group)
 : Buffer(std::move(options), base->get_context())
 {
-  setCreateTimerInterface(make_ros_timer(base, std::move(timers), std::move(group)));
+  async_->executor = make_ros_timer(base, std::move(timers), std::move(group));
   bind_shutdown(base->get_context());
 }
 
@@ -391,8 +436,8 @@ Buffer::Buffer(rclcpp::Clock::SharedPtr clock, tf2::Duration, rclcpp::Node::Shar
     if (context->is_valid()) {bind_shutdown(std::move(context));}
     return;
   }
-  setCreateTimerInterface(make_ros_timer(
-      node->get_node_base_interface(), node->get_node_timers_interface()));
+  async_->executor = make_ros_timer(
+    node->get_node_base_interface(), node->get_node_timers_interface());
   std::weak_ptr<const shm_tf::Buffer> reader = native_;
   frames_service_ = create_frame_service(*node,
       [reader](const tf2_msgs::srv::FrameGraph::Request::SharedPtr,
@@ -413,7 +458,8 @@ Buffer::~Buffer()
 void Buffer::setCreateTimerInterface(Timer::SharedPtr timer)
 {
   std::lock_guard lock(async_->mutex);
-  async_->executor_timer = std::move(timer);
+  // Custom timers do not expose the callback group. Keep their handoffs independent.
+  async_->executor = {std::move(timer), false};
 }
 
 Future Buffer::waitForTransform(const std::string & target, const std::string & source,
@@ -490,13 +536,13 @@ Future Buffer::wait(const std::string & target, const std::string & source,
     if (state->closing || state->workers >= max_pending || state->pending.size() >= max_pending) {
       throw tf2::LookupException("shm_tf cannot accept another pending transform request");
     }
-    request->executor = state->executor_timer;
+    request->executor = state->executor;
     state->pending.emplace(handle, request);
     SHM_TF_TRACE(async_request, handle, stamp, target.c_str(), source.c_str());
     try {
       // A direct application callback may block or wait on another future. Keep it
       // on its own thread so it cannot stall lookups for the shared backend.
-      if (request->executor || !request->callback) {
+      if (request->executor.timer || !request->callback) {
         if (!state->waiter) {state->waiter = native->asyncWaiter();}
         if (state->waiter && state->waiter->add(handle, request->deadline,
             [native, request] {

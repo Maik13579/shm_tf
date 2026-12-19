@@ -67,14 +67,22 @@ TEST(Ring, LayoutAndPolicy)
   for (auto time : {20, 30, 40, 50, 60}) {writer.insert(sample(time));}
   EXPECT_EQ(view.lookup(20, result), Status::past);
   EXPECT_EQ(view.lookup(30, result), Status::ok);
-  EXPECT_EQ(view.lookup(47, result, 0), Status::ok);
+  SearchCursor cursor;
+  std::uint64_t selected{};
+  ASSERT_EQ(view.lookup(40, result, 0, &cursor, &selected), Status::ok);
+  EXPECT_EQ(selected, 4U);
+  EXPECT_EQ(result.timestamp, 40);
+  ASSERT_EQ(view.lookup(40, result, 0, &cursor), Status::ok);
+  EXPECT_EQ(view.lookup(47, result, 0, &cursor), Status::ok);
   EXPECT_DOUBLE_EQ(result.pose.translation.x(), 47.0);
   EXPECT_EQ(writer.insert(sample(70, 3)), InsertStatus::accepted);
   EXPECT_EQ(view.lookup(65, result), Status::ok);
   EXPECT_EQ(result.parent, 2U);
   EXPECT_DOUBLE_EQ(result.pose.translation.x(), 60.0);
   const auto previous = view.header->latest.load();
+  const auto wakes = writer.wake_calls();
   writer.reset();
+  EXPECT_EQ(writer.wake_calls(), wakes + 1);
   EXPECT_EQ(view.lookup(0, result), Status::empty);
   ASSERT_EQ(writer.insert(sample(5)), InsertStatus::accepted);
   EXPECT_GT(view.header->latest.load(), previous);

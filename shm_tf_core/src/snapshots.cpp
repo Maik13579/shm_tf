@@ -70,10 +70,40 @@ std::shared_ptr<GraphCache> make_graph_cache(ClientOptions options)
   return cache;
 }
 
+std::shared_ptr<const Snapshot> GraphCache::pin() const
+{
+  static std::atomic<unsigned> next{};
+  thread_local const unsigned index = next.fetch_add(1, std::memory_order_relaxed);
+  auto & slot = readers[index % readers.size()];
+  std::lock_guard lock(slot.mutex);
+  if (!slot.snapshot) {
+    auto current = std::atomic_load_explicit(&graph, acquire);
+    if (!current) {return {};}
+
+    // Alias the same snapshot with a separate reference count per slot.
+    // Keep the control blocks on separate cache lines under concurrent reads.
+    struct alignas(64) Owner {std::shared_ptr<const Snapshot> snapshot;};
+    auto owner = std::make_shared<Owner>();
+    owner->snapshot = std::move(current);
+    slot.snapshot = {owner, owner->snapshot.get()};
+  }
+  return slot.snapshot;
+}
+
+void GraphCache::publish(std::shared_ptr<const Snapshot> next) const
+{
+  // Callers hold graph_mutex. Readers release the slot lock before any refresh.
+  std::atomic_store_explicit(&graph, std::move(next), release);
+  for (auto & slot : readers) {
+    std::lock_guard lock(slot.mutex);
+    slot.snapshot.reset();
+  }
+}
+
 void GraphCache::clear()
 {
   std::lock_guard lock(graph_mutex);
-  std::atomic_store_explicit(&graph, std::shared_ptr<const Snapshot>{}, release);
+  publish({});
   std::atomic_store_explicit(&registry, std::shared_ptr<const RegistryMapping>{}, release);
 }
 
@@ -102,7 +132,7 @@ void GraphCache::discard(std::uint64_t token) const
   std::lock_guard lock(graph_mutex);
   const auto * mapped = discovery.load(acquire);
   if (!mapped || mapped->state.load(acquire) != token) {return;}
-  std::atomic_store_explicit(&graph, std::shared_ptr<const Snapshot>{}, release);
+  publish({});
   std::atomic_store_explicit(&registry, std::shared_ptr<const RegistryMapping>{}, release);
 }
 
@@ -123,7 +153,7 @@ std::shared_ptr<const RegistryMapping> GraphCache::attach(std::uint64_t token) c
     throw;
   }
   std::atomic_store_explicit(&registry, current, release);
-  std::atomic_store_explicit(&graph, std::shared_ptr<const Snapshot>{}, release);
+  publish({});
   return current;
 }
 
@@ -171,7 +201,7 @@ std::shared_ptr<const Snapshot> GraphCache::refresh(const std::shared_ptr<const 
       }
     }
   }
-  std::atomic_store_explicit(&graph, std::shared_ptr<const Snapshot>(fresh), release);
+  publish(fresh);
   return fresh;
 }
 

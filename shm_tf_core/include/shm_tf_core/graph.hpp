@@ -146,8 +146,8 @@ private:
   friend class detail::QueueWorker;
   std::unique_lock<std::mutex> lock_inputs() const;
   void stop_locked() noexcept;
-  std::vector<BatchInsertion> insert_from(std::uint32_t source,
-    const std::vector<TransformUpdate> & updates);
+  void insert_from(std::uint32_t source, const std::vector<TransformUpdate> & updates,
+    std::vector<BatchInsertion> & results);
   struct Frame;
   struct Batch;
   FrameId intern(const std::string & name);

@@ -4,6 +4,11 @@ Changelog for package shm_tf_ros
 
 Forthcoming
 -----------
+* Share one executor timer across up to 32 ready transform callbacks in
+  mutually exclusive groups. Reentrant groups and custom timers retain
+  independent callback delivery.
+* Use the core availability check for ``canTransform()`` and collect
+  listener diagnostics in one pass over frame statistics.
 * Remove the listener's periodic graph heartbeat timer. After a listener
   crash, readers can still access committed transforms. Check timestamps
   when freshness matters.

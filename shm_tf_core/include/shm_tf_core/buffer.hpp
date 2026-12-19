@@ -200,11 +200,22 @@ public:
     FrameHandle source, Timestamp source_time, FrameHandle fixed, Timeout timeout = {},
     CheckInterrupt check = nullptr) const;
 
+  /// Check availability with the same status, deadlines and cancellation as a lookup.
+  Status transformStatus(std::string_view target, std::string_view source, Timestamp stamp,
+    Timeout timeout = {}, const Cancellation * cancellation = nullptr, CheckInterrupt check = nullptr) const;
+  Status transformStatus(FrameHandle target, FrameHandle source, Timestamp stamp,
+    Timeout timeout = {}, CheckInterrupt check = nullptr) const;
+  Status transformStatus(std::string_view target, Timestamp target_time,
+    std::string_view source, Timestamp source_time, std::string_view fixed, Timeout timeout = {},
+    const Cancellation * cancellation = nullptr, CheckInterrupt check = nullptr) const;
+  Status transformStatus(FrameHandle target, Timestamp target_time, FrameHandle source,
+    Timestamp source_time, FrameHandle fixed, Timeout timeout = {}, CheckInterrupt check = nullptr) const;
+
   /// Report whether the corresponding lookup succeeds.
   template<typename ... Args>
   bool canTransform(Args && ... args) const
   {
-    return static_cast<bool>(lookupTransform(std::forward<Args>(args)...));
+    return transformStatus(std::forward<Args>(args)...) == Status::ok;
   }
 
   /// Return status and pose metadata. Write the matrix only on success.

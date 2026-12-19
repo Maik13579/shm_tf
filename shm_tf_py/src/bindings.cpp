@@ -71,6 +71,27 @@ void expose_lookup(py::class_<Buffer, std::shared_ptr<Buffer>> & api)
           Buffer::Timeout(timeout), check_signals);
       }
     });
+  api.def("transform_status", [](const Buffer & buffer, const Frame & target, const Frame & source,
+    Timestamp time, Timestamp timeout) {
+      py::gil_scoped_release release;
+      if constexpr (std::is_same_v<Frame, std::string>) {
+        return buffer.transformStatus(target, source, time, Buffer::Timeout(timeout), nullptr,
+          check_signals);
+      } else {
+        return buffer.transformStatus(target, source, time, Buffer::Timeout(timeout), check_signals);
+      }
+    });
+  api.def("transform_status_full", [](const Buffer & buffer, const Frame & target, Timestamp target_time,
+    const Frame & source, Timestamp source_time, const Frame & fixed, Timestamp timeout) {
+      py::gil_scoped_release release;
+      if constexpr (std::is_same_v<Frame, std::string>) {
+        return buffer.transformStatus(target, target_time, source, source_time, fixed,
+          Buffer::Timeout(timeout), nullptr, check_signals);
+      } else {
+        return buffer.transformStatus(target, target_time, source, source_time, fixed,
+          Buffer::Timeout(timeout), check_signals);
+      }
+    });
 }
 
 py::tuple batch(const Buffer & buffer, FrameHandle target, FrameHandle source,
@@ -227,6 +248,11 @@ PYBIND11_MODULE(_native, module)
   .def_readonly("status", &Result::status)
   .def_readonly("timestamp", &Result::timestamp)
   .def("matrix", [](const Result & result) {return matrix(result.pose);})
+  .def("pose_values", [](const Result & result) {
+      const auto & t = result.pose.translation;
+      const auto & q = result.pose.rotation;
+      return py::make_tuple(t.x(), t.y(), t.z(), q.x(), q.y(), q.z(), q.w());
+    })
   .def("pose", [](const Result & result) {return pose(result.pose);});
 
   auto api = py::class_<Buffer, std::shared_ptr<Buffer>>(module, "Buffer")

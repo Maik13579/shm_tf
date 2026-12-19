@@ -239,13 +239,16 @@ Insertion GraphWriter::insert(const std::string & parent, const std::string & ch
 std::vector<BatchInsertion> GraphWriter::insert_batch(const std::vector<TransformUpdate> & updates)
 {
   auto lock = lock_inputs();
-  return insert_from(0, updates);
+  std::vector<BatchInsertion> results;
+  insert_from(0, updates, results);
+  return results;
 }
 
-std::vector<BatchInsertion> GraphWriter::insert_from(std::uint32_t source,
-  const std::vector<TransformUpdate> & updates)
+void GraphWriter::insert_from(std::uint32_t source,
+  const std::vector<TransformUpdate> & updates, std::vector<BatchInsertion> & results)
 {
-  std::vector<BatchInsertion> results(updates.size());
+  results.clear();
+  results.resize(updates.size());
   Batch batch(*this, updates.size());
   for (std::size_t i = 0; i < updates.size(); ++i) {
     const auto & update = updates[i];
@@ -256,7 +259,6 @@ std::vector<BatchInsertion> GraphWriter::insert_from(std::uint32_t source,
       results[i].error = std::current_exception();
     }
   }
-  return results;
 }
 
 Insertion GraphWriter::insert(const std::string & parent, const std::string & child,
@@ -397,6 +399,11 @@ Insertion GraphWriter::insert(const std::string & parent, const std::string & ch
     return reject(status, previous);
   }
 
+  // A graph commit signals all rings once the new topology is visible.
+  // Keep immediate wakes for ordinary samples in the published graph.
+  if (!changed && (!batch || (!batch->open && id < batch->first_new_frame))) {
+    frame.ring->signal();
+  }
   SHM_TF_TRACE(sample_published, timestamp, child.c_str(), registry_->instance_name().c_str(),
     id, changed);
   ++stats_.accepted;
@@ -465,7 +472,8 @@ void GraphWriter::reset()
   if (inputs_) {inputs_->begin_reset();}
   registry_->advance_epoch();
   for (auto & frame : frames_) {
-    if (frame.info.has_buffer) {frame.ring->reset();}
+    // commit_graph_change wakes all rings after the registry becomes stable.
+    if (frame.info.has_buffer && !frame.info.is_static) {frame.ring->clear_history();}
   }
   if (inputs_) {inputs_->end_reset();}
   ++stats_.resets;

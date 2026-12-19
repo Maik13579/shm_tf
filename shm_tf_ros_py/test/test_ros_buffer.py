@@ -19,6 +19,22 @@ import pytest
 from shm_tf_ros_py import Buffer
 
 
+def test_message_preserves_translation_and_xyzw_order():
+    from shm_tf import GraphWriter, InsertStatus
+
+    namespace = f'pose_{os.getpid()}_{time.monotonic_ns()}'
+    with GraphWriter(shm_namespace=namespace, max_frames=16) as writer, \
+            Buffer(shm_namespace=namespace) as buffer:
+        translation = (1.25, -2.5, 3.75)
+        rotation = tuple(x / 30**0.5 for x in (1, -2, 3, 4))
+        result = writer.insert('map', 'sensor', 10, translation, rotation)
+        assert result.status == InsertStatus.ACCEPTED
+        message = buffer.lookup_transform('map', 'sensor', 10)
+        t, q = message.transform.translation, message.transform.rotation
+        assert (t.x, t.y, t.z) == pytest.approx(translation)
+        assert (q.x, q.y, q.z, q.w) == pytest.approx(rotation)
+
+
 def test_ros_buffer_async_and_introspection():
     from rclpy.duration import Duration
     from rclpy.time import Time
@@ -100,6 +116,67 @@ def test_ros_buffer_async_and_introspection():
         finally:
             writer.stdin.write('stop\n')
             writer.stdin.flush()
+
+
+def test_inline_cancel_callback_can_replace_the_wait(monkeypatch):
+    monkeypatch.setattr('shm_tf_ros_py._MAX_PENDING', 1)
+    namespace = f'python_inline_{os.getpid()}_{time.monotonic_ns()}'
+    with Buffer(shm_namespace=namespace) as buffer:
+        replacements = []
+
+        def replace(_):
+            replacements.append(buffer.wait_for_transform_async('map', 'sensor', 20, timeout=5.0))
+
+        first = buffer.wait_for_transform_async('map', 'sensor', 10, timeout=5.0)
+        first.add_done_callback(replace)
+        first.cancel()
+        assert len(replacements) == 1
+        assert not replacements[0].done()
+        replacements[0].cancel()
+        assert replacements[0].cancelled()
+
+
+def test_ros_cancel_frees_pending_slot_before_executor_spins(monkeypatch):
+    import rclpy
+    from rclpy.context import Context
+    from rclpy.executors import SingleThreadedExecutor
+    from rclpy.signals import SignalHandlerOptions
+    from shm_tf import GraphWriter, InsertStatus
+
+    monkeypatch.setattr('shm_tf_ros_py._MAX_PENDING', 1)
+    namespace = f'python_cancel_{os.getpid()}_{time.monotonic_ns()}'
+    with ExitStack() as stack:
+        context = Context()
+        rclpy.init(context=context, signal_handler_options=SignalHandlerOptions.NO)
+        stack.callback(context.try_shutdown)
+        node = rclpy.create_node('shm_tf_cancel_test', context=context)
+        stack.callback(node.destroy_node)
+        executor = SingleThreadedExecutor(context=context)
+        stack.callback(executor.shutdown)
+        executor.add_node(node)
+        writer = stack.enter_context(GraphWriter(shm_namespace=namespace, max_frames=16))
+        buffer = stack.enter_context(Buffer(node=node, shm_namespace=namespace))
+
+        callbacks = []
+        first = buffer.wait_for_transform_async('map', 'sensor', 10, timeout=5.0)
+        first.add_done_callback(callbacks.append)
+        first.cancel()
+        first.cancel()
+        assert first.cancelled()
+        second = buffer.wait_for_transform_async('map', 'sensor', 20, timeout=5.0)
+        assert not second.done()
+        second.add_done_callback(callbacks.append)
+        assert not callbacks
+        result = writer.insert('map', 'sensor', 20, (2, 0, 0), (0, 0, 0, 1))
+        assert result.status == InsertStatus.ACCEPTED
+
+        deadline = time.monotonic() + 3
+        while len(callbacks) < 2 and time.monotonic() < deadline:
+            executor.spin_once(timeout_sec=0.1)
+        assert callbacks.count(first) == callbacks.count(second) == 1
+        second.cancel()
+        assert not second.cancelled()
+        assert second.result().transform.translation.x == 2
 
 
 def test_concurrent_ros_close_removes_service_once_and_finishes_a_wait():

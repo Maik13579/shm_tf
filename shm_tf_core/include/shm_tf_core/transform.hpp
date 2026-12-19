@@ -28,6 +28,8 @@ struct Pose
   Pose interpolate(const Pose & rhs, double fraction) const;
   Eigen::Vector3d apply(const Eigen::Vector3d & point) const;
   Eigen::Matrix4d matrix() const;
+  /// Check finite translation and TF2's near-unit quaternion tolerance.
+  bool valid() const;
   bool normalize();
 };
 

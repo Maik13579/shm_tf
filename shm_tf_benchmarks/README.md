@@ -6,13 +6,15 @@ Compare `shm_tf` with a standard TF2 buffer in each client and with one TF2 acti
 
 ## What the results mean
 
-With 32 C++ clients, standard TF2 and `shm_tf` both served 3,200 latest lookups/s. Total memory was **223 MiB PSS** for standard TF2 and **87 MiB PSS** for `shm_tf`. Total CPU use was **0.72** and **0.11 cores**, respectively. The test used six dynamic links at 100 Hz, two static links, and about 1.27 seconds of history per dynamic link. [Client scaling workload and results](docs/benchmarks.md#ros-client-scaling)
+With 32 C++ clients on one ROS 2 Jazzy host, `shm_tf` and standard TF2 each served 3,200 latest lookups/s. Total memory was **89.4 MiB PSS** for `shm_tf` and **224.7 MiB PSS** for standard TF2. CPU use was **0.174** and **0.773 cores**, respectively. [Client scaling workload and results](docs/benchmarks.md#ros-client-scaling)
 
-Proportional set size (PSS) divides the cost of shared pages among the processes that use them. The system totals include the publisher, clients, and any separate listener or server. With one or two clients in this workload, standard TF2 used less total memory. [CPU and memory breakdown](docs/benchmarks.md#cpu-and-memory)
+Proportional set size (PSS) divides the cost of shared pages among the processes that use them. The system totals include the publisher, clients, and any separate listener or server. Standard TF2 used less memory with one or two clients because the shared-memory listener adds a fixed cost. [CPU and memory breakdown](docs/benchmarks.md#cpu-and-memory)
 
 The TF2 action server is a useful comparison when many clients need one history. At higher request rates, check completed requests and errors alongside latency. The [fixed-client rate sweep](docs/benchmarks.md#fixed-client-rate-sweep) shows where each option begins missing its request schedule.
 
-**Adding frames at runtime.** When adding 1,000 frames one at a time, the reader took a median of 2.38 µs to resolve each new frame. [Graph update benchmark](docs/benchmarks.md#graph-updates)
+**Adding frames at runtime.** When adding 1,000 frames one at a time, the reader took a median of 2.90 µs to resolve each new frame. [Graph update benchmark](docs/benchmarks.md#graph-updates)
+
+**Deferred Python lookups.** With 128 pending requests across eight links, `shm_tf` delivered callbacks in **3.39 ms at p50** and **6.41 ms at p99**, measured from publication. [Deferred transform results](docs/async-benchmarks.md)
 
 ## Benchmark tools
 
@@ -63,16 +65,16 @@ Use `--scenario` to select one or more cases. The waiting latency includes the t
 
 These are median trial results on an Intel Core i5-12500H with ROS 2 Jazzy and Cyclone DDS. Each case ran three times.
 
-| 1,000-point cloud |  C++ TF2 | C++ `shm_tf` |   Python TF2 | Python `shm_tf` |
-| ----------------- | -------: | ------------: | -----------: | ---------------: |
-| Static p50        |  2.50 µs |   **1.63 µs** | **140.7 µs** |         141.3 µs |
-| Dynamic p50       |  5.29 µs |   **1.69 µs** |     150.7 µs |     **143.8 µs** |
-| Waiting p50       | 10.26 ms |  **10.00 ms** |     21.09 ms |     **10.00 ms** |
-| Waiting p99       | 20.58 ms |  **10.48 ms** |     22.26 ms |     **10.89 ms** |
+| 1,000-point cloud |  C++ TF2 | C++ `shm_tf` | Python TF2 | Python `shm_tf` |
+| ----------------- | -------: | -----------: | ---------: | --------------: |
+| Static p50        |  2.34 µs |      1.57 µs |  137.09 µs |       141.47 µs |
+| Dynamic p50       |  2.37 µs |      1.72 µs |  148.08 µs |       140.58 µs |
+| Waiting p50       | 10.27 ms |     10.00 ms |   20.96 ms |         9.99 ms |
+| Waiting p99       | 20.57 ms |     10.38 ms |   22.12 ms |        10.62 ms |
 
-For the 1,000-point waiting case, shared memory completed about 100 clouds/s in both languages in the sequential test. Stock TF2 completed about 73 clouds/s in C++ and 47 in Python. Client CPU per cloud fell from 477 µs to 94 µs in C++, and from 2.95 ms to 0.82 ms in Python.
+In the 1,000-point waiting case, C++ processed 72.7 clouds/s with TF2 and 100.0 with shared memory. Python processed 47.5 and 100.0 clouds/s, respectively. In C++, client CPU time per cloud was 378.58 µs with TF2 and 81.68 µs with shared memory. In Python, it was 2.56 ms with TF2 and 663.89 µs with shared memory.
 
-With a ready static transform and 100,000 points, both backends took about 1.17 ms per cloud in C++ and 11.2 ms in Python at p50. Both backends use the same TF2 cloud conversion in each language, and its cost dominates larger clouds.
+With a ready static transform and 100,000 points, C++ p50 was 971.62 µs for TF2 and 998.95 µs for shared memory. Python p50 was 10.19 ms and 10.48 ms, respectively. Both backends use the same TF2 cloud conversion in each language.
 
 ## Mobile robot workload
 
@@ -87,16 +89,16 @@ ros2 run shm_tf_benchmarks run_system.py --workload mobile \
 
 `--capacity` sets the camera ring size. Other dynamic rings are sized in proportion to their publish rates, and detections use eight slots each. Stock TF2 and its action server use the camera ring's time span as their cache duration. The runner reports completed lookups, missed slots, failed lookups, worst-client p99 latency, and total CPU and PSS. Resource totals include the four publishers and any listener or action server.
 
-On an Intel Core i5-12500H with ROS 2 Jazzy and Cyclone DDS, 16 clients each requested 100 lookups/s for six seconds. The `shm_tf` column shows medians of three runs. All 28,800 requests completed with no missed slots. Worst-client p99 is the highest p99 among the 16 clients in each run.
+On an Intel Core i5-12500H with ROS 2 Jazzy and Cyclone DDS, 16 clients each requested 100 lookups/s for six seconds. The `shm_tf` column shows medians of three runs. All 28,800 shared-memory lookups completed on schedule. Each TF2 column shows one run. Worst-client p99 is the highest p99 among the 16 clients in each run.
 
-The two TF2 columns each show one separate run with the same workload. Standard TF2 completed every lookup. The action server missed 6,552 slots and failed 18 requests.
-
-| Metric                   |       `shm_tf` | Standard TF2 | TF2 action server |
-| ------------------------ | --------------: | -----------: | ----------------: |
-| Completed lookups/s      |       **1,600** |    **1,600** |               505 |
-| Worst-client p99 latency |     **43.1 µs** |        60 µs |            2.00 s |
-| Total CPU use            | **0.115 cores** |   0.56 cores |        6.41 cores |
-| Total memory (PSS)       |    **68.4 MiB** |    118.1 MiB |         169.4 MiB |
+| Metric                   |    `shm_tf` | Standard TF2 | TF2 action server |
+| ------------------------ | ----------: | -----------: | ----------------: |
+| Completed lookups/s      |       1,600 |        1,600 |             533.7 |
+| Worst-client p99 latency |    58.76 µs |     46.65 µs |            2.00 s |
+| Total CPU use            | 0.138 cores |  0.529 cores |       6.508 cores |
+| Total memory (PSS)       |    68.7 MiB |    119.6 MiB |         172.5 MiB |
+| Missed slots             |           0 |            0 |             6,380 |
+| Failed lookups           |           0 |            0 |                18 |
 
 ```bash
 ros2 run shm_tf_benchmarks run_system.py --workload mobile --backends shared \
@@ -126,23 +128,23 @@ These are the medians of three Release runs on an Intel Core i5-12500H
 with ROS 2 Jazzy. Each run measured three seconds per case. The lookup
 columns include the time spent submitting the batch. All times are in µs.
 
-| Rate | Children | Parent | Submit p50 | Lookup p50 | Lookup p99 |
-| ---: | ---: | --- | ---: | ---: | ---: |
-| 100 Hz | 1 | Fixed | 6.2 | 117 | 258 |
-| 100 Hz | 1 | Alternating | 7.1 | 113 | 251 |
-| 100 Hz | 16 | Fixed | 7.2 | 130 | 244 |
-| 100 Hz | 16 | Alternating | 7.3 | 156 | 310 |
-| 100 Hz | 64 | Fixed | 8.7 | 200 | 361 |
-| 100 Hz | 64 | Alternating | 8.9 | 214 | 384 |
-| 1 kHz | 1 | Fixed | 8.2 | 80 | 190 |
-| 1 kHz | 1 | Alternating | 5.1 | 137 | 185 |
-| 1 kHz | 16 | Fixed | 10.5 | 92 | 200 |
-| 1 kHz | 16 | Alternating | 8.0 | 110 | 207 |
-| 1 kHz | 64 | Fixed | 15.9 | 159 | 226 |
-| 1 kHz | 64 | Alternating | 17.6 | 172 | 271 |
+|   Rate | Children | Parent      | Submit p50 | Lookup p50 | Lookup p99 |
+| -----: | -------: | ----------- | ---------: | ---------: | ---------: |
+| 100 Hz |        1 | Fixed       |       13.8 |        113 |        263 |
+| 100 Hz |        1 | Alternating |       13.0 |        150 |        317 |
+| 100 Hz |       16 | Fixed       |       13.7 |        156 |        259 |
+| 100 Hz |       16 | Alternating |       13.4 |        167 |        335 |
+| 100 Hz |       64 | Fixed       |       18.9 |        233 |        468 |
+| 100 Hz |       64 | Alternating |       19.4 |        251 |        450 |
+|  1 kHz |        1 | Fixed       |        2.0 |         47 |        174 |
+|  1 kHz |        1 | Alternating |        4.4 |         68 |        222 |
+|  1 kHz |       16 | Fixed       |        8.3 |         62 |        210 |
+|  1 kHz |       16 | Alternating |        2.6 |         61 |        209 |
+|  1 kHz |       64 | Fixed       |       13.5 |        104 |        269 |
+|  1 kHz |       64 | Alternating |       15.1 |        113 |        290 |
 
-All 59,400 measured batches completed. Across all six cases, 0 of 5,400
-batches at 100 Hz and 3 of 54,000 at 1 kHz finished after their next
+All 59,400 measured batches completed. All 5,400 batches at 100 Hz finished
+on schedule. At 1 kHz, 20 of 54,000 batches finished after their next
 scheduled start. A late batch still delivered its samples. These runs
 exercise [queued writers](../docs/transform-writers.md) with one producer.
 For a fixed edge where the producer needs to commit synchronously, see

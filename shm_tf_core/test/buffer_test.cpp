@@ -14,7 +14,9 @@
 #include <thread>
 #include <unistd.h>
 
+#include "shm_tf_core/async_waiter.hpp"
 #include "shm_tf_core/buffer.hpp"
+#include "shm_tf_core/transform_writer.hpp"
 
 using namespace shm_tf;
 using namespace std::chrono_literals;
@@ -57,6 +59,29 @@ std::size_t reader_ring_mappings(const GraphWriter & writer, const char * kind =
 }
 }  // namespace
 
+TEST(Buffer, CompletedRequestReleasesItsWaiterWithoutAnotherWake)
+{
+  if (!AsyncWaiter::supported()) {GTEST_SKIP() << "Requires futex_waitv";}
+  Config config;
+  Buffer buffer(config.reader);
+  auto waiter = buffer.asyncWaiter();
+  ASSERT_TRUE(waiter);
+  std::weak_ptr<AsyncWaiter> lifetime = waiter;
+  // Like the ROS adapter, the completion keeps the waiter alive until delivery.
+  auto completed = std::make_shared<std::promise<void>>();
+  auto ready = completed->get_future();
+  ASSERT_TRUE(waiter->add(AsyncWaiter::nextId(), Deadline::max(),
+      [] {return Buffer::LookupObservation{};},
+      [waiter, completed](auto) {completed->set_value();}));
+  waiter.reset();
+  ASSERT_EQ(ready.wait_for(2s), std::future_status::ready);
+  const auto deadline = std::chrono::steady_clock::now() + 2s;
+  while (!lifetime.expired() && std::chrono::steady_clock::now() < deadline) {
+    std::this_thread::sleep_for(1ms);
+  }
+  EXPECT_TRUE(lifetime.expired());
+}
+
 TEST(Buffer, IdentityBeforeFrameRegistration)
 {
   Config config;
@@ -84,6 +109,38 @@ TEST(Buffer, IdentityBeforeFrameRegistration)
   ASSERT_TRUE(registered);
   EXPECT_EQ(registered.timestamp, 20);
   EXPECT_TRUE(registered.pose.matrix().isIdentity());
+}
+
+TEST(Buffer, RechecksFrameNamesAcrossCollisionsNamespacesAndRestarts)
+{
+  Config first, second;
+  auto writer = std::make_unique<GraphWriter>(first.writer);
+  GraphWriter other(second.writer);
+  Buffer a(first.reader), b(second.reader);
+  writer->insert("map", "left", 1, x(1));
+  writer->insert("map", "rear", 1, x(2));
+  other.insert("map", "rear", 1, x(3));
+  other.insert("map", "left", 1, x(4));
+
+  // Same-length names share a hint slot. The two graphs assign opposite IDs.
+  for (int i = 0; i < 2; ++i) {
+    EXPECT_DOUBLE_EQ(a.lookupTransform("map", "left", 1).pose.translation.x(), 1);
+    EXPECT_DOUBLE_EQ(a.lookupTransform("map", "rear", 1).pose.translation.x(), 2);
+    EXPECT_DOUBLE_EQ(b.lookupTransform("map", "rear", 1).pose.translation.x(), 3);
+    EXPECT_DOUBLE_EQ(b.lookupTransform("map", "left", 1).pose.translation.x(), 4);
+  }
+
+  writer.reset();
+  GraphWriter replacement(first.writer);
+  replacement.insert("new", "base", 1, x(5));
+  const auto missing = a.inspectLookup("map", "left", 1);
+  EXPECT_EQ(missing.result.status, Status::unknown_frame);
+  EXPECT_TRUE(missing.unknown_target);
+  EXPECT_TRUE(missing.unknown_source);
+  EXPECT_FALSE(a.canTransform("map", "left", 1));
+  replacement.insert("map", "left", 1, x(6));
+  ASSERT_TRUE(a.canTransform("map", "left", 1));
+  EXPECT_DOUBLE_EQ(a.lookupTransform("map", "left", 1).pose.translation.x(), 6);
 }
 
 TEST(Buffer, WatchesPathChangesAndListenerRestart)
@@ -201,6 +258,54 @@ TEST(Buffer, CommonTimeAndHistoricalParents)
   EXPECT_EQ(buffer.lookupTransform("other", "child", 7).status, Status::unknown_frame);
 }
 
+TEST(Buffer, LatestCommonTimeSpansBothLegsAndCanBeZero)
+{
+  Config config;
+  GraphWriter writer(config.writer);
+  Buffer buffer(config.reader);
+  writer.insert("world", "left", -10, x(10));
+  writer.insert("world", "left", 10, x(30));
+  writer.insert("world", "right", 0, x(4));
+  writer.insert("right", "sensor", -50, x(1), true);
+  const auto left = buffer.getFrameId("left");
+  const auto sensor = buffer.getFrameId("sensor");
+  ASSERT_EQ(buffer.prepare(left, sensor), Status::ok);
+
+  // The common time is an exact zero, so the left edge must interpolate.
+  const auto zero = buffer.lookupTransform(left, sensor, latest_time);
+  ASSERT_TRUE(zero);
+  EXPECT_EQ(zero.timestamp, 0);
+  EXPECT_DOUBLE_EQ(zero.pose.translation.x(), -15);
+
+  writer.insert("world", "right", 20, x(8));
+  const auto shifted = buffer.lookupTransform(left, sensor, latest_time, 1s);
+  ASSERT_TRUE(shifted);
+  EXPECT_EQ(shifted.timestamp, 10);
+  EXPECT_DOUBLE_EQ(shifted.pose.translation.x(), -23);
+
+  writer.reset();
+  EXPECT_EQ(buffer.lookupTransform(left, sensor, latest_time).status, Status::empty);
+}
+
+TEST(Buffer, LatestCommonTimeUsesTheParentAtThatTime)
+{
+  Config config;
+  GraphWriter writer(config.writer);
+  Buffer buffer(config.reader);
+  writer.insert("world", "old_mount", 1, x(10), true);
+  writer.insert("world", "new_mount", 15, x(100));
+  writer.insert("old_mount", "sensor", 10, x(2));
+  writer.insert("new_mount", "sensor", 20, x(3));
+  const auto world = buffer.getFrameId("world");
+  const auto sensor = buffer.getFrameId("sensor");
+  ASSERT_EQ(buffer.prepare(world, sensor), Status::ok);
+
+  const auto result = buffer.lookupTransform(world, sensor, latest_time);
+  ASSERT_TRUE(result);
+  EXPECT_EQ(result.timestamp, 15);
+  EXPECT_DOUBLE_EQ(result.pose.translation.x(), 12);
+}
+
 TEST(Buffer, LookupInspectionFollowsHistoricalParentsAndReportsLimitingRing)
 {
   Config config;
@@ -243,6 +348,59 @@ TEST(Buffer, LookupInspectionFollowsHistoricalParentsAndReportsLimitingRing)
   EXPECT_EQ(unknown.result.status, Status::unknown_frame);
   EXPECT_TRUE(unknown.unknown_target);
   EXPECT_FALSE(unknown.unknown_source);
+}
+
+TEST(Buffer, AvailabilityAndBatchMatchHistoricalLookupsAcrossBranches)
+{
+  Config config;
+  GraphWriter writer(config.writer);
+  Buffer buffer(config.reader);
+  for (int i = 0; i < 16; ++i) {
+    writer.insert("world", "unused" + std::to_string(i), 1, {}, true);
+  }
+  writer.insert("world", "left", 10, x(1));
+  writer.insert("world", "left", 30, x(3));
+  writer.insert("world", "right", 1, x(20), true);
+  writer.insert("left", "sensor", 10, x(4));
+  writer.insert("right", "sensor", 20, x(5));
+  writer.insert("world", "target", 10, x(10));
+  writer.insert("world", "target", 25, x(25));
+  const auto target = buffer.getFrameId("target");
+  const auto sensor = buffer.getFrameId("sensor");
+  const auto world = buffer.getFrameId("world");
+  ASSERT_EQ(buffer.prepare(target, sensor), Status::ok);
+  for (Timestamp time : {0, 5, 10, 15, 20, 21, 30}) {
+    const auto expected = buffer.lookupTransform(target, sensor, time).status;
+    EXPECT_EQ(buffer.transformStatus(target, sensor, time), expected);
+    EXPECT_EQ(buffer.transformStatus("target", "sensor", time), expected);
+    const auto full = buffer.lookupTransform(target, 15, sensor, time, world).status;
+    EXPECT_EQ(buffer.transformStatus(target, 15, sensor, time, world), full);
+    EXPECT_EQ(buffer.transformStatus("target", 15, "sensor", time, "world"), full);
+  }
+  const Timestamp times[] = {20, 15, 10, 18, 0};
+  double points[15]{}, output[15]{};
+  ASSERT_TRUE(buffer.batch(target, sensor, times, 5, output, points));
+  for (int i = 0; i < 5; ++i) {
+    const auto result = buffer.lookupTransform(target, sensor, times[i]);
+    ASSERT_TRUE(result);
+    EXPECT_DOUBLE_EQ(output[i * 3], result.pose.translation.x());
+  }
+  writer.insert("world", "late", 40, x(40));
+  EXPECT_EQ(buffer.transformStatus("late", "sensor", 0), Status::past);
+  EXPECT_EQ(buffer.transformStatus("target", "sensor", 99, 2ms), Status::timeout);
+}
+
+TEST(Buffer, QueuedWriterReleasesRegistryAfterConnecting)
+{
+  Config config;
+  config.writer.transform_writers["tags"] = {{"tag_"}};
+  GraphWriter writer(config.writer);
+  TransformWriter producer(config.writer, "tags");
+  EXPECT_EQ(reader_ring_mappings(writer, "_registry"), 0U);
+  Buffer reader(config.reader);
+  ASSERT_EQ(producer.try_enqueue("world", "tag_1", 1, {}), EnqueueStatus::queued);
+  EXPECT_TRUE(reader.canTransform("world", "tag_1", 1, 2s));
+  EXPECT_EQ(reader_ring_mappings(writer, "_registry"), 1U);
 }
 
 TEST(Buffer, FullAndSortedBatch)
@@ -307,6 +465,7 @@ TEST(Buffer, WaitsOnRingsAndGraphAndRejectsRetiredHandles)
   GraphWriter replacement(config.writer);
   replacement.insert("a", "b", 1, x(10));
   EXPECT_EQ(buffer.lookupTransform(buffer.getFrameId("a"), stale, 1).status, Status::stale_handle);
+  EXPECT_EQ(buffer.transformStatus(buffer.getFrameId("a"), stale, 1), Status::stale_handle);
 }
 
 TEST(Buffer, ResetPreservesStaticAndInterruptsFullLookup)
@@ -322,7 +481,10 @@ TEST(Buffer, ResetPreservesStaticAndInterruptsFullLookup)
       return buffer.lookupTransform("b", 20, "a", 10, "world", 2s);
     });
   std::this_thread::sleep_for(10ms);
+  const auto id = buffer.getFrameId("a").id;
+  const auto wakes = writer.frame_stats(id).wake_calls;
   writer.reset();
+  EXPECT_EQ(writer.frame_stats(id).wake_calls, wakes + 1);
   writer.insert("world", "b", 20, x(200));
   writer.insert("world", "a", 10, x(100));
   const auto result = blocked.get();
@@ -680,6 +842,29 @@ TEST(Buffer, MatchingHandlesShareRingMappingsAndCloseIndependently)
   EXPECT_EQ(reader_ring_mappings(writer), 1U);
   EXPECT_TRUE(second.lookupTransform("map", "sensor", 20));
   EXPECT_EQ(reader_ring_mappings(writer), 2U);
+}
+
+TEST(Buffer, ClearingSharedCacheReleasesAllReaderSlotsButKeepsLiveObservations)
+{
+  Config config;
+  GraphWriter writer(config.writer);
+  ASSERT_EQ(writer.insert("map", "sensor", 10, x(1)).status, InsertStatus::accepted);
+  Buffer first(config.reader), second(config.reader);
+  ASSERT_TRUE(first.lookupTransform("map", "sensor", 10));
+  auto pending = std::async(std::launch::async, [&] {
+      return second.observeLookup("map", "sensor", 20);
+    }).get();
+  ASSERT_TRUE(pending.retryable);
+  ASSERT_TRUE(pending.snapshot);
+  ASSERT_TRUE(first.lookupTransform("map", "sensor", 10));
+  EXPECT_EQ(reader_ring_mappings(writer), 1U);
+
+  first.clearCache();
+  EXPECT_EQ(reader_ring_mappings(writer), 1U);
+  pending.snapshot.reset();
+  EXPECT_EQ(reader_ring_mappings(writer), 0U);
+  EXPECT_EQ(reader_ring_mappings(writer, "_registry"), 0U);
+  EXPECT_TRUE(second.lookupTransform("map", "sensor", 10));
 }
 
 TEST(Buffer, PrivateBackendKeepsItsOwnRingMappingAndCacheInvalidation)

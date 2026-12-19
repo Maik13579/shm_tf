@@ -171,15 +171,15 @@ InsertStatus RingWriter::insert(Sample sample, bool * overwritten)
   if (sample.parent == invalid_frame || sample.parent == header_->frame || !sample.pose.normalize()) {
     return InsertStatus::invalid;
   }
-  return insert_normalized(sample, overwritten);
+  const auto status = insert_normalized(sample, overwritten);
+  if (status == InsertStatus::accepted) {signal();}
+  return status;
 }
 
 InsertStatus RingWriter::insert_normalized(const Sample & sample, bool * overwritten)
 {
-  const auto status = detail::append_sample(
+  return detail::append_sample(
     {header_, metadata_, payload_}, sequence_, latest_sample_, sample, overwritten);
-  if (status == InsertStatus::accepted) {signal();}
-  return status;
 }
 
 InsertStatus detail::append_sample(WritableRing ring, std::uint64_t & sequence, Sample & previous,

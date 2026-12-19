@@ -399,6 +399,11 @@ Insertion GraphWriter::insert(const std::string & parent, const std::string & ch
     return reject(status, previous);
   }
 
+  // A graph commit signals all rings once the new topology is visible.
+  // Keep immediate wakes for ordinary samples in the published graph.
+  if (!changed && (!batch || (!batch->open && id < batch->first_new_frame))) {
+    frame.ring->signal();
+  }
   SHM_TF_TRACE(sample_published, timestamp, child.c_str(), registry_->instance_name().c_str(),
     id, changed);
   ++stats_.accepted;

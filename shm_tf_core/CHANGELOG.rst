@@ -4,6 +4,8 @@ Changelog for package shm_tf_core
 
 Forthcoming
 -----------
+* Avoid duplicate ring wakeups when a graph commit publishes a new
+  or reparented transform.
 * Check cached transform availability without composing poses. Use
   ``Buffer::transformStatus()`` to get the lookup status directly.
 * Size batch search state by path length and wake each dynamic ring once

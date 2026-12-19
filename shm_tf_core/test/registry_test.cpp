@@ -102,6 +102,22 @@ TEST(Registry, ReportsIncompatibleAbiWithoutChangingLookupStatus)
   EXPECT_FALSE(incompatible_abi);
 }
 
+TEST(Registry, WakesOnceOnCreationAndReparenting)
+{
+  Namespace ns;
+  GraphWriter writer(ns.writer);
+  Buffer reader(ns.reader);
+  ASSERT_EQ(writer.insert("map", "sensor", 1, x(1)).status, InsertStatus::accepted);
+  const auto id = reader.getFrameId("sensor").id;
+  EXPECT_EQ(writer.frame_stats(id).wake_calls, 1U);
+  ASSERT_EQ(writer.insert("map", "sensor", 2, x(2)).status, InsertStatus::accepted);
+  EXPECT_EQ(writer.frame_stats(id).wake_calls, 2U);
+  ASSERT_EQ(writer.insert("odom", "sensor", 3, x(3)).status, InsertStatus::accepted);
+  EXPECT_EQ(writer.frame_stats(id).wake_calls, 3U);
+  ASSERT_EQ(writer.insert("odom", "sensor", 3, x(3)).status, InsertStatus::duplicate);
+  EXPECT_EQ(writer.frame_stats(id).wake_calls, 3U);
+}
+
 TEST(Registry, BatchPublishesMixedTopologyOnceAndPreservesInputOrder)
 {
   Namespace ns;
@@ -129,6 +145,8 @@ TEST(Registry, BatchPublishesMixedTopologyOnceAndPreservesInputOrder)
   EXPECT_DOUBLE_EQ(reader.lookupTransform("map", "sensor", 20).pose.translation.x(), 4);
   EXPECT_DOUBLE_EQ(reader.lookupTransform("map", "aux", 20).pose.translation.x(), 5);
   EXPECT_FALSE(reader.getFrameId("broken"));
+  const auto sensor = reader.getFrameId("sensor").id;
+  EXPECT_EQ(writer.frame_stats(sensor).wake_calls, 1U);
 
   const auto samples = writer.insert_batch({
     {"mount", "sensor", 30, x(5)}, {"mount", "sensor", 25, x(99)},
@@ -138,6 +156,7 @@ TEST(Registry, BatchPublishesMixedTopologyOnceAndPreservesInputOrder)
   EXPECT_EQ(samples[1].result.status, InsertStatus::older);
   EXPECT_EQ(samples[1].result.previous, 30);
   EXPECT_EQ(writer.graph().revision, after.revision);
+  EXPECT_EQ(writer.frame_stats(sensor).wake_calls, 2U);
 
   const auto reparented = writer.insert_batch({
     {"map", "sensor", 40, x(6)}, {"map", "aux", 40, x(7)},
@@ -145,6 +164,7 @@ TEST(Registry, BatchPublishesMixedTopologyOnceAndPreservesInputOrder)
   ASSERT_EQ(reparented.size(), 2U);
   EXPECT_TRUE(reparented[0].result.topology_changed);
   EXPECT_TRUE(reparented[1].result.topology_changed);
+  EXPECT_EQ(writer.frame_stats(sensor).wake_calls, 3U);
   EXPECT_EQ(writer.graph().revision, after.revision + 2);
   EXPECT_DOUBLE_EQ(reader.lookupTransform("map", "sensor", 40).pose.translation.x(), 6);
   EXPECT_DOUBLE_EQ(reader.lookupTransform("map", "aux", 40).pose.translation.x(), 7);

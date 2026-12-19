@@ -39,7 +39,7 @@ At 32 clients, shared memory used 0.174 CPU cores, standard TF2 used 0.773 and t
 
 In a separate two-client run, median two-time lookups were 22.1–22.6 µs with shared memory, 29.4–30.9 µs with standard TF2 and 895.3–911.4 µs with the action server. Each client issued 100 lookups/s against the same eight-edge workload.
 
-With four C++ processes making 250 latest lookups/s each, median latency went from 9.55 µs on `fdf289e` to 9.74 µs, and p99 went from 29.09 to 30.39 µs. Each figure is the median across clients and then across eight three-second runs. The builds alternated order and each had lower median latency in four pairs. These synchronous requests bypass the async waiter.
+With four C++ processes making 250 latest lookups/s each, `shm_tf` latency was 9.74 µs at p50 and 30.39 µs at p99. Each figure is the median across clients and then across eight three-second runs.
 
 ## Fixed-client rate sweep
 
@@ -88,7 +88,7 @@ taskset -c 2,4 ros2 run shm_tf_benchmarks shm_tf_contention registry 1000
 
 Each value is the median of three runs on logical CPUs 2 and 4. All timed new-frame resolutions succeeded. In the 1,000-round case, median registry attachment took 7.99 µs and the first lookup with lazy mapping took 10.69 µs.
 
-In a separate case, a reader looked up an existing transform 10,000 times while another thread added 1,000 frames. Across three runs, median latency was 119 ns and p99 was 7.69 µs. All 30,000 attempts succeeded. In eight additional paired runs, 3 of 80,000 lookups failed on this build and 2 of 80,000 failed on `fdf289e`. The benchmark counts failures without recording their status. A reader can return `Status::busy` if the graph changes through all eight retries.
+In a separate case, a reader looked up an existing transform 10,000 times while another thread added 1,000 frames. Across three runs, median latency was 119 ns and p99 was 7.69 µs. All 30,000 attempts succeeded. In eight additional runs, 3 of 80,000 lookups failed. The benchmark counts failures without recording their status. A reader can return `Status::busy` if the graph changes through all eight retries.
 
 ## Local history, waiting, and batches
 
@@ -125,10 +125,8 @@ The runs used an Intel Core i5-12500H, Linux 6.8.0-155-generic, ROS 2 Jazzy, Cyc
 
 ## Sharing a backend within one process
 
-`use_shared_backend` defaults to `true`. Buffers with matching settings in the same process reuse their local frame graph, mappings, and cached paths. In an earlier measurement with 32 buffers and 500 frames, sharing reduced local cache heap from **7.35 MiB to 238 KiB**.
+`use_shared_backend` defaults to `true`. Buffers with matching settings in the same process reuse their local frame graph, mappings, and cached paths. Separate client processes have independent backends.
 
 Each backend distributes snapshot reference counts across 16 reader slots. Threads that land on the same slot briefly share a lock when acquiring the snapshot. All slots share the same graph and mappings. A topology change invalidates the slots. Ordinary updates to an existing ring leave them intact.
 
 Eight threads sharing a backend reached **97.5 million lookups/s** in this run. Each thread ran on a separate physical core and repeatedly queried one prepared frame pair over a single dynamic edge with the writer idle. This is the median of eight 100 ms Release runs. In a separate test with eight readers, the median first lookup after reparenting took **2.60 µs**.
-
-An earlier comparison of the reader slots against `4e6bb94` measured a throughput increase from 4.1 to 100.2 million lookups/s and a rise in first lookup latency after reparenting from 1.72 to 2.56 µs. Separate client processes already have independent backends.

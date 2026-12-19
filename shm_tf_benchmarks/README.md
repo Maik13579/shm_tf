@@ -14,7 +14,7 @@ The TF2 action server is a useful comparison when many clients need one history.
 
 **Adding frames at runtime.** When adding 1,000 frames one at a time, the reader took a median of 2.90 µs to resolve each new frame. [Graph update benchmark](docs/benchmarks.md#graph-updates)
 
-After the async cleanup changes, median callback latency for 128 pending Python requests across eight links fell from **4.06 ms to 3.39 ms**. Process CPU time for 100 bursts fell from 0.877 s to 0.761 s. [Deferred transform comparison](docs/async-benchmarks.md)
+**Deferred Python lookups.** With 128 pending requests across eight links, `shm_tf` delivered callbacks in **3.39 ms at p50** and **6.41 ms at p99**, measured from publication. [Deferred transform results](docs/async-benchmarks.md)
 
 ## Benchmark tools
 
@@ -72,7 +72,7 @@ These are median trial results on an Intel Core i5-12500H with ROS 2 Jazzy and C
 | Waiting p50       | 10.27 ms |     10.00 ms |   20.96 ms |         9.99 ms |
 | Waiting p99       | 20.57 ms |     10.38 ms |   22.12 ms |        10.62 ms |
 
-In the 1,000-point waiting case, C++ processed 72.7 clouds/s with TF2 and 100.0 with shared memory. Python processed 47.5 and 100.0 clouds/s, respectively. Client CPU per cloud fell from 378.58 µs to 81.68 µs in C++ and from 2.56 ms to 663.89 µs in Python.
+In the 1,000-point waiting case, C++ processed 72.7 clouds/s with TF2 and 100.0 with shared memory. Python processed 47.5 and 100.0 clouds/s, respectively. In C++, client CPU time per cloud was 378.58 µs with TF2 and 81.68 µs with shared memory. In Python, it was 2.56 ms with TF2 and 663.89 µs with shared memory.
 
 With a ready static transform and 100,000 points, C++ p50 was 971.62 µs for TF2 and 998.95 µs for shared memory. Python p50 was 10.19 ms and 10.48 ms, respectively. Both backends use the same TF2 cloud conversion in each language.
 
